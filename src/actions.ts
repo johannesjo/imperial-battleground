@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
+import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
@@ -120,17 +120,23 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
+export function ordersPerTurn(state: GameState, player: Player): number {
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0);
+}
+
 /** End the current player's turn. Resets next player's unit flags, switches player. */
 export function endTurn(state: GameState): GameState {
   const nextPlayer: Player = state.currentPlayer === 1 ? 2 : 1;
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
 
   const newState = resetPlayerUnits(state, nextPlayer);
+  const orders = ordersPerTurn(state, nextPlayer);
 
   return {
     ...newState,
     currentPlayer: nextPlayer,
-    actionPoints: state.maxActionPoints,
+    actionPoints: orders,
+    maxActionPoints: orders,
     selectedSquare: null,
     phase: 'handoff',
     turnNumber: nextTurn,
@@ -305,6 +311,80 @@ export function attackSquare(
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },
   };
+}
+
+export interface ChargeApproach { via: Position; moved: GameState }
+export interface Ride { ids: string[]; from: Position; via: Position }
+export interface RidePlan { rides: Ride[]; moved: GameState; squares: Position[]; ids: string[] }
+
+const distance = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+
+/** One-square approaches for a cavalry formation that end next to the target. */
+function rideOptions(state: GameState, ids: string[], from: Position, target: Position): Ride[] {
+  const units = ids.map(id => getSquare(state, from)?.units.find(u => u.id === id));
+  if (!units.length || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return [];
+  const destinations = units.length === 1 ? getValidMoves(state, units[0]!, from) : getValidGroupMoves(state, units as Unit[], from);
+  return destinations.filter(via => distance(via, from) === 1 && distance(via, target) === 1).map(via => ({ ids, from, via }));
+}
+
+/** Cavalry formations each ride one square, one after another, then attack together with any
+ *  supporting regiments already in range, all as a single order. Searches every combination of
+ *  approach squares (a formation may also sit out) and keeps the most damaging plan, preferring
+ *  fewer riders on a tie. With `split`, a square's cavalry may also divide into smaller rides or
+ *  leave some riders behind. The search is capped so a crowded board stays responsive. */
+export function planRides(state: GameState, groups: Array<{ ids: string[]; from: Position }>, target: Position,
+  support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }, split = false): RidePlan | null {
+  if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
+  let best: (RidePlan & { damage: number; riders: number }) | null = null;
+  let budget = 1500;
+  const search = (current: GameState, index: number, rides: Ride[], remaining = groups[0]?.ids ?? []): void => {
+    if (--budget < 0) return;
+    if (index < groups.length && !remaining.length) { search(current, index + 1, rides, groups[index + 1]?.ids ?? []); return; }
+    if (index === groups.length) {
+      if (!rides.length) return;
+      const squares = [...rides.map(r => r.via), ...support.squares].filter((p, i, all) => all.findIndex(q => distance(p, q) === 0) === i);
+      const ids = [...support.ids, ...rides.flatMap(r => r.ids)];
+      const plan = previewAttack(current, squares, target, ids);
+      if (!rides.every(r => r.ids.every(id => plan.pools.some(p => p.unitId === id)))) return;
+      const riders = rides.reduce((n, r) => n + r.ids.length, 0);
+      if (!best || plan.damagePoints > best.damage || (plan.damagePoints === best.damage && riders < best.riders)) {
+        best = { rides, moved: current, squares, ids, damage: plan.damagePoints, riders };
+      }
+      return;
+    }
+    const group = groups[index]!;
+    if (!split) {
+      // The whole formation rides together or sits out.
+      for (const ride of rideOptions(current, group.ids, group.from, target)) search(applyRide(current, ride), index + 1, [...rides, ride], groups[index + 1]?.ids ?? []);
+      search(current, index + 1, rides, groups[index + 1]?.ids ?? []);
+      return;
+    }
+    // Each partition is enumerated once: the first remaining rider rides with some subset of the
+    // others or sits out; whoever is left may ride separately afterwards. Larger rides are tried
+    // first so that, if the budget runs out on a crowded board, the plans found already use everyone.
+    const [first, ...others] = remaining;
+    for (let mask = (1 << others.length) - 1; mask >= 0; mask--) {
+      const ids = [first!, ...others.filter((_, i) => mask & (1 << i))];
+      const rest = others.filter((_, i) => !(mask & (1 << i)));
+      for (const ride of rideOptions(current, ids, group.from, target)) search(applyRide(current, ride), index, [...rides, ride], rest);
+    }
+    search(current, index, rides, others);
+  };
+  search(state, 0, []);
+  if (!best) return null;
+  const { rides, moved, squares, ids } = best as RidePlan;
+  return { rides, moved, squares, ids };
+}
+
+function applyRide(state: GameState, ride: Ride): GameState {
+  return ride.ids.length === 1 ? moveUnit(state, ride.ids[0]!, ride.from, ride.via) : moveUnits(state, ride.ids, ride.from, ride.via);
+}
+
+/** One cavalry formation rides one square and charges as a single order. */
+export function chargeApproach(state: GameState, unitIds: string[], from: Position, target: Position,
+  support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }): ChargeApproach | null {
+  const plan = planRides(state, [{ ids: unitIds, from }], target, support);
+  return plan && { via: plan.rides[0]!.via, moved: plan.moved };
 }
 
 /** Check flag capture first, then army elimination (including reserves). */

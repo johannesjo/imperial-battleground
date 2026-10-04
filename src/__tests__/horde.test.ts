@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { applyHordeCard, chooseHordeCards, completeHordeWave, createHordeBattle, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow } from '../types';
+import { confirmHandoff, endTurn } from '../actions';
+import { BattleRecording, replayBattle } from '../commands';
 
 function victory(state: GameState): GameState {
   return { ...state, phase: 'game-over', winner: 1 };
@@ -51,7 +53,7 @@ describe('horde campaign', () => {
     expect(next.army.find(unit => unit.id === deadId)).toBeUndefined();
     expect(next.army.find(unit => unit.id === reserveId)?.experience).toBe(0);
     expect(next.army).toHaveLength(run.army.length);
-    expect(next.army.at(-1)).toMatchObject({ type: 'infantry', experience: 0, level: 2 });
+    expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0, level: 2 });
     expect(run.army[0]!.experience).toBe(0);
     expect(state.grid[0]![1]!.units[0]!.level).toBe(1);
   });
@@ -86,7 +88,7 @@ describe('horde campaign', () => {
     expect(chooseHordeCards({ ...run, buffs: { ...run.buffs, figures: 2 } }, () => 0)
       .some(card => card.id === 'figures')).toBe(true);
     const full = { ...run, army: Array.from({ length: 24 }, () => run.army[0]!),
-      buffs: { ...run.buffs, figures: 3 } };
+      buffs: { ...run.buffs, figures: 3, orders: 2 } };
     expect(chooseHordeCards(full).map(card => card.id).sort()).toEqual(['artillery-power', 'cavalry-power', 'infantry-power']);
     expect(applyHordeCard(full, 'figures')).toBe(full);
     expect(applyHordeCard(full, 'infantry-reinforcements')).toBe(full);
@@ -135,5 +137,57 @@ describe('horde campaign', () => {
     expect(troopPowerBonus({ ...unit, experience: 1 })).toBe(6);
     expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(8);
     expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(10);
+  });
+});
+
+describe('horde reinforcements and pacing', () => {
+  test('Grand Battery recruits field guns beyond three', () => {
+    let run = startHorde();
+    for (let i = 0; i < 2; i++) run = applyHordeCard(run, 'artillery-reinforcements');
+    expect(run.army.filter(unit => unit.type === 'artillery')).toHaveLength(5);
+  });
+
+  test('the free replacement rebuilds the first lost regiment type', () => {
+    const run = startHorde(), state = createHordeBattle(run);
+    const gun = run.army.find(unit => unit.type === 'artillery')!;
+    const next = completeHordeWave(run, victory({ ...state, p1Reserve: state.p1Reserve.filter(unit => unit.id !== gun.id) }));
+    expect(next.army.at(-1)).toMatchObject({ type: 'artillery', experience: 0 });
+  });
+
+  test('enemy strength grows a third of the army per wave', () => {
+    const figures = (wave: number) => createHordeBattle({ ...startHorde(), wave }).p2Reserve.reduce((sum, unit) => sum + unit.level, 0);
+    const counts = [1, 2, 3, 4].map(wave => createHordeBattle({ ...startHorde(), wave }).p2Reserve.map(unit => unit.level));
+    expect(counts[0]).toEqual([2, 2, 2]);
+    expect(counts[1]!.filter(level => level === 3)).toHaveLength(1);
+    expect(counts[2]!.filter(level => level === 3)).toHaveLength(3);
+    for (let wave = 1; wave < 12; wave++) expect(figures(wave + 1)).toBeGreaterThan(figures(wave));
+  });
+});
+
+describe('staff officers', () => {
+  test('give blue extra attack orders every turn, capped at two extra', () => {
+    let run = startHorde();
+    for (let i = 0; i < 3; i++) run = applyHordeCard(run, 'orders');
+    expect(run.buffs.orders).toBe(2);
+    expect(chooseHordeCards(run, () => 0).some(card => card.id === 'orders')).toBe(false);
+    const battle = { ...createHordeBattle(run), phase: 'playing' as const, currentPlayer: 1 as const };
+    expect(battle.actionPoints).toBe(4);
+    const red = confirmHandoff(endTurn(battle));
+    expect([red.actionPoints, red.maxActionPoints]).toEqual([2, 2]);
+    const blue = confirmHandoff(endTurn(red));
+    expect([blue.actionPoints, blue.maxActionPoints]).toEqual([4, 4]);
+  });
+
+  test('battles with extra orders still replay and verify', () => {
+    const run = applyHordeCard(startHorde(), 'orders');
+    const start = { ...createHordeBattle(run), phase: 'playing' as const, currentPlayer: 1 as const };
+    const recording = new BattleRecording();
+    const handoff = endTurn(start);
+    recording.capture(start, handoff);
+    const red = confirmHandoff(handoff);
+    recording.capture(handoff, red);
+    const blue = endTurn(red);
+    recording.capture(red, blue);
+    expect(replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!.maxActionPoints).toBe(3);
   });
 });

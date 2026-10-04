@@ -38,6 +38,8 @@ export interface GameState {
   readonly currentPlayer: Player;
   readonly actionPoints: number;
   readonly maxActionPoints: number;
+  /** Attack orders an army gains on top of DEFAULT_AP each turn (Horde Staff Officers card). */
+  readonly extraOrders?: Partial<Record<Player, number>>;
   readonly selectedSquare: Position | null;
   readonly phase: GamePhase;
   readonly turnNumber: number;
@@ -132,6 +134,7 @@ export const GRID_ROWS = 4;
 export const MAX_STACK_SLOTS = 6;
 export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
+export const MAX_EXTRA_ORDERS = 2;
 export const BASE_POWER = 16;
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;

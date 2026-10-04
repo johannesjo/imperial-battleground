@@ -2,7 +2,8 @@
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition } from './actions';
+import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack } from './actions';
+import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
@@ -16,7 +17,7 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
-import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
+import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
@@ -26,7 +27,7 @@ import type { HordeRun } from './horde';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = pixelRatio();
   const bounds = document.getElementById('stage')!.getBoundingClientRect();
   canvas.width = bounds.width * dpr;
   canvas.height = bounds.height * dpr;
@@ -42,6 +43,11 @@ let selectedUnitIds: string[] = [];
 let selectedSquares: Position[] = [];
 let validMoves: Position[] = [];
 let validAttacks: Position[] = [];
+// Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
+let chargeTargets: Position[] = [];
+let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
+// Regiments that could join the planned assault; marked for the player, never selected automatically.
+let assaultCandidates: string[] = [];
 let deployMode = false;
 let activeAnimation: BattleAnimation | null = null;
 let lastEvent: Feedback | null = null;
@@ -96,6 +102,8 @@ function clearSelection() {
   selectedSquares = [];
   validMoves = [];
   validAttacks = [];
+  chargeTargets = [];
+  assaultCandidates = [];
   deployMode = false;
   squarePreviews = new Map();
   state = { ...state, selectedSquare: null };
@@ -126,6 +134,8 @@ function recalcMoves(): void {
 }
 
 function recalcAttacks(): void {
+  chargeTargets = [];
+  assaultCandidates = plannedTarget ? candidatesFor(plannedTarget) : [];
   if (selectedUnitIds.length === 0) { validAttacks = []; return; }
 
   if (state.actionPoints <= 0) { validAttacks = []; return; }
@@ -148,6 +158,65 @@ function recalcAttacks(): void {
     }
   }
   validAttacks = result ?? [];
+  chargeTargets = state.grid.flat().map(sq => sq.position).filter(pos =>
+    !validAttacks.some(a => samePos(a, pos)) && !!planAssault(pos)?.rides.length);
+}
+
+interface AssaultPlan { state: GameState; squares: Position[]; ids: string[]; rides: Ride[] }
+
+let planCache: { state: GameState; selection: string; plans: Map<string, AssaultPlan | null> } | null = null;
+
+/** How the selected regiments would attack `target` with one order. Regiments already in range
+ *  attack from where they stand; selected cavalry from any square may first ride one square to join. */
+function planAssault(target: Position): AssaultPlan | null {
+  // Previews, highlights, and the Launch button all ask for the same plans; reuse them until something changes.
+  const selection = `${selectedUnitIds.join()}|${selectedSquares.map(coordinate).join()}`;
+  if (planCache?.state !== state || planCache.selection !== selection) planCache = { state, selection, plans: new Map() };
+  const key = coordinate(target);
+  if (!planCache.plans.has(key)) planCache.plans.set(key, computeAssault(target));
+  return planCache.plans.get(key)!;
+}
+
+function computeAssault(target: Position): AssaultPlan | null {
+  if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
+  const located = selectedUnitIds.flatMap(id => {
+    const pos = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
+    return pos ? [{ id, pos }] : [];
+  });
+  const inRange = located.filter(e => getValidAttacks(state, e.pos, e.id).some(t => samePos(t, target)));
+  const squares = inRange.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i);
+  const ids = inRange.map(e => e.id);
+  const direct: AssaultPlan | null = ids.length ? { state, squares, ids, rides: [] } : null;
+  const riders = located.filter(e => !inRange.includes(e) && getSquare(state, e.pos)?.units.find(u => u.id === e.id)?.type === 'cavalry');
+  const groups = riders.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i)
+    .map(from => ({ from, ids: riders.filter(e => samePos(e.pos, from)).map(e => e.id) }));
+  const ridden = groups.length ? planRides(state, groups, target, { squares, ids }, true) : null;
+  if (!ridden) return direct;
+  // Riding only pays off when it adds damage; otherwise the cavalry stay free for other orders.
+  if (direct && previewAttack(ridden.moved, ridden.squares, target, ridden.ids).damagePoints <= previewAttack(state, squares, target, ids).damagePoints) return direct;
+  return { state: ridden.moved, squares: ridden.squares, ids: ridden.ids, rides: ridden.rides };
+}
+
+/** Why selected regiments take no part in the planned assault; they stay selected for other orders. */
+function excludedFromAssault(target: Position, plan: AssaultPlan | null): string[] {
+  return selectedUnitIds.filter(id => !plan?.ids.includes(id)).flatMap(id => {
+    const pos = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
+    const unit = pos && getSquare(state, pos)!.units.find(u => u.id === id);
+    if (!pos || !unit) return [];
+    // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
+    const reason = chargeApproach(state, [id], pos, target)
+      ? plan?.rides.length ? 'its ride adds no damage, or its approach square is taken' : 'riding in adds no damage to this attack'
+      : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
+    return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
+  });
+}
+
+/** Ready regiments that could attack `target` this order, directly or by riding one square first. */
+function candidatesFor(target: Position): string[] {
+  if (state.actionPoints <= 0) return [];
+  return state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer && (
+    getValidAttacks(state, sq.position, u.id).some(t => samePos(t, target)) ||
+    !!chargeApproach(state, [u.id], sq.position, target))).map(u => u.id));
 }
 
 function computeSquarePreviews(): void {
@@ -172,9 +241,9 @@ function computeSquarePreviews(): void {
     return;
   }
   for (const m of validMoves) squarePreviews.set(`${m.col},${m.row}`, { type: 'move', apCost: 0 });
-  for (const target of validAttacks) {
-    const plan = forecastAttack(state, selectedSquares, target, selectedUnitIds);
-    squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...plan });
+  for (const target of [...validAttacks, ...chargeTargets]) {
+    const plan = planAssault(target);
+    if (plan) squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...forecastAttack(plan.state, plan.squares, target, plan.ids) });
   }
   movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares[0] ?? null, plannedMove) : null;
   if (movePreview && plannedMove) {
@@ -183,13 +252,29 @@ function computeSquarePreviews(): void {
       reasons: [...movePreview.notes, 'Tap the destination again or press Move here to confirm. No attack orders spent.'],
       tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] });
   } else if (plannedTarget) {
-    setFeedback(assaultFeedback(state, selectedSquares, plannedTarget, selectedUnitIds));
+    const plan = planAssault(plannedTarget);
+    const excluded = excludedFromAssault(plannedTarget, plan);
+    if (!plan) {
+      const count = assaultCandidates.filter(id => !selectedUnitIds.includes(id)).length;
+      setFeedback({ title: `Target ${coordinate(plannedTarget)} · ${selectedUnitIds.length ? 'selection cannot attack' : 'choose attackers'}`,
+        summary: (selectedUnitIds.length ? 'None of the selected regiments can attack this target. ' : '')
+          + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
+          : 'No other ready regiment can reach this target.'),
+        reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
+          'Cavalry one ride away can join: they ride one square and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
+    } else {
+      const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
+      const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
+      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 order`,
+        reasons: [`Cavalry ride one square to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
+    }
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: 'Move troops for free. Two attack orders per turn. Capture the enemy flag.', reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Move troops for free. ${state.maxActionPoints} attack orders per turn. Capture the enemy flag.`, reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -219,7 +304,7 @@ function setFeedback(feedback: Feedback) {
   moveButton.hidden = !movePreview || !!activeAnimation;
   moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
   launchButton.hidden = !plannedTarget || !!activeAnimation;
-  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !validAttacks.some(p => samePos(p, plannedTarget!));
+  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget);
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
   quickButton.hidden = state.phase !== 'deployment';
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length;
@@ -410,7 +495,7 @@ function beginHordeRun() {
 hordeButton.onclick = beginHordeRun;
 document.getElementById('horde-retry')!.onclick = beginHordeRun;
 function startBattle(next: GameState) {
-  recording.reset(); recordingFailed = false;
+  recording.reset(); recordingFailed = false; queuedCharge = null;
   announcedWinner = null; waveSettled = false;
   battleSound.cue('ready');
   state = next;
@@ -433,8 +518,8 @@ function showHordeCamp() {
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
-  const reinforced = horde.army.some(unit => !previousArmy.some(previous => previous.id === unit.id));
-  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforced ? ' · +1 infantry' : ''}`;
+  const reinforcement = horde.army.find(unit => !previousArmy.some(previous => previous.id === unit.id));
+  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforcement ? ` · +1 ${UNIT_NAMES[reinforcement.type].toLowerCase()}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -665,13 +750,14 @@ function handleAction(action: GameAction) {
         break;
       }
 
-      // If units selected and tapping a valid move target
-      // If tapping directly on a friendly unit in that cell, fall through to selection
+      // Tapping open ground (or the MOVE HERE label) in a valid destination previews the move.
+      // Tapping a friendly regiment there selects it, so groups and assaults can still be built
+      // across squares; once the move is previewed, a tap anywhere in that square confirms it.
       if (selectedUnitIds.length >= 1 && selectedSquares.length === 1 && validMoves.some(m => samePos(m, pos))) {
         const targetSq = getSquare(state, pos);
         const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
         const tappedExistingUnit = friendlyUnits[action.unitIndex];
-        if (!tappedExistingUnit) {
+        if (!tappedExistingUnit || (plannedMove && samePos(plannedMove, pos))) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
@@ -688,30 +774,37 @@ function handleAction(action: GameAction) {
 
       plannedMove = null; movePreview = null;
 
-      // First tap assembles/previews an assault; a second tap commits it.
+      // First tap on an enemy targets it; a second tap commits the assault. The selection is never
+      // changed for the player: regiments that could join are marked, and ones that cannot are explained.
       const enemy = getSquare(state, pos)?.units.some(u => u.owner !== state.currentPlayer);
       if (enemy && state.actionPoints > 0 && (!plannedTarget || !samePos(plannedTarget, pos))) {
-        if (!selectedUnitIds.length || !validAttacks.some(a => samePos(a, pos))) {
-          clearSelection();
-          for (const sq of state.grid.flat()) {
-            const eligible = sq.units.filter(u => u.owner === state.currentPlayer && getValidAttacks(state, sq.position, u.id).some(t => samePos(t, pos)));
-            if (eligible.length) { selectedSquares.push(sq.position); selectedUnitIds.push(...eligible.map(u => u.id)); }
-          }
-        }
+        plannedMove = null; movePreview = null;
         plannedTarget = pos;
         recalcMoves();
         recalcAttacks();
         computeSquarePreviews();
-        if (!validAttacks.length) {
+        if (!assaultCandidates.length) {
           const enemyUnits = getSquare(state, pos)?.units ?? [];
           const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${UNIT_NAMES[u.type]} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos) ?? 'Ready'}`));
           feedbackOverride = { title: `No attackers in range · ${enemyUnits.length} enemy regiments`, summary: 'No ready regiment can reach this target. See details for each regiment’s restriction.', reasons, tags: [] };
         }
         break;
       }
-      if (selectedSquares.length > 0 && validAttacks.some(a => samePos(a, pos))) {
-        const attackUnitIds = selectedUnitIds.length > 0 ? selectedUnitIds : undefined;
-        const result = attackSquare(state, selectedSquares, pos, attackUnitIds);
+      const assault = enemy && plannedTarget && samePos(plannedTarget, pos) ? planAssault(pos) : null;
+      if (enemy && plannedTarget && samePos(plannedTarget, pos) && !assault) {
+        feedbackOverride = { title: 'Choose attackers first', summary: 'Tap marked regiments to add them to the assault, then tap the target again.', reasons: [], tags: [] };
+        break;
+      }
+      if (assault?.rides.length) {
+        // Cavalry ride first, one formation per animated move; the attack follows the last ride.
+        const [first, ...rest] = assault.rides;
+        queuedCharge = { rides: rest, squares: assault.squares, ids: assault.ids, target: pos };
+        state = ride(state, first!);
+        clearSelection();
+        break;
+      }
+      if (assault) {
+        const result = attackSquare(state, assault.squares, pos, assault.ids);
         state = result.state;
         resolvedAttack = result.attackResult;
         clearSelection();
@@ -729,10 +822,12 @@ function handleAction(action: GameAction) {
         // Toggle unit in/out of selection
         const idx = selectedUnitIds.indexOf(tappedUnit.id);
         if (idx >= 0) {
-          // Deselect this unit
+          // Deselect this unit; an assault target stays chosen so other attackers can still be picked.
           selectedUnitIds.splice(idx, 1);
           if (selectedUnitIds.length === 0) {
+            const target = plannedTarget;
             clearSelection();
+            if (target) { plannedTarget = target; recalcAttacks(); }
             break;
           }
           // Remove square if no selected units remain on it
@@ -753,7 +848,7 @@ function handleAction(action: GameAction) {
         computeSquarePreviews();
         state = { ...state, selectedSquare: selectedSquares[0] ?? null };
       } else if (enemy && state.actionPoints === 0) {
-        feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to get two new orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
+        feedbackOverride = { title: 'No attack orders left', summary: `End your turn to get ${state.maxActionPoints} new orders. Unused troops can still move.`, reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
       } else if (selectedUnitIds.length && selectedSquares.length) {
         const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
         if (selectedSquares.length > 1) {
@@ -799,6 +894,27 @@ function handleAction(action: GameAction) {
   if (needsAnimation()) startAnimLoop();
 }
 
+function ride(from: GameState, step: Ride): GameState {
+  return step.ids.length === 1 ? moveUnit(from, step.ids[0]!, step.from, step.via) : moveUnits(from, step.ids, step.from, step.via);
+}
+
+/** A ride-and-charge order continues after each animated ride: the next ride, then the attack. */
+function launchQueuedCharge() {
+  const charge = queuedCharge;
+  queuedCharge = null;
+  if (!charge || state.phase !== 'playing') return;
+  const [next, ...rest] = charge.rides;
+  if (next) {
+    const after = ride(state, next);
+    if (after.grid === state.grid) return;
+    queuedCharge = { ...charge, rides: rest };
+    beginAnimation(state, after);
+    return;
+  }
+  const result = attackSquare(state, charge.squares, charge.target, charge.ids);
+  if (result.attackResult.attackerIds.length) beginAnimation(state, result.state, result.attackResult);
+}
+
 function animationProgress(): number {
   return activeAnimation ? Math.min(1, (performance.now() - activeAnimation.startedAt) / activeAnimation.duration) : 0;
 }
@@ -813,9 +929,12 @@ function needsAnimation(): boolean {
   if (validMoves.length > 0 || validAttacks.length > 0) return true;
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') return true;
   if (state.phase === 'game-over') return true;
-  if (state.phase === 'scenario-select') return true;
   return false;
 }
+
+// Highlights and banners only pulse gently, so idle redraws are throttled to save battery.
+const IDLE_FRAME_MS = 1000 / 20;
+let lastIdleFrame = 0;
 
 function startAnimLoop(): void {
   if (animLoopRunning) return;
@@ -830,10 +949,13 @@ function animTick(timestamp: number): void {
 
   if (activeAnimation && animationProgress() >= 1) {
     activeAnimation = null;
+    launchQueuedCharge();
     computeSquarePreviews();
+    draw();
+  } else if (activeAnimation || timestamp - lastIdleFrame >= IDLE_FRAME_MS - 2) {
+    lastIdleFrame = timestamp;
+    draw();
   }
-
-  draw();
 
   if (needsAnimation()) {
     requestAnimationFrame(animTick);
@@ -891,16 +1013,16 @@ function draw() {
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }
-  render(rc, deploymentView(state), validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
+  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview, plannedTarget ? assaultCandidates : []);
 }
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
   p1: state.p1Reserve.length,
   p2: state.p2Reserve.length,
-}), () => state.phase === 'scenario-select', () => deploymentView(state));
+}), () => state.phase === 'scenario-select', () => deploymentView(state), () => validMoves);
 draw();
-// Start animation loop for initial screen (scenario select has subtle effects)
-startAnimLoop();
+// Canvas text does not wait for web fonts, so repaint once they arrive.
+void document.fonts?.ready.then(draw);
 
 void loadArt().then(draw);
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);

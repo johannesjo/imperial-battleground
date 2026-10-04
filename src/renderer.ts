@@ -19,6 +19,9 @@ import {
 export let animTime = 0;
 export function setAnimTime(t: number): void { animTime = t; }
 
+/** Pixel density for the canvas, capped at 2: sharper 3× screens cost more than twice the fill work for no visible gain. */
+export function pixelRatio(): number { return Math.min(2, window.devicePixelRatio || 1); }
+
 export interface RenderContext {
   deployment: boolean;
   mobile: boolean;
@@ -37,7 +40,7 @@ export interface RenderContext {
 
 export function createRenderContext(canvas: HTMLCanvasElement, deployment = false): RenderContext {
   const ctx = canvas.getContext('2d')!;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = pixelRatio();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const w = canvas.width / dpr;
@@ -83,7 +86,8 @@ export function render(
   squarePreviews: Map<string, SquarePreview> = new Map(),
   plannedTarget: Position | null = null,
   computerRunning = false,
-  movePreview: MoveForecast | null = null
+  movePreview: MoveForecast | null = null,
+  assaultCandidates: string[] = []
 ): void {
   const { ctx, width, height } = rc;
 
@@ -150,7 +154,7 @@ export function render(
   }
   const frontId = plannedTarget ? defenceOrder(state.grid[plannedTarget.row]![plannedTarget.col]!.units)[0]?.id : undefined;
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
-  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId);
+  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   for (const [key, preview] of squarePreviews) {
     const [col, row] = key.split(',').map(Number);
@@ -593,7 +597,7 @@ function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean): void
   ctx.restore();
 }
 
-function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string): void {
+function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string, candidates: string[] = []): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   for (const pose of [...poses].sort((a, b) => a.y - b.y)) {
     const unit = pose.unit;
@@ -619,7 +623,15 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
       ctx.strokeStyle = '#07131d'; ctx.lineWidth = 3; ctx.stroke();
       ctx.fillStyle = '#78f3ff'; ctx.fill();
     }
-    ctx.globalAlpha = pose.opacity * (selected ? 1 : spent ? 0.65 : selectedUnitIds.length ? 0.75 : 1);
+    const candidate = !selected && candidates.includes(unit.id);
+    if (candidate) {
+      // Regiments able to join the planned assault get a dashed marker; tapping adds them.
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+      roundRect(ctx, Math.round(cx) + bounds.left - 3, Math.round(cy) + bounds.top - 3, bounds.right - bounds.left + 6, bounds.bottom - bounds.top + 6, 5);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = pose.opacity * (selected || candidate ? 1 : spent ? 0.65 : selectedUnitIds.length || candidates.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
       outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
@@ -1107,7 +1119,8 @@ export function screenToGrid(
   screenY: number,
   flipped: boolean,
   reserveCounts?: { p1: number; p2: number },
-  state?: GameState
+  state?: GameState,
+  moveSquares: Position[] = []
 ): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
   const { cellSize, reserveHeight } = rc;
 
@@ -1137,6 +1150,13 @@ export function screenToGrid(
     const row = flipped ? displayRow : GRID_ROWS - 1 - displayRow;
     const units = state?.grid[row]?.[col]?.units ?? [];
     const layout = regimentLayout(units.length);
+    // On a valid destination the bottom strip holds the MOVE HERE label (sized as in drawBottomLabel),
+    // so a tap there counts as open ground even where it overlaps a regiment.
+    if (moveSquares.some(m => m.col === col && m.row === row)) {
+      const labelCell = cellSize * (0.9 + 0.1 * (displayRow + 0.5) / GRID_ROWS);
+      const labelTop = boardToScreen(rc, displayCol + 0.5, displayRow + 1).y - clamp(labelCell * 0.14, 12, 16) - 6;
+      if (screenY >= labelTop) return { type: 'grid', pos: { col, row }, unitIndex: -1 };
+    }
     let unitIndex = -1;
     let nearest = Infinity;
     layout.slice(0, units.length).forEach((slot, i) => {
