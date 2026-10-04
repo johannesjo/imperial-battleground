@@ -1,0 +1,111 @@
+// Exercise the actual Edge handler with its Supabase/Google transport boundaries replaced.
+import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { unlink } from 'node:fs/promises';
+
+let handle: (req: Request) => Promise<Response>;
+const user = { id: '11111111-1111-1111-1111-111111111111', is_anonymous: false, identities: [{ provider: 'google' }] };
+const match = { id: 'ranked', host_player: user.id, guest_player: 'guest', ranked: true, status: 'active', turn_count: 1, last_move_at: new Date().toISOString() };
+const calls: Array<Record<string, unknown>> = [];
+let fixtures: Record<string, { data: unknown; error: { code: string; message: string } | null }>;
+const db = {
+  auth: { getUser: async () => ({ data: { user }, error: null }) },
+  from: (table: string) => {
+    const query = Object.assign(Promise.resolve(fixtures[table]), {
+      select: () => query, eq: () => query, maybeSingle: () => query, single: () => query,
+      order: () => query, or: () => query, limit: () => query, gt: () => query,
+    });
+    return query;
+  },
+  rpc: async (name: string, args: Record<string, unknown>) => {
+    calls.push(args);
+    return { data: name === 'ib_ranked_profile'
+      ? { player: user.id, pgs_player_id: args.pgs_id, display_name: args.pgs_name, rating: 1200, games: 0, wins: 0, losses: 0 }
+      : match, error: null };
+  },
+};
+const globals = globalThis as typeof globalThis & { Deno?: unknown; __ibRankedDb?: unknown };
+const oldDeno = globals.Deno;
+const originalFetch = globalThis.fetch;
+const bundlePath = `/tmp/ib-ranked-edge-test-${process.pid}.mjs`;
+beforeAll(async () => {
+  globals.__ibRankedDb = db;
+  globals.Deno = { env: { get: () => 'test-config' }, serve: (handler: typeof handle) => { handle = handler; } };
+  const built = await Bun.build({ entrypoints: ['supabase/functions/ib-ranked/index.ts'], target: 'bun', plugins: [{
+    name: 'test-supabase', setup(build) {
+      build.onResolve({ filter: /^npm:/ }, () => ({ path: 'supabase', namespace: 'test' }));
+      build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: 'export const createClient = () => globalThis.__ibRankedDb;', loader: 'js' }));
+    },
+  }] });
+  if (!built.success) throw new AggregateError(built.logs);
+  await Bun.write(bundlePath, built.outputs[0]!);
+  await import(bundlePath);
+});
+beforeEach(() => {
+  calls.length = 0;
+  user.is_anonymous = false;
+  fixtures = {
+    ib_matches: { data: match, error: null },
+    ib_deployments: { data: [], error: null },
+    ib_turns: { data: { player: user.id, commands: [{ to: { row: 1, col: 1 }, type: 'move', ids: ['unit'] }], fingerprint: '12345678' }, error: null },
+    ib_ranked_profiles: { data: null, error: null },
+  };
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => {
+  globals.Deno = oldDeno;
+  delete globals.__ibRankedDb;
+  globalThis.fetch = originalFetch;
+  await unlink(bundlePath);
+});
+const request = (body: unknown) => handle(new Request('https://test/ib-ranked', { method: 'POST', headers: { Authorization: 'Bearer token' }, body: JSON.stringify(body) }));
+
+test('Edge handler keeps transient database errors retryable and malformed input permanent', async () => {
+  fixtures.ib_ranked_profiles = { data: null, error: { code: '08006', message: 'Connection unavailable' } };
+  expect((await request({ action: 'me' })).status).toBe(503);
+  expect((await request(null)).status).toBe(400);
+  user.is_anonymous = true;
+  expect((await request({ action: 'me' })).status).toBe(401);
+});
+
+test('Edge retry checks persisted turns in SQL rather than comparing reordered JSON object keys', async () => {
+  const res = await request({ action: 'turn', id: 'ranked', index: 0, turn: { seat: 1, commands: [{ type: 'move', ids: ['unit'], to: { col: 1, row: 1 } }], fingerprint: '12345678' } });
+  expect(res.status).toBe(200);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.op).toBe('turn');
+  expect(calls[0]!.payload).toEqual({ index: 0, commands: [{ type: 'move', ids: ['unit'], to: { col: 1, row: 1 } }], fingerprint: '12345678' });
+});
+
+test('Edge resolves expiry and refuses to acknowledge an unpersisted turn', async () => {
+  fixtures.ib_matches = { data: { ...match, turn_count: 0, last_move_at: '2020-01-01T00:00:00Z' }, error: null };
+  fixtures.ib_turns = { data: null, error: null };
+  const res = await request({ action: 'turn', id: 'ranked', index: 0, turn: { seat: 1, commands: [{ type: 'endTurn' }], fingerprint: '12345678' } });
+  expect(res.status).toBe(409);
+  expect(calls).toHaveLength(1);
+});
+
+test('Edge distinguishes Google transport failures from rejected authorization codes', async () => {
+  globalThis.fetch = (async () => new Response('{}', { status: 503 })) as unknown as typeof fetch;
+  expect((await request({ action: 'profile', serverAuthCode: 'short-lived-code' })).status).toBe(503);
+  globalThis.fetch = (async () => new Response('{}', { status: 400 })) as unknown as typeof fetch;
+  expect((await request({ action: 'profile', serverAuthCode: 'short-lived-code' })).status).toBe(400);
+});
+
+test('Edge binds only the Google-verified application player and exposes public profile fields', async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(url);
+    return Response.json(url.endsWith('/token') ? { access_token: 'google-access-token' }
+      : url.endsWith('/verify') ? { player_id: 'verified-pgs-player' }
+      : { playerId: 'verified-pgs-player', displayName: 'Play Games Name' });
+  }) as unknown as typeof fetch;
+  const res = await request({ action: 'profile', serverAuthCode: 'short-lived-code', playerId: 'forged-player', displayName: 'forged-name' });
+  expect(res.status).toBe(200);
+  expect(urls).toEqual(['https://oauth2.googleapis.com/token', 'https://games.googleapis.com/games/v1/applications/test-config/verify', 'https://games.googleapis.com/games/v1/players/me']);
+  expect(calls[0]).toEqual({ actor: user.id, pgs_id: 'verified-pgs-player', pgs_name: 'Play Games Name' });
+  expect(await res.json()).toEqual({ profile: { display_name: 'Play Games Name', rating: 1200, games: 0, wins: 0, losses: 0 } });
+  calls.length = 0;
+  globalThis.fetch = (async (url: string) => Response.json(url.endsWith('/token') ? { access_token: 'token' }
+    : url.endsWith('/verify') ? { player_id: 'verified' } : { playerId: 'mismatch', displayName: 'Name' })) as unknown as typeof fetch;
+  expect((await request({ action: 'profile', serverAuthCode: 'short-lived-code' })).status).toBe(400);
+  expect(calls).toHaveLength(0);
+});

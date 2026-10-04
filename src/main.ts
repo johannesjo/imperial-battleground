@@ -29,6 +29,7 @@ import { applyTurn, battleStart, extractFormation, isFairInitialState, placeForm
 import type { MatchStatus, TurnRecord } from './online-core';
 import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from './online-match';
 import type { MatchRecord, MatchSnapshot } from './online-match';
+import { setupRankedMenu } from './ranked-ui';
 
 let hoveredScenario: number | null = null;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -62,6 +63,7 @@ window.addEventListener('resize', resize);
 resize();
 
 let state: GameState = createInitialState();
+let choosingMap = false;
 let selectedUnitIds: string[] = [];
 let selectedSquares: Position[] = [];
 let validMoves: Position[] = [];
@@ -480,7 +482,8 @@ document.addEventListener('pointerdown', event => {
   }
 });
 
-const modeButton = document.getElementById('mode') as HTMLButtonElement;
+const playMenu = document.getElementById('play-menu')!;
+const modeButtons = playMenu.querySelectorAll<HTMLButtonElement>('[data-mode]');
 const speedButton = document.getElementById('speed') as HTMLButtonElement;
 const undoButton = document.getElementById('undo') as HTMLButtonElement;
 const nextButton = document.getElementById('next-ready') as HTMLButtonElement;
@@ -508,26 +511,37 @@ window.addEventListener('keydown', event => {
   else if (event.key === 'Enter' && plannedTarget) { event.preventDefault(); launchButton.click(); }
   else if (event.key.toLowerCase() === 'n') { event.preventDefault(); selectNextReady(); }
 });
-// Solo → pass & play → online, then back to solo.
 let onlineMode = false;
-modeButton.onclick = () => {
-  if (solo) solo = false;
-  else if (!onlineMode) onlineMode = true;
-  else { onlineMode = false; solo = true; }
-  modeButton.textContent = solo ? 'Solo · vs computer' : onlineMode ? 'Online · invite a friend' : 'Two players · pass & play';
+let rankedMode = false;
+modeButtons.forEach(button => {
+  button.onclick = () => {
+    rankedMode = false;
+    solo = button.dataset.mode === 'solo';
+    onlineMode = button.dataset.mode === 'online';
+    choosingMap = true;
+    hoveredScenario = null;
+    draw();
+    document.getElementById('back-to-modes')!.focus();
+  };
+});
+document.getElementById('back-to-modes')!.onclick = () => {
+  choosingMap = false;
   draw();
+  const mode = onlineMode ? 'online' : solo ? 'solo' : 'local';
+  if (rankedMode) document.getElementById('play-ranked')!.focus();
+  else playMenu.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)!.focus();
 };
 const help = document.getElementById('help') as HTMLDialogElement;
 document.getElementById('rules')!.onclick = () => help.showModal();
 document.getElementById('close-help')!.onclick = () => help.close();
 const privacy = document.getElementById('privacy') as HTMLDialogElement;
 const privacyFrame = document.getElementById('privacy-frame') as HTMLIFrameElement;
-document.getElementById('privacy-link')!.onclick = event => {
+for (const id of ['privacy-link', 'ranked-privacy']) document.getElementById(id)!.onclick = event => {
   // The Android shell opens same-site links in its only WebView, which would discard the in-memory battle.
   if (Capacitor.getPlatform() !== 'android') return;
   event.preventDefault();
   privacyFrame.onload = () => privacyFrame.contentDocument?.querySelector('a[href="./"]')?.remove(); // "Back to game" would load the game inside the frame.
-  privacyFrame.src = './privacy-policy.html';
+  privacyFrame.src = id === 'ranked-privacy' ? './privacy-policy.html#ranked' : './privacy-policy.html';
   privacy.showModal();
 };
 document.getElementById('close-privacy')!.onclick = () => privacy.close();
@@ -557,8 +571,7 @@ hordeCamp.addEventListener('cancel', event => event.preventDefault());
 function beginHordeRun() {
   hordeCamp.close();
   leaveOnline();
-  solo = true; onlineMode = false;
-  modeButton.textContent = 'Solo · vs computer';
+  solo = true; onlineMode = false; rankedMode = false;
   horde = startHorde();
   startBattle(createHordeBattle(horde));
   draw();
@@ -566,6 +579,7 @@ function beginHordeRun() {
 hordeButton.onclick = beginHordeRun;
 document.getElementById('horde-retry')!.onclick = beginHordeRun;
 function startBattle(next: GameState) {
+  choosingMap = false;
   recording.reset(); recordingFailed = false; queuedCharge = null;
   announcedWinner = null; waveSettled = false;
   battleSound.cue('ready');
@@ -679,7 +693,10 @@ function showOnlineDialog(title: string, text: string, link?: string) {
 }
 function showInvite() {
   if (!online) return;
-  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
+  const text = online.match.ranked
+    ? `Ranked battle ${online.id}: your friend opens Ranked in the Android app and pastes this link or code. You command Blue and move first. Wins and losses affect Elo; a turn left idle for 14 days is a loss.`
+    : 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.';
+  showOnlineDialog(online.match.ranked ? 'Ranked invite' : 'Invite your opponent', text, matchShareUrl(online.id, online.match.ranked));
 }
 inviteButton.onclick = showInvite;
 const leaveButton = document.getElementById('online-leave') as HTMLButtonElement;
@@ -724,15 +741,19 @@ function setOnlineError(message: string | null) {
 async function hostOnline(scenario: number) {
   showOnlineDialog('Raising the battle…', 'Creating an online battle.');
   const initial = createDeploymentState(SCENARIOS[scenario]!);
-  const match = await createMatch(scenario, initial);
+  let match: MatchRecord | null;
+  try { match = await createMatch(scenario, initial, rankedMode); }
+  catch (error) { showOnlineDialog('Could not create the battle', error instanceof Error ? error.message : 'Try again.'); return; }
   if (!match) { showOnlineDialog('Could not create the battle', 'Online play is unavailable right now. Check your connection and try again.'); return; }
   enterOnline(match, 1);
   showInvite();
 }
 
-async function joinOnline(id: string) {
+async function joinOnline(id: string, ranked = false) {
   showOnlineDialog('Joining battle…', 'Connecting to the battlefield.');
-  const result = await openMatch(id);
+  let result: Awaited<ReturnType<typeof openMatch>>;
+  try { result = await openMatch(id, ranked); }
+  catch (error) { showOnlineDialog('Could not join', error instanceof Error ? error.message : 'Try again.'); return; }
   if ('error' in result) { setMatchInUrl(null); showOnlineDialog('Could not join', result.error); return; }
   if (!isFairInitialState(result.match.initialState, result.match.scenario)) {
     setMatchInUrl(null); showOnlineDialog('Could not join', 'This battle’s armies do not match its scenario.'); return;
@@ -743,13 +764,17 @@ async function joinOnline(id: string) {
 
 function enterOnline(match: MatchRecord, seat: Player) {
   leaveOnline();
-  horde = null; solo = false; onlineMode = true;
-  modeButton.textContent = 'Online · invite a friend';
-  setMatchInUrl(match.id);
+  horde = null; solo = false; onlineMode = true; rankedMode = match.ranked;
+  setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {} };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
-  session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); });
+  session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
+    if (online !== session) return;
+    leaveOnline(); state = createInitialState(); activeAnimation = null; lastEvent = null;
+    clearSelection(); draw();
+    showOnlineDialog('Battle no longer available', 'This ranked battle was removed or your account no longer has access. Open Ranked to check your rating and remaining battles.');
+  });
   draw();
 }
 
@@ -781,13 +806,14 @@ function onSnapshot(snapshot: MatchSnapshot) {
 function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): boolean {
   const status = snapshot.match.status;
   if (status !== 'abandoned' && !statusWinner(status)) return false;
-  if (snapshot.turns.length > session.applied || state.phase === 'game-over') return false;
-  const winner = statusWinner(status); // an abandoned battle has no winner
+  const winner = statusWinner(status);
+  if (snapshot.turns.length > session.applied) return false;
+  if (state.phase === 'game-over' && (!session.match.ranked || state.winner === winner)) return false; // an abandoned battle has no winner
   state = { ...state, phase: 'game-over', winner };
   session.phase = 'over';
   lastEvent = null; clearSelection(); computeSquarePreviews();
   if (!winner) showOnlineDialog('Battle abandoned', 'This battle was idle for too long and has ended.');
-  else showOnlineDialog(winner === session.seat ? 'Your opponent conceded' : 'Battle lost', `${armyName(winner)} wins.`);
+  else showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', `${armyName(winner)} wins by resignation or timeout.${session.match.ranked ? ' Your Elo has been updated. Open Ranked from the menu to see your rating.' : ''}`);
   draw();
   return true;
 }
@@ -809,7 +835,7 @@ function rebuildFromLog(session: OnlineSession, snapshot: MatchSnapshot, turnCou
 function confirmResult(session: OnlineSession) {
   if (state.phase !== 'game-over' || !state.winner) return;
   session.phase = 'over';
-  if (state.winner !== session.seat) void settleMatch(session, winnerStatus(state.winner));
+  if (!session.match.ranked && state.winner !== session.seat) void settleMatch(session, winnerStatus(state.winner));
 }
 
 /** Keep trying through an outage until the server has the result or this session is left. */
@@ -821,7 +847,7 @@ async function settleMatch(session: OnlineSession, status: MatchStatus) {
 
 /** After a reload the sealed formation lives only in this device's storage; put it back on the board. */
 function showSealedFormation(session: OnlineSession) {
-  const secret = storedFormation(session.id);
+  const secret = storedFormation(session.id, session.match.ranked ? session.seat : undefined);
   if (!secret) return; // sealed on another device: the board stays empty until both reveal
   try { state = placeFormation(state, session.seat, secret.formation); }
   catch (error) { console.warn('Stored formation does not fit this battle', error); }
@@ -842,8 +868,8 @@ async function syncDeployment(snapshot: MatchSnapshot) {
   }
   if (mine && theirs && !mine.formation && !session.revealing) {
     session.revealing = true;
-    if (!await revealDeployment(session.id, session.seat)) {
-      setOnlineError(storedFormation(session.id) ? 'Could not reveal your formation. Retrying…'
+    if (!await revealDeployment(session.id, session.seat, session.match.ranked)) {
+      setOnlineError(storedFormation(session.id, session.match.ranked ? session.seat : undefined) ? 'Could not reveal your formation. Retrying…'
         : 'Your sealed formation was lost from this device, so it cannot be revealed. Open the battle on the device you deployed from.');
     }
     session.revealing = false;
@@ -882,7 +908,7 @@ async function sealFormation() {
   session.phase = 'committed';
   session.sealing = true;
   computeSquarePreviews(); draw();
-  const sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat));
+  const sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat), session.match.ranked);
   session.sealing = false;
   if (!sealed) {
     session.phase = 'deploying';
@@ -909,7 +935,7 @@ async function flushOnlineTurn() {
   if (!session?.pending || flushing) return;
   flushing = true;
   const { index, turn } = session.pending;
-  const result = await submitTurn(session.id, index, turn);
+  const result = await submitTurn(session.id, index, turn, session.match.ranked);
   flushing = false;
   if (online !== session) return;
   if (result === 'retry') { setOnlineError('Could not send your orders. Retrying…'); setTimeout(() => void flushOnlineTurn(), 5000); return; }
@@ -1037,12 +1063,27 @@ function resignOnline(session: OnlineSession) {
     setFeedback({ title: 'Orders still sending', summary: 'Concede once your last turn has been saved.', reasons: [], tags: ['Online'] });
     return;
   }
-  if (!window.confirm('Concede this battle?')) return;
+  if (!window.confirm(session.match.ranked ? 'Concede this ranked battle? This counts as a loss for Elo.' : 'Concede this battle?')) return;
+  if (session.match.ranked) { void resignRanked(session); return; }
   state = { ...state, phase: 'game-over', winner: session.seat === 1 ? 2 : 1 };
   session.phase = 'over';
   void settleMatch(session, resignStatus(session.seat));
   clearSelection();
   draw();
+}
+
+async function resignRanked(session: OnlineSession) {
+  session.busy = true; draw();
+  try {
+    await finishMatch(session.id, resignStatus(session.seat), true);
+    // The next snapshot supplies the actual result if a winning turn raced the concession.
+    setOnlineError(null);
+  } catch (error) {
+    setOnlineError(error instanceof Error ? error.message : 'Could not concede. Try again.');
+  } finally {
+    session.busy = false;
+    if (online === session) { if (session.latest) onSnapshot(session.latest); draw(); }
+  }
 }
 
 function handleAction(action: GameAction) {
@@ -1056,7 +1097,7 @@ function handleAction(action: GameAction) {
   let resolvedAttack: AttackResult | undefined;
   let feedbackOverride: Feedback | null = null;
   if (state.phase === 'scenario-select') {
-    if (action.type === 'tap') {
+    if (choosingMap && action.type === 'tap') {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null && onlineMode) void hostOnline(idx);
       else if (idx != null) {
@@ -1410,8 +1451,21 @@ function draw(syncControls = true) {
     document.body.classList.toggle('deploying', state.phase === 'deployment');
     document.body.classList.toggle('choosing', state.phase === 'scenario-select');
     if (state.phase !== 'scenario-select') canvas.style.cursor = 'default';
-    modeButton.hidden = state.phase !== 'scenario-select';
-    hordeButton.hidden = state.phase !== 'scenario-select';
+    const choosingMode = state.phase === 'scenario-select' && !choosingMap;
+    document.body.classList.toggle('choosing-modes', choosingMode);
+    playMenu.hidden = !choosingMode;
+    document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
+    const stage = document.getElementById('stage')!;
+    if (stage.hidden !== choosingMode) {
+      stage.hidden = choosingMode;
+      // Size the canvas before painting a screen that was previously hidden.
+      resize();
+      rc = createRenderContext(canvas, state.phase === 'deployment');
+    }
+    document.getElementById('mode-hint')!.textContent = onlineMode
+      ? rankedMode ? 'Ranked · Choose a map to invite an Android opponent' : 'Multiplayer · Choose a map to invite a friend'
+      : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
+    document.getElementById('ranked-match-note')!.hidden = !online?.match.ranked;
     (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
     document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
     speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
@@ -1439,7 +1493,7 @@ function draw(syncControls = true) {
   }
   setAnimTime(performance.now() / 1000);
   if (state.phase === 'scenario-select') {
-    renderScenarioSelect(rc, SCENARIOS, hoveredScenario);
+    if (choosingMap) renderScenarioSelect(rc, SCENARIOS, hoveredScenario);
     return;
   }
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
@@ -1463,6 +1517,13 @@ draw();
 void document.fonts?.ready.then(() => draw());
 
 void loadArt().then(() => draw());
+const rankedMenu = setupRankedMenu(() => {
+  rankedMode = true; onlineMode = true; solo = false; choosingMap = true;
+  hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
+}, id => joinOnline(id, true));
 const sharedMatch = matchIdFromUrl();
-if (sharedMatch) void joinOnline(sharedMatch);
+if (sharedMatch) {
+  if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open(sharedMatch);
+  else void joinOnline(sharedMatch);
+}
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);

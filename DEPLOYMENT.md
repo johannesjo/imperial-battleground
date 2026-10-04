@@ -163,8 +163,10 @@ required collection and sharing of app interactions and device/other IDs for
 delivery and security, encrypted in transit. The sharing disclosure covers
 provider network requests without relying on an unverified service-provider
 exception. GitHub Pages logs IP addresses. The Cinzel font is self-hosted, so no
-font-service requests remain. This does not mean gameplay moves or replays are uploaded. The policy
-includes the store support email as a private contact channel.
+font-service requests remain. That draft predates online play: online match moves
+and results are now server data, while solo replay files are not automatically
+uploaded. Update the draft for the actual released data flows before submission.
+The policy includes the store support email as a private contact channel.
 
 The policy source is `public/privacy-policy.html`, linked from How to play.
 Its intended public URL is
@@ -190,33 +192,70 @@ No production release has been submitted for review or rolled out.
 The screenshots depict the local source used to prepare this release, while the
 Android shell loads the deployed GitHub Pages website.
 
-## Privacy review before online multiplayer
+## Online multiplayer and Android ranked release preparation
 
-Online multiplayer is planned, not implemented in this release. Before enabling
-it, including through a GitHub Pages update consumed by existing Android apps:
+Casual online friend matches use anonymous Supabase authentication, HTTPS and
+secure WebSockets. Match participants receive game account IDs, deployments,
+commands and results. Invite links permit an unused guest seat to be claimed.
+The idle job marks unfinished matches abandoned after 14 days; it does not erase
+records. See `docs/ranked-backend.md` and `docs/android-ranked-setup.md` for the
+ranked implementation and configuration steps.
 
-- Inventory the implemented data flows: match/session identifiers, commands,
-  results, authentication, logs, and any optional profiles, chat or notifications.
-  State what servers, providers and opponents receive. If using WebRTC, test and
-  disclose opponent IP exposure and STUN/TURN processing; a relay fallback does
-  not by itself guarantee that an opponent cannot learn an IP address.
-- Select only necessary data, document purposes and applicable legal bases,
-  providers/regions and transfer safeguards, and enforce retention/deletion
-  rules for live records, logs and backups. Do not copy provider retention
-  numbers without checking the deployed configuration and agreement.
-- Verify encrypted transport, session authorization and access controls. Treat
-  anonymous or pseudonymous account IDs as potentially personal data. If
-  accounts are introduced, review Play's in-app and web account-deletion rules;
-  if communication/content is introduced, review reporting and moderation rules.
-- Update the public and in-app policy and Play Data safety before deployment;
-  review target audience and IARC answers if user interaction/content changes.
-  Test the deployed release, deletion controls and any required notices/choices.
+Android ranked friend matches are implemented in this working change, but the
+ranked backend, Google/PGS credentials and native release still need deployment
+and end-to-end verification. Do not interpret source code or this policy update
+as confirmation that ranked play is live. The UI uses Google sign-in as the
+primary Supabase account and separately verifies a PGS player identity on the
+server. Rankings are in Supabase, not Google Play leaderboards. Public fields
+are display name, Elo, games, wins, losses and rank; Google/PGS linkage is private.
+The 14-day idle timeout changes Elo after battle starts; an idle timeout
+during deployment does not. Explicit resignation or profile deletion after an
+opponent joins changes Elo, including during deployment. Do not ship until the
+deployed behavior and policy agree.
 
-The 7-seconds policy is a comparison, not a template: its current local source
-uses anonymous Supabase authentication and stored asynchronous matches, while
-its policy says there are no accounts or server-stored game data. Borrow the
-local/online distinction, not those claims. Imperial's backend has not yet been
-selected; this checklist does not imply use of Supabase or WebRTC.
+Before enabling ranked play, including a web update consumed by Android shells:
+
+- Configure and verify Google sign-in and PGS separately, including signed
+  release certificates, application IDs, server-side verification, credentials
+  and access controls. Test returning users, account switching and the public
+  leaderboard with an unrelated account. Keep service credentials out of web
+  assets and logs. Verify the actual Google profile fields retained by Supabase
+  Auth; the game profile does not store Google email, avatar or OAuth tokens.
+- Update Play Data safety for Google account name, email and user IDs, PGS player
+  ID/display name, online game activity, public leaderboard data and SDK/network
+  processing. Review whether a retained profile-picture URL entails a photos
+  disclosure in the actual integration. Use account management and app
+  functionality purposes, and security/fraud prevention where applicable.
+  Sign-in and online activity can be optional collection only if all users can
+  use the app without providing them; review any automatic PGS processing
+  separately. Public leaderboard disclosure and opponent-visible match data
+  need review under Google's sharing rules; do not assume a service-provider
+  exception covers every recipient. Retain the hosting disclosures and verify
+  encrypted transport for all SDK/backend traffic.
+- Deploy the updated policy and in-app link. The web deletion request URL is
+  https://johannesjo.github.io/imperial-battleground/privacy-policy.html#account-deletion.
+  Enter it in Play Console's account-deletion section and test it while signed
+  out. Test the in-app “Delete ranked profile” action: it removes the ranked
+  profile, PGS linkage and ranked match logs, resolves matches with an opponent as
+  rated resignations (including during deployment), and removes the user's ID
+  from retained private result history.
+  Opponents' statistics remain. The Supabase Auth account is shared with another
+  game and is not deleted by that action. Maintain an email workflow for requests
+  to delete all Imperial account/data, including associated shared-auth data;
+  do not treat profile deletion alone as completed account deletion.
+- Verify retention and deletion against the deployed database, provider logs
+  and backups; the 14-day timeout is not a retention limit. Confirm hosting
+  regions and transfer arrangements. Test deployment access controls and account
+  deletion on a device before releasing the signed Android build. Recheck app
+  access instructions for review, target audience and IARC as appropriate.
+
+Google's current guidance distinguishes
+[PGS platform identity from the primary game account](https://developer.android.com/games/pgs/platform-authentication).
+Use the official
+[Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469)
+and [account deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111)
+when completing the release declarations. These are release tasks, not claims
+that Play Console or production configuration has already been changed.
 
 The policy's support-correspondence retention criterion must be reflected in
 inbox handling. Before publishing, confirm the email provider and actual
