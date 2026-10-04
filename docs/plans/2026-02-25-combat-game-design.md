@@ -6,6 +6,7 @@ A mobile-first tactical combat game inspired by Conquest of the New World (Inter
 
 The implementation has evolved beyond the original proposal below. These rules take precedence:
 
+- Horde and Daily March autosave separately on this device, restarting the current wave on resume and preserving pending upgrade/route choices. Defeat keeps the opening checkpoint for retry; concession, deliberate abandonment or completion ends the save. Waves 3, 6 and 9 offer an optional Hold the Line route: defend Blue’s flag through five enemy turns, with capture and elimination still available. Battle reports include actual damage from the strongest assault, casualties, surviving veterans and camp promotions.
 - Solo play against a tactical computer opponent is the default; pass-and-play remains available from the start screen.
 - Battles start with mirrored formations. Border Clash has three regiments per side; Battle Lines has six deployed plus one reserve; Grand Assault has nine deployed, including forward infantry and gun batteries, plus three reserves.
 - The command panel includes a named regiment picker, army strength totals, and a warning when an enemy has a legal direct flag capture next turn. Desktop uses a side panel to give the battlefield more height.

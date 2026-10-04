@@ -47,9 +47,14 @@ test('the day board run is recorded on the device from its start, and stale reco
     updateDailyRecord('2026-10-07', 9, 0); // Another day's progress never overwrites it.
     expect(JSON.parse(store.get('ib-daily-record')!)).toEqual({ day: '2026-10-08', commander: 'levy', waves: 4, lost: 2 });
     // Too old for the server's window: dropped without a request.
-    expect(await flushDailyRecord('2026-10-10')).toBeNull();
+    expect(await flushDailyRecord('2026-10-10')).toBe('expired');
     expect(store.has('ib-daily-record')).toBe(false);
     expect(dailyCounts('2026-10-08')).toBe(true);
+    // A resumed historical run checks the real date when the caller omits today.
+    beginDailyRecord('2000-01-01', 'guard');
+    expect(await flushDailyRecord()).toBe('expired');
+    expect(store.has('ib-daily-record')).toBe(false);
+    expect(await flushDailyRecord()).toBeNull();
   } finally {
     globalThis.localStorage = previous;
   }

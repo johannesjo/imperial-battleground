@@ -47,6 +47,8 @@ export interface GameState {
   readonly openingOrders?: Partial<Record<Player, number>>;
   /** Armies whose guns fire canister at point-blank range (Horde Canister Shot card). */
   readonly canister?: readonly Player[];
+  /** Horde defence objective: Blue wins after this many complete enemy turns. */
+  readonly holdTurns?: number;
   readonly selectedSquare: Position | null;
   readonly phase: GamePhase;
   readonly turnNumber: number;
@@ -147,7 +149,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
 // Constants
 export const GRID_COLS = 3;

@@ -72,7 +72,7 @@ test.each([...SCENARIOS])('both clients reconstruct every order of $name identic
   expect(() => replayBattle({ ...replay, rules: undefined })).toThrow('Invalid replay');
   expect(() => replayBattle({ ...replay, rules: RULES_VERSION - 1 })).toThrow('made with an older version of the game and can\'t be played back');
   // Version 1 files predate the field and were made under rules 1.
-  if (RULES_VERSION === 1) expect(replayBattle({ ...replay, version: 1, rules: undefined })).toHaveLength(replay.commands.length + 1);
+  if (Number(RULES_VERSION) === 1) expect(replayBattle({ ...replay, version: 1, rules: undefined })).toHaveLength(replay.commands.length + 1);
   else expect(() => replayBattle({ ...replay, version: 1, rules: undefined })).toThrow('older version');
   expect(() => replayBattle({ ...replay, rules: RULES_VERSION + 1 })).toThrow('newer version of the game. Reload the page or update the app');
 });
