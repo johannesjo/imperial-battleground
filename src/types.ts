@@ -40,9 +40,10 @@ export interface GameState {
   readonly turnNumber: number;
   readonly winner: Player | null;
   readonly combatLog: CombatLogEntry[];
+  readonly deploymentReady?: readonly Player[];
 }
 
-export type GamePhase = 'scenario-select' | 'playing' | 'handoff' | 'game-over' | 'retreat-confirm';
+export type GamePhase = 'deployment' | 'deployment-handoff' | 'scenario-select' | 'playing' | 'handoff' | 'game-over' | 'retreat-confirm';
 
 export interface Scenario {
   readonly name: string;
@@ -75,7 +76,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: 'Grand Assault',
-    description: 'Forward lines • gun batteries',
+    description: 'Large armies • gun batteries',
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 3 },

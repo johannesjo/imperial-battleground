@@ -82,7 +82,7 @@ describe('readable battle timeline', () => {
       expect(pose.facing).toBe(flipped ? 'east' : 'west');
     }
   });
-  test('cavalry faces each leg of its route and rearranging stationary troops does not trigger marching', () => {
+  test('cavalry faces each leg of its route while remaining troops march to close the gap', () => {
     const horse = createUnit('cavalry', 1, 3), infantry = createUnit('infantry', 1, 3);
     const before = field([[0, 0, horse], [0, 0, infantry]]);
     const after = moveUnit(before, horse.id, { col: 0, row: 0 }, { col: 1, row: 1 });
@@ -90,7 +90,7 @@ describe('readable battle timeline', () => {
     for (const flipped of [false, true]) {
       expect(animatedTroops(animation, 0.2, flipped).find(p => p.unit.id === horse.id)!.facing).toBe(flipped ? 'west' : 'east');
       expect(animatedTroops(animation, 0.8, flipped).find(p => p.unit.id === horse.id)!.facing).toBe(flipped ? 'south' : 'north');
-      expect(animatedTroops(animation, 0.4, flipped).find(p => p.unit.id === infantry.id)!.motion).toBeUndefined();
+      expect(animatedTroops(animation, 0.4, flipped).find(p => p.unit.id === infantry.id)!.motion?.kind).toBe('march');
     }
   });
   test('fallback survivors march only during their retreat, not while awaiting impact', () => {
@@ -147,6 +147,39 @@ describe('readable battle timeline', () => {
     const midpoint = animatedTroops({ before, after, startedAt: 0, duration: 650 }, 0.5, false).find(p => p.unit.id === unit.id)!;
     expect(midpoint.x).toBeCloseTo(0.5);
     expect(midpoint.y).toBeCloseTo(2.5);
+  });
+  test('troops already on a tile march aside when a regiment joins them', () => {
+    const waiting = createUnit('infantry', 1, 3), arrival = createUnit('cavalry', 1, 3);
+    const before = { ...field([[0, 0, waiting]]), p1Reserve: [arrival] };
+    const after = deployUnit(before, arrival.id, { col: 0, row: 0 });
+    const animation = { before, after, startedAt: 0, duration: 650 };
+    for (const flipped of [false, true]) {
+      const pose = animatedTroops(animation, 0.5, flipped).find(p => p.unit.id === waiting.id)!;
+      expect(pose.motion?.kind).toBe('march');
+      expect(pose.facing).toBe('west');
+      expect(pose.x).not.toBe(troopPoses(before, flipped).get(waiting.id)!.x);
+      expect(animatedTroops(animation, 1, flipped).find(p => p.unit.id === waiting.id)!.motion).toBeUndefined();
+    }
+  });
+  test('reserve marches begin at the visible regiment and end in its formation', () => {
+    const unit = createUnit('infantry', 1, 3);
+    const before = { ...field([]), p1Reserve: [unit] };
+    const after = deployUnit(before, unit.id, { col: 2, row: 0 });
+    const animation = { before, after, startedAt: 0, duration: 650 };
+    for (const flipped of [false, true]) {
+      const origin = { unit, x: flipped ? 2.5 : 0.5, y: flipped ? -0.4 : 4.4,
+        size: 0.46, opacity: 1, facing: flipped ? 'south' as const : 'north' as const };
+      const starts = new Map([[unit.id, origin]]);
+      const first = animatedTroops(animation, 0, flipped, starts)[0]!;
+      expect(first.x).toBe(origin.x); expect(first.y).toBe(origin.y); expect(first.opacity).toBe(1);
+      const middle = animatedTroops(animation, 0.5, flipped, starts)[0]!;
+      expect(middle.motion?.kind).toBe('march'); expect(middle.opacity).toBe(1);
+      expect(middle.facing).toBe(flipped ? 'west' : 'east');
+      const last = animatedTroops(animation, 1, flipped, starts)[0]!;
+      const destination = troopPoses(after, flipped).get(unit.id)!;
+      expect(last.x).toBeCloseTo(destination.x); expect(last.y).toBeCloseTo(destination.y);
+      expect(last.motion).toBeUndefined();
+    }
   });
   test('movement reaches exact start and end locations on either orientation', () => {
     const unit = createUnit('cavalry', 1, 3);

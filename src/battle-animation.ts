@@ -63,7 +63,7 @@ export function battlePhase(animation: BattleAnimation, progress: number): strin
 }
 
 /** Pure timeline: casualties remain visible until impact; retreat follows the volley. */
-export function animatedTroops(animation: BattleAnimation, progress: number, flipped: boolean): TroopPose[] {
+export function animatedTroops(animation: BattleAnimation, progress: number, flipped: boolean, reserveStarts: ReadonlyMap<string, TroopPose> = new Map()): TroopPose[] {
   const before = troopPoses(animation.before, flipped);
   const after = troopPoses(animation.after, flipped);
   const t = clamp(progress);
@@ -76,10 +76,11 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const oldPose = before.get(id);
     const newPose = after.get(id);
     const fallback = newPose!;
-    const start = oldPose ?? { ...fallback, y: (fallback.unit.owner === 1) !== flipped ? 4.3 : -0.3, opacity: 0 };
+    const reserveStart = reserveStarts.get(id);
+    const start = oldPose ?? reserveStart ?? { ...fallback, y: (fallback.unit.owner === 1) !== flipped ? 4.3 : -0.3, opacity: 0 };
     const end = newPose ?? start;
     const killed = !newPose;
-    const opacity = killed ? 1 - clamp((t - IMPACT_TIME) / 0.28) : oldPose ? 1 : clamp(t * 3);
+    const opacity = killed ? 1 - clamp((t - IMPACT_TIME) / 0.28) : oldPose || reserveStart ? 1 : clamp(t * 3);
     if (opacity <= 0) continue;
     let dx = end.x - start.x, dy = end.y - start.y;
     let x = start.x + (end.x - start.x) * travel;
@@ -122,7 +123,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const losses = start.unit.level - unit.level;
     const fromSquare = animation.before.grid.flat().find(sq => sq.units.some(u => u.id === id));
     const toSquare = animation.after.grid.flat().find(sq => sq.units.some(u => u.id === id));
-    const moving = !!toSquare && (!fromSquare || fromSquare.position.col !== toSquare.position.col || fromSquare.position.row !== toSquare.position.row);
+    const moving = !!toSquare && (!fromSquare || Math.hypot(end.x - start.x, end.y - start.y) > 0.01);
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;
     const returning = start.unit.type === 'cavalry' && t > IMPACT_TIME && t < 0.62 ? -1 : 1;
