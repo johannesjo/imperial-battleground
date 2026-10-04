@@ -70,6 +70,8 @@ var BONUS_VALUES = {
 };
 var WOODS_COVER = 6;
 var HILL_GUN_POWER = 8;
+var FARMHOUSE_COVER = 8;
+var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 var CANISTER_POWER = 16;
 var ARTILLERY_VULNERABILITY_POWER = 4;
 
@@ -286,9 +288,12 @@ function distributeDamage(points, defenders) {
 function isInBounds(pos) {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
 }
+function canEnterTerrain(state, pos, unit) {
+  return getSquare(state, pos)?.terrain !== "farmhouse" || unit.type === "infantry";
+}
 function canFitInSquare(state, pos, unit) {
   const sq = getSquare(state, pos);
-  if (!sq)
+  if (!sq || !canEnterTerrain(state, pos, unit))
     return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every((u) => u.owner === unit.owner);
 }
@@ -299,7 +304,11 @@ var ORTHOGONAL = [
   { col: 1, row: 0 }
 ];
 function getValidMoves(state, unit, from) {
-  if (unit.owner !== state.currentPlayer || unit.hasMoved || unit.hasAttacked)
+  if (unit.owner !== state.currentPlayer)
+    return [];
+  if (unit.advance)
+    return canFitInSquare(state, unit.advance, unit) ? [unit.advance] : [];
+  if (unit.hasMoved || unit.hasAttacked)
     return [];
   const moves = [];
   const homeRow = getHomeRow(unit.owner);
@@ -335,7 +344,7 @@ function getValidMoves(state, unit, from) {
           moves.push(step2);
         }
       }
-      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
+      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && canEnterTerrain(state, step1, unit) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
         for (const dir2 of ORTHOGONAL) {
           if (dir2.col === -dir.col && dir2.row === -dir.row)
             continue;
@@ -357,6 +366,11 @@ function getValidMoves(state, unit, from) {
 function getValidGroupMoves(state, units, from) {
   if (units.length < 2)
     return [];
+  const advance = units[0].advance;
+  if (advance && units.every((u) => u.advance?.col === advance.col && u.advance.row === advance.row)) {
+    const sq = getSquare(state, advance);
+    return sq && units.every((u) => canFitInSquare(state, advance, u)) && sq.units.length + units.length <= MAX_UNITS_PER_SQUARE ? [advance] : [];
+  }
   if (units.some((u) => u.hasMoved || u.hasAttacked || u.type === "artillery"))
     return [];
   const allCavalry = units.every((u) => u.type === "cavalry");
@@ -370,12 +384,12 @@ function canDeploy(state, player, target) {
   if (!isInBounds(target))
     return false;
   const sq = getSquare(state, target);
-  if (!sq)
+  if (!sq || sq.terrain === "farmhouse")
     return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every((u) => u.owner === player);
 }
 function canUnitAttack(unit) {
-  if (unit.hasAttacked)
+  if (unit.hasAttacked || unit.shaken)
     return false;
   if (unit.type === "infantry" && unit.hasMoved)
     return false;
@@ -453,6 +467,9 @@ function troopPowerBonus(unit) {
 function mapGrid(state, fn) {
   return state.grid.map((gridRow, r) => gridRow.map((sq, c) => fn(sq, c, r)));
 }
+function withoutAdvance({ advance: _, ...unit }) {
+  return unit;
+}
 function addUnitToSquare(state, pos, unit) {
   const grid = mapGrid(state, (sq, c, r) => {
     if (r === pos.row && c === pos.col) {
@@ -499,7 +516,7 @@ function moveUnit(state, unitId, from, to) {
   if (!getValidMoves(state, unit, from).some((p) => p.col === to.col && p.row === to.row))
     return state;
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
-  const movedUnit = { ...unit, hasMoved: true, movedSquares: distance };
+  const movedUnit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
   let newState = removeUnitFromSquare(state, from, unitId);
   newState = addUnitToSquare(newState, to, movedUnit);
   return newState;
@@ -518,7 +535,7 @@ function moveUnits(state, unitIds, from, to) {
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
   let newState = state;
   for (const unit of units) {
-    const movedUnit = { ...unit, hasMoved: true, movedSquares: distance };
+    const movedUnit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
     newState = removeUnitFromSquare(newState, from, unit.id);
     newState = addUnitToSquare(newState, to, movedUnit);
   }
@@ -527,17 +544,31 @@ function moveUnits(state, unitIds, from, to) {
 function resetPlayerUnits(state, player) {
   const grid = mapGrid(state, (sq) => ({
     ...sq,
-    units: sq.units.map((u) => u.owner === player ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 } : u)
+    units: sq.units.map((u) => u.owner === player ? { ...withoutAdvance(u), hasMoved: false, hasAttacked: false, movedSquares: 0 } : u)
   }));
   return { ...state, grid };
 }
 function ordersPerTurn(state, player, turn = state.turnNumber) {
   return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
 }
+function recoverPlayerUnits(state, player) {
+  if (!state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === player && (u.shaken || u.advance)))))
+    return state;
+  const grid = mapGrid(state, (sq) => ({
+    ...sq,
+    units: sq.units.map((u) => {
+      if (u.owner !== player || !u.shaken && !u.advance)
+        return u;
+      const { shaken: _, ...rest } = withoutAdvance(u);
+      return rest;
+    })
+  }));
+  return { ...state, grid };
+}
 function endTurn(state) {
   const nextPlayer = state.currentPlayer === 1 ? 2 : 1;
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
-  const newState = resetPlayerUnits(state, nextPlayer);
+  const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
   return {
     ...newState,
@@ -577,14 +608,16 @@ function previewAttack(state, fromSquares, target, unitIds) {
   const allAttackers = [...attackersBySquare.values()].flat();
   const defenders = getSquare(state, target)?.units.filter((u) => u.owner !== state.currentPlayer) ?? [];
   const bonuses = calculateBonuses(attackersBySquare).filter((b) => b !== "cavalry-charge");
-  const targetWoods = getSquare(state, target)?.terrain === "woods";
+  const targetTerrain = getSquare(state, target)?.terrain ?? "plain";
   const front = defenceOrder(defenders)[0];
   const heldLine = front?.type === "infantry" && !front.hasMoved && attackersBySquare.size === 1;
   const roleNotes = [];
   const exposedGuns = defenders.length > 0 && defenders.every((u) => u.type === "artillery");
-  const cover = getSquare(state, target)?.terrain === "woods" ? WOODS_COVER : 0;
+  const cover = TERRAIN_COVER[targetTerrain] ?? 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes = cover ? [`Woods cover: −${WOODS_COVER} damage per incoming shot.`] : [];
+  const terrainNotes = cover ? [`${targetTerrain === "farmhouse" ? "Farmhouse" : "Woods"} cover: −${cover} damage per incoming shot.`] : [];
+  if (targetTerrain === "farmhouse")
+    terrainNotes.push("Garrisoned musketeers never fall back from a farmhouse.");
   const pools = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(",").map(Number);
@@ -604,14 +637,14 @@ function previewAttack(state, fromSquares, target, unitIds) {
           modifiers.push(`hill +${HILL_GUN_POWER}`);
       } else if (unit.type === "cavalry") {
         const charging = unit.hasMoved && unit.movedSquares === 1;
-        const openCharge = charging && !targetWoods && getSquare(state, { col, row })?.terrain !== "woods";
+        const openCharge = charging && !cover && getSquare(state, { col, row })?.terrain !== "woods";
         if (openCharge) {
           unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses.filter((b) => b !== "cavalry-charge")) + 6 + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
           modifiers.push("charge +6");
           if (!bonuses.includes("cavalry-charge"))
             bonuses.push("cavalry-charge");
         } else if (charging)
-          modifiers.push("woods prevent charge bonus");
+          modifiers.push(targetTerrain === "farmhouse" ? "farmhouse prevents charge bonus" : "woods prevent charge bonus");
         if (heldLine && isElite(unit))
           modifiers.push("Elite breaks held line");
         else if (heldLine) {
@@ -620,7 +653,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
         }
       }
       if (cover)
-        modifiers.push(`woods −${WOODS_COVER}`);
+        modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== "artillery")
         modifiers.push("exposed guns +4");
       const training = troopPowerBonus(unit);
@@ -642,12 +675,15 @@ function previewAttack(state, fromSquares, target, unitIds) {
     roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some((p) => p.modifiers.includes("woods prevent charge bonus")))
     roleNotes.push("Woods at either end prevent the cavalry charge bonus.");
+  if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
+    roleNotes.push("Cavalry cannot charge into a farmhouse.");
   const bombardment = pools.filter((p) => p.type === "artillery").reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
-  const eliteDefenders = defenders.filter(isElite).length;
-  if (bombardment && eliteDefenders === defenders.length)
-    roleNotes.push("Bombardment: Elite regiments hold their ground.");
+  const holds = (u) => isElite(u) || targetTerrain === "farmhouse" && u.type === "infantry";
+  const steady = defenders.filter(holds).length;
+  if (bombardment && steady === defenders.length)
+    roleNotes.push(targetTerrain === "farmhouse" ? "Bombardment: the farmhouse garrison holds its ground." : "Bombardment: Elite regiments hold their ground.");
   else if (bombardment)
-    roleNotes.push(`Bombardment: 40+ gun damage forces ${eliteDefenders ? "non-Elite " : ""}survivors back after one figure lost, if their rear square has room.`);
+    roleNotes.push(`Bombardment: 40+ gun damage forces ${steady ? targetTerrain === "farmhouse" ? "the other " : "non-Elite " : ""}survivors back after one figure lost; with no room behind, they are cornered and lose another.`);
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter((u) => u.type !== "artillery").reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -709,21 +745,38 @@ function attackSquare(state, fromSquares, target, unitIds) {
   };
   const retreats = [];
   const retreatMoves = [];
-  for (const damage of unitDamage) {
+  const cornered = [];
+  const garrison = getSquare(state, target)?.terrain === "farmhouse";
+  for (const [index, damage] of unitDamage.entries()) {
     if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2))
       continue;
     const unit = getSquare(newState, target)?.units.find((u) => u.id === damage.unitId);
-    if (!unit || isElite(unit))
+    if (!unit || isElite(unit) || garrison && unit.type === "infantry")
       continue;
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
-    const destination = getSquare(newState, to);
-    if (!destination || destination.units.length >= MAX_UNITS_PER_SQUARE || destination.units.some((u) => u.owner !== unit.owner))
+    if (canFitInSquare(newState, to, unit)) {
+      newState = removeUnitFromSquare(newState, target, unit.id);
+      newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1, shaken: true });
+      retreats.push(to);
+      retreatMoves.push({ unitId: unit.id, to });
       continue;
-    newState = removeUnitFromSquare(newState, target, unit.id);
-    newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1 });
-    retreats.push(to);
-    retreatMoves.push({ unitId: unit.id, to });
+    }
+    const hp = figureHp(unit), level = unit.level - 1;
+    const remaining = level * hp;
+    unitDamage[index] = {
+      ...damage,
+      damage: damage.damage + 1,
+      healthDamage: damage.healthDamage + damage.remainingHealth - remaining,
+      remainingHealth: remaining,
+      wounds: 0,
+      destroyed: level === 0
+    };
+    newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col ? { ...sq, units: sq.units.map((u) => u.id === unit.id ? { ...u, level, wounds: 0, shaken: true } : u) } : sq) } : removeUnitFromSquare(newState, target, unit.id);
+    cornered.push(unit.id);
   }
+  const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers.filter((u) => u.type !== "artillery" && canEnterTerrain(newState, target, u) && plan.attackerSquares.some((p) => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 && getSquare(newState, p)?.units.some((v) => v.id === u.id))).map((u) => u.id);
+  if (advanceIds.length)
+    newState = { ...newState, grid: mapGrid(newState, (sq) => sq.units.some((u) => advanceIds.includes(u.id)) ? { ...sq, units: sq.units.map((u) => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
   return {
     state: { ...newState, actionPoints: state.actionPoints - 1 },
     attackResult: {
@@ -737,6 +790,8 @@ function attackSquare(state, fromSquares, target, unitIds) {
       unitDamage,
       retreats,
       retreatMoves,
+      cornered,
+      advanceIds,
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some((u) => u.type === "artillery")
     }
@@ -792,7 +847,9 @@ function stateFingerprint(state) {
     u.hasMoved,
     u.hasAttacked,
     u.movedSquares,
-    ...u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : []
+    ...u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : [],
+    ...u.shaken ? ["shaken"] : [],
+    ...u.advance ? [["advance", u.advance.col, u.advance.row]] : []
   ];
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [["opening", state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];

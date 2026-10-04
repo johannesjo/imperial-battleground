@@ -2,7 +2,7 @@ import { forecastAttack } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged } from './rules';
-import { BASE_POWER, BONUS_VALUES, HILL_GUN_POWER, WOODS_COVER } from './types';
+import { BASE_POWER, BONUS_VALUES, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns' };
@@ -11,6 +11,8 @@ export const coordinate = (p: Position) => `${String.fromCharCode(65 + p.col)}${
 export const armyName = (player: number) => player === 1 ? 'Blue army' : 'Red army';
 
 export function attackRestriction(unit: Unit, from: Position, target?: Position): string | null {
+  if (unit.advance) return `Victorious: may advance into ${coordinate(unit.advance)} this turn.`;
+  if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.hasAttacked) return 'Already acted: wait until next turn.';
   if (unit.hasMoved && unit.type !== 'cavalry') return `${UNIT_NAMES[unit.type]} moved: they cannot move and fire in the same turn.`;
   if (unit.hasMoved && unit.movedSquares > 1) return 'Cavalry moved two squares: no charge this turn.';
@@ -35,6 +37,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
     if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +${HILL_GUN_POWER} per shot. Other troops receive no bonus.`);
+    if (terrain === 'farmhouse') reasons.push(`Farmhouse at ${coordinate(pos)}: incoming damage −${FARMHOUSE_COVER} per shot. The garrison never breaks.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
   const together = positions.every(p => p.col === positions[0]?.col && p.row === positions[0]?.row);
@@ -47,7 +50,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} total strength. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
       ? `${first.hasMoved ? 'Line disrupted.' : 'Hold line: −6 frontal cavalry damage.'} Move 1 OR fire. ${remainingHealth(first)} health.`
-      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods.' : 'Exploit openings: move 1 + charge, or move 2. Flank steady musketeers.'
+      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 + charge, or move 2. Flank steady musketeers.'
       : 'Pressure the line: 6 / 20 / 6 per gun. 40+ gun damage can force a retreat.') : '';
   return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
@@ -78,13 +81,15 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     const blocked = attackRestriction(unit, from, target);
     if (blocked) reasons.push(`Excluded ${UNIT_NAMES[unit.type]} at ${coordinate(from)}: ${blocked}`);
   }
-  reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}.`
+  reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}, shaken next turn.`
     : 'No fallback: a survivor must lose two figures (one under bombardment) and have space in its rear square.');
+  if (plan.corneredCount) reasons.push(`Cornered: ${plan.corneredCount} regiment(s) have no room to fall back and lose one more figure.`);
+  if (plan.advanceIds.length) reasons.push('The square is cleared: the adjacent attacking musketeers and cavalry may advance into it this turn.');
   reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after the entire square is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 order`,
-    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${plan.retreatCount ? `${plan.retreatCount} fall back` : 'no fallback'}`,
+    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`].filter(Boolean).join(' · ') || 'no fallback'}`,
     reasons, tags };
 }
 
@@ -106,7 +111,7 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       const unit = oldUnits.find(u => u.id === d.unitId)!;
       const destination = after.grid.flat().find(sq => sq.units.some(u => u.id === d.unitId));
       const retreated = destination && coordinate(destination.position) !== coordinate(result.targetSquare);
-      return `${UNIT_NAMES[unit.type]}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}`;
+      return `${UNIT_NAMES[unit.type]}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}${result.cornered?.includes(d.unitId) ? '; cornered with no room to fall back' : ''}`;
     });
     return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
   }

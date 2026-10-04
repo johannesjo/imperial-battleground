@@ -7,9 +7,15 @@ function isInBounds(pos: Position): boolean {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
 }
 
-function canFitInSquare(state: GameState, pos: Position, unit: Unit): boolean {
+/** Only musketeers can garrison a farmhouse; horses and guns cannot enter or ride through it. */
+export function canEnterTerrain(state: GameState, pos: Position, unit: Unit): boolean {
+  return getSquare(state, pos)?.terrain !== 'farmhouse' || unit.type === 'infantry';
+}
+
+/** Whether the unit may stand in the square: in bounds, enterable, room and no enemies. */
+export function canFitInSquare(state: GameState, pos: Position, unit: Unit): boolean {
   const sq = getSquare(state, pos);
-  if (!sq) return false;
+  if (!sq || !canEnterTerrain(state, pos, unit)) return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every(u => u.owner === unit.owner);
 }
 
@@ -22,7 +28,10 @@ const ORTHOGONAL: readonly Position[] = [
 
 /** Returns all valid positions a unit can move to from its current position */
 export function getValidMoves(state: GameState, unit: Unit, from: Position): Position[] {
-  if (unit.owner !== state.currentPlayer || unit.hasMoved || unit.hasAttacked) return [];
+  if (unit.owner !== state.currentPlayer) return [];
+  // Victors may advance into the square they just cleared, even after attacking or charging.
+  if (unit.advance) return canFitInSquare(state, unit.advance, unit) ? [unit.advance] : [];
+  if (unit.hasMoved || unit.hasAttacked) return [];
 
   const moves: Position[] = [];
   const homeRow = getHomeRow(unit.owner);
@@ -65,7 +74,7 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
         }
       }
       // L-shaped 2-square moves (change direction after first step)
-      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
+      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && canEnterTerrain(state, step1, unit) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
         for (const dir2 of ORTHOGONAL) {
           if (dir2.col === -dir.col && dir2.row === -dir.row) continue; // no backtracking
           if (dir2.col === dir.col && dir2.row === dir.row) continue; // already handled
@@ -94,6 +103,11 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
  *  Artillery cannot participate. All units must not have moved yet. */
 export function getValidGroupMoves(state: GameState, units: Unit[], from: Position): Position[] {
   if (units.length < 2) return [];
+  const advance = units[0]!.advance;
+  if (advance && units.every(u => u.advance?.col === advance.col && u.advance.row === advance.row)) {
+    const sq = getSquare(state, advance);
+    return sq && units.every(u => canFitInSquare(state, advance, u)) && sq.units.length + units.length <= MAX_UNITS_PER_SQUARE ? [advance] : [];
+  }
   if (units.some(u => u.hasMoved || u.hasAttacked || u.type === 'artillery')) return [];
 
   const allCavalry = units.every(u => u.type === 'cavalry');
@@ -111,12 +125,12 @@ export function canDeploy(state: GameState, player: Player, target: Position): b
   if (target.row !== homeRow) return false;
   if (!isInBounds(target)) return false;
   const sq = getSquare(state, target);
-  if (!sq) return false;
+  if (!sq || sq.terrain === 'farmhouse') return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every(u => u.owner === player);
 }
 
 function canUnitAttack(unit: Unit): boolean {
-  if (unit.hasAttacked) return false;
+  if (unit.hasAttacked || unit.shaken) return false;
   if (unit.type === 'infantry' && unit.hasMoved) return false;
   if (unit.type === 'artillery' && unit.hasMoved) return false;
   if (unit.type === 'cavalry' && unit.hasMoved && unit.movedSquares > 1) return false;
@@ -181,6 +195,6 @@ export function movementRoute(state: GameState, unit: Unit, from: Position, to: 
   if (Math.abs(dc) + Math.abs(dr) < 2) return [from, to];
   if (!dc || !dr) return [from, { col: from.col + Math.sign(dc), row: from.row + Math.sign(dr) }, to];
   const via = [{ col: to.col, row: from.row }, { col: from.col, row: to.row }].find(p =>
-    !hasEnemyUnits(state, p, unit.owner) && !isEngaged(state, p, unit.owner));
+    !hasEnemyUnits(state, p, unit.owner) && canEnterTerrain(state, p, unit) && !isEngaged(state, p, unit.owner));
   return via ? [from, via, to] : [];
 }
