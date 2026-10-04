@@ -3,6 +3,9 @@
 // Without Docker, IB_RANKED_PG_URL=postgresql://postgres@localhost:5432/postgres uses a scratch
 // database on an existing local PostgreSQL 16 server instead; it is dropped afterwards.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 const server = process.env.IB_RANKED_PG_URL;
 const enabled = process.env.IB_RANKED_SQL_TEST === '1' || !!server;
@@ -81,6 +84,89 @@ async function startContainer() {
   }
   await sql('create role anon; create role authenticated; create role service_role bypassrls;');
 }
+
+test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, checksums and rollback', async () => {
+  const runner = resolve('scripts/apply-migrations.ts');
+  const workspace = await mkdtemp(join(tmpdir(), 'ib-migrations-'));
+  const runnerDatabase = `ib_migrations_test_${process.pid}`;
+  const url = new URL(server || 'postgresql://postgres@localhost/postgres');
+  url.pathname = `/${runnerDatabase}`;
+  const migrationDir = join(workspace, 'supabase/migrations');
+  const env: NodeJS.ProcessEnv = { ...process.env, SUPABASE_DB_URL: url.toString() };
+  const query = async (text: string) => {
+    const command = server ? psql(url.toString()) : ['docker', 'exec', '-i', name, ...psql('-U', 'postgres', '-d', runnerDatabase)];
+    const proc = Bun.spawn(command, { stdin: new Blob([text]), stdout: 'pipe', stderr: 'pipe' });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code) throw new Error(err);
+    return out.trim();
+  };
+  const run = async (...args: string[]) => {
+    const proc = Bun.spawn([process.execPath, runner, ...args], { cwd: workspace, env, stdout: 'pipe', stderr: 'pipe' });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { out, err, code };
+  };
+  try {
+    await sql(`create database ${runnerDatabase};`);
+    await mkdir(migrationDir, { recursive: true });
+    if (!server) {
+      // Forward the real runner's psql calls into the existing isolated container.
+      // No host PostgreSQL client, exposed port or production runner option is needed.
+      const bin = join(workspace, 'bin');
+      await mkdir(bin);
+      await Bun.write(join(bin, 'psql'), `#!/bin/sh\nexec docker exec -i ${name} psql -U postgres -d ${runnerDatabase} "$@"\n`);
+      await chmod(join(bin, 'psql'), 0o755);
+      env.PATH = `${bin}:${process.env.PATH}`;
+    }
+    const first = join(migrationDir, '0001_first.sql');
+    const original = 'create table public.runner_probe (value int); insert into public.runner_probe values (1);';
+    await Bun.write(first, original);
+    await Bun.write(join(migrationDir, '0002_second.sql'), 'insert into public.runner_probe values (2);');
+
+    const preview = await run('--dry-run');
+    expect(preview.code).toBe(0);
+    expect(preview.out).toContain('Pending: 2 migration(s)');
+    expect(await query("select to_regclass('ib_private.schema_migrations') is null, to_regclass('public.runner_probe') is null;")).toBe('t|t');
+
+    const fresh = await run();
+    expect(fresh.code).toBe(0);
+    expect(fresh.out).toContain('Applied: 2 migration(s)');
+    expect(await query('select string_agg(value::text, \',\' order by value) from public.runner_probe;')).toBe('1,2');
+    expect(await query('select count(*), count(checksum) from ib_private.schema_migrations;')).toBe('2|2');
+    const history = await query('select version, checksum, applied_at from ib_private.schema_migrations order by version;');
+
+    const repeat = await run();
+    expect(repeat.code).toBe(0);
+    expect(repeat.out).toContain('Database is up to date');
+    expect(await query('select count(*) from public.runner_probe;')).toBe('2');
+    expect(await query('select version, checksum, applied_at from ib_private.schema_migrations order by version;')).toBe(history);
+
+    await Bun.write(first, `${original}\n-- edited after application`);
+    const changed = await run();
+    expect(changed.code).not.toBe(0);
+    expect(changed.err).toContain('0001_first.sql changed after it was applied');
+    await Bun.write(first, original);
+
+    const third = join(migrationDir, '0003_failure.sql');
+    await Bun.write(third, 'create table public.runner_rollback (id int); insert into public.runner_probe values (3); select 1/0;');
+    await Bun.write(join(migrationDir, '0004_later.sql'), 'insert into public.runner_probe values (4);');
+    const failed = await run();
+    expect(failed.code).not.toBe(0);
+    expect(failed.err).toContain('0003_failure.sql failed and was rolled back');
+    expect(await query("select to_regclass('public.runner_rollback') is null;")).toBe('t');
+    expect(await query('select count(*) from public.runner_probe;')).toBe('2');
+    expect(await query('select version, checksum, applied_at from ib_private.schema_migrations order by version;')).toBe(history);
+
+    await Bun.write(third, 'insert into public.runner_probe values (3);');
+    const retry = await run();
+    expect(retry.code).toBe(0);
+    expect(retry.out).toContain('Applied: 2 migration(s)');
+    expect(await query('select string_agg(value::text, \',\' order by value) from public.runner_probe;')).toBe('1,2,3,4');
+    expect(await query('select count(*) from ib_private.schema_migrations;')).toBe('4');
+  } finally {
+    try { await sql(`drop database if exists ${runnerDatabase} with (force);`); }
+    finally { await rm(workspace, { recursive: true, force: true }); }
+  }
+}, 30000);
 
 (enabled ? test : test.skip)('ranked writes cannot bypass service authority; casual invites still work', async () => {
   const error = await sql(client(`insert into public.ib_matches(id,host_player,scenario,initial_state,ranked) values('abcdef','${host}',0,'{}',true);`), true);
