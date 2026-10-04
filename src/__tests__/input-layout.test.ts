@@ -127,5 +127,7 @@ describe('perspective formation input', () => {
     expect(screenToGrid(rc, 80, 700, false, undefined, state)?.type).toBe('endTurn');
     expect(screenToGrid(rc, 335, 700, false, undefined, state)?.type).toBe('retreat');
     expect(screenToGrid(rc, 3, 700, false, undefined, state)).toBeNull();
+    // The DOM Undo control owns this slot; it must never trigger End Turn underneath.
+    expect(screenToGrid({ ...rc, mobile: true }, 270, 700, false, undefined, state)).toBeNull();
   });
 });

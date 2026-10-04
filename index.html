@@ -56,28 +56,41 @@
       body.choosing #command-panel { display: none; }
     }
     body.deploying #next-ready { display: none; }
-    .mobile-only { display: none; }
+    .mobile-only, .button-icon { display: none; }
     #options-menu { display: contents; }
     @media (max-width: 899px) {
       body { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
       body.choosing { padding-bottom: 0; }
-      body:not(.choosing) header { margin-bottom: 104px; }
+      body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 96px; }
       #command-actions #quick-formation { display: none !important; }
       header { height: 40px; padding: 0 10px; justify-content: flex-end; gap: 6px; position: relative; z-index: 3; }
       header button { padding: 7px 10px; }
       #mode { margin-right: auto; }
       .mobile-only { display: block; }
-      #options-menu { display: none; position: absolute; right: 8px; top: 42px; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
+      #options-menu { display: none; position: fixed; right: 8px; top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
-      #command-panel { position: fixed; top: 40px; left: 0; z-index: 2; height: 104px; max-width: none;
-        border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 6px 10px; grid-template-rows: 18px 30px 36px; gap: 4px; }
+      #command-panel { position: fixed; top: 0; left: 0; z-index: 2; height: 96px; max-width: none;
+        border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 5px 52px 5px 10px; grid-template-rows: 18px 30px 30px; gap: 3px; }
       #command-panel #army-overview, #command-panel #tactical-tags, #command-panel #attack-breakdown, #command-panel #regiment-list,
       #command-panel #inspect, #command-panel #battle-log { display: none !important; }
       #command-title { font-size: 12px; }
       #battle-hint { max-height: 30px; }
-      #command-actions { min-height: 36px; }
-      #command-actions button { font-size: 11px; padding: 8px 10px; }
+      #command-actions { min-height: 30px; }
+      #command-actions button { font-size: 11px; padding: 5px 10px; }
       #toggle-commands { margin-left: auto; }
+      body:not(.commands-open) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
+      body:not(.commands-open) #command-actions:has(#confirm-move:not([hidden])) #next-ready { display: none; }
+      #undo { position: fixed; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 0; background: #203329; border-color: #9ea77980; }
+      #undo .button-label { display: none; }
+      .button-icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      #command-actions #toggle-options, #command-actions #toggle-commands {
+        position: absolute; right: 10px; height: 28px; width: 32px; min-width: 32px; padding: 4px 6px;
+      }
+      #command-actions #toggle-commands { top: 8px; }
+      #command-actions #toggle-options { top: 42px; }
+      #command-actions #toggle-options .button-icon, #command-actions #toggle-commands .button-icon { width: 18px; height: 18px; }
+      #toggle-commands[aria-expanded="true"] { background: #344334; border-color: #c9b17a; color: #ffe1a0; }
+
       body.commands-open #command-panel { height: auto; max-height: min(70dvh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px #0008; }
       body.commands-open #command-panel #army-overview, body.commands-open #command-panel #tactical-tags,
       body.commands-open #command-panel #regiment-list, body.commands-open #command-panel #inspect,
@@ -89,10 +102,6 @@
       body.commands-open #regiment-list button { min-height: 40px; text-align: left; }
       body.commands-open #command-actions { flex-wrap: wrap; flex-shrink: 0; }
     }
-    #nearby-regiments { position: fixed; z-index: 5; width: min(270px, calc(100vw - 16px)); padding: 8px;
-      background: #15291ff5; border: 1px solid #b4bc8c; box-shadow: 0 6px 24px #0009; }
-    #nearby-regiments button { display: block; width: 100%; min-height: 44px; margin-top: 4px; text-align: left; font-size: 12px; }
-    #nearby-regiments button[aria-pressed="true"] { border-color: #78f3ff; color: #b9f7ff; }
     #confirm-move { background: #a9c68e; color: #18221b; font-weight: bold; }
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
     button:disabled { opacity: .4; cursor: default; }
@@ -117,8 +126,8 @@
     <button id="export-replay" disabled>Save replay</button>
     <button id="speed" hidden>Speed 1×</button>
     </div>
-    <button id="toggle-options" class="mobile-only" aria-expanded="false" aria-controls="options-menu">Options</button>
-    <button id="undo" hidden disabled>Undo</button>
+    <button id="toggle-options" class="mobile-only" aria-label="Options" title="Options" aria-expanded="false" aria-controls="options-menu"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></svg></button>
+    <button id="undo" aria-label="Undo last maneuver" title="Undo last maneuver" hidden disabled><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -2)"/></svg><span class="button-label">Undo</span></button>
   </header>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
@@ -137,10 +146,9 @@
       <button id="next-ready" title="Select the next regiment that can move, attack, or deploy (N)">Next ready</button>
       <button id="inspect">Why / details</button>
       <button id="battle-log">Battle log</button>
-      <button id="toggle-commands" class="mobile-only" aria-expanded="false" aria-controls="regiment-list">More</button>
+      <button id="toggle-commands" class="mobile-only" aria-label="Battle details" title="Battle details" aria-expanded="false" aria-controls="regiment-list"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.1"/></svg></button>
     </div>
   </section>
-  <div id="nearby-regiments" role="group" aria-label="Choose a regiment" hidden></div>
   <dialog id="battle-info">
     <h2 id="info-title" tabindex="-1"></h2><p id="info-summary"></p><ul id="info-list"></ul>
     <button id="close-info">Back to battle</button>
@@ -151,7 +159,7 @@
     <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders. Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
     <p><strong>Solo opponent:</strong> choose Recruit or Veteran under Options before starting. Both use the same deterministic combat rules; Veteran considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
-    <p><strong>Controls:</strong> on mobile, tapping a friendly stack opens a nearby regiment selector with remaining actions. The full regiment picker is also available under More. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
+    <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
     <p><strong>Musketeers hold ground:</strong> move one square or fire adjacent. Steady front musketeers reduce incoming cavalry damage by 6 per rider; attacks from multiple squares bypass this held line. <strong>Cavalry exploit openings:</strong> move one and charge, or move two. The +6 charge bonus belongs only to charging riders, and woods at either end prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range two is strongest. A volley contributing 40+ gun damage forces survivors back after one figure lost.</p>
     <p><strong>Hold the line:</strong> infantry and cavalry control adjacent squares. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
     <p><strong>Assault:</strong> tap an enemy to select all eligible attackers. Tap friendly regiments to adjust the force, then press Launch assault or tap the target again to commit. Why / details explains the exact outcome and restrictions. Mixed arms and multiple attacking squares increase damage. Alternatively, select your regiments first.</p>

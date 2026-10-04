@@ -862,13 +862,14 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
 
 // --- Buttons ---
 
-function battleButtons(rc: RenderContext) {
+export function battleButtons(rc: RenderContext) {
   const x = Math.max(12, rc.gridOffsetX);
   const width = Math.min(rc.width - 24, rc.cellSize * GRID_COLS);
   const y = rc.height - rc.buttonBarHeight + 5;
   const quickWidth = rc.mobile && rc.deployment ? Math.min(140, (width - 96) * 0.6) : 0;
-  const endWidth = width - 88 - (quickWidth ? quickWidth + 8 : 0);
-  return { x, y, endWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
+  const undoWidth = rc.mobile && !rc.deployment ? 44 : 0;
+  const endWidth = width - 88 - (quickWidth ? quickWidth + 8 : 0) - (undoWidth ? undoWidth + 8 : 0);
+  return { x, y, endWidth, undoX: x + endWidth + 8, undoWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
 }
 
 function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null): void {

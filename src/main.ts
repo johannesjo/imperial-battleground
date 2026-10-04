@@ -16,8 +16,7 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
-import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
-import { boardToScreen } from './battlefield-view';
+import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
@@ -86,7 +85,6 @@ function samePos(a: Position, b: Position): boolean {
 }
 
 function clearSelection() {
-  document.getElementById('nearby-regiments')!.hidden = true;
   plannedMove = null; movePreview = null;
   plannedTarget = null;
   selectedUnitIds = [];
@@ -320,13 +318,21 @@ const commandToggle = document.getElementById('toggle-commands')!;
 commandToggle.onclick = () => {
   const open = document.body.classList.toggle('commands-open');
   commandToggle.setAttribute('aria-expanded', String(open));
-  commandToggle.textContent = open ? 'Less' : 'More';
 };
 const optionsToggle = document.getElementById('toggle-options')!;
 optionsToggle.onclick = () => {
   const open = document.querySelector('header')!.classList.toggle('options-open');
   optionsToggle.setAttribute('aria-expanded', String(open));
+  if (rc.mobile) document.getElementById('options-menu')!.style.top = `${optionsToggle.getBoundingClientRect().bottom + 6}px`;
 };
+
+document.addEventListener('pointerdown', event => {
+  const target = event.target as Node;
+  if (!optionsToggle.contains(target) && !document.getElementById('options-menu')!.contains(target)) {
+    document.querySelector('header')!.classList.remove('options-open');
+    optionsToggle.setAttribute('aria-expanded', 'false');
+  }
+});
 
 const modeButton = document.getElementById('mode') as HTMLButtonElement;
 const speedButton = document.getElementById('speed') as HTMLButtonElement;
@@ -401,7 +407,7 @@ function animateDeployment(after: GameState) {
 }
 function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
   document.body.classList.remove('commands-open');
-  commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
+  commandToggle.setAttribute('aria-expanded', 'false');
   if (attack || (solo && before.currentPlayer === 2)) maneuverHistory = [];
   else maneuverHistory.push(before);
   const event = battleEvent(before, after, attack);
@@ -439,42 +445,7 @@ async function runComputer() {
   } finally { computerRunning = false; computeSquarePreviews(); draw(); }
 }
 
-const nearbyPicker = document.getElementById('nearby-regiments')!;
-function battlefieldAction(action: GameAction) {
-  nearbyPicker.hidden = true;
-  if (rc.mobile && !activeAnimation && !computerRunning && action.type === 'selectGrid' && action.unitIndex >= 0
-      && ['playing', 'deployment'].includes(state.phase) && !deployMode) {
-    const pos = { col: action.col, row: action.row }, units = getSquare(state, pos)!.units;
-    if (units.length > 1 && units.every(u => u.owner === state.currentPlayer)) {
-      const title = document.createElement('strong'); title.textContent = `Regiments at ${coordinate(pos)}`;
-      nearbyPicker.replaceChildren(title, ...units.map((unit, index) => {
-        const button = document.createElement('button');
-        const orders = availableOrders({ unit, position: pos, index, reserve: false });
-        button.textContent = `${index + 1}. ${UNIT_NAMES[unit.type]} · ${unit.level} figures · ${orders.length ? orders.join(' / ') : 'spent'}`;
-        button.setAttribute('aria-pressed', String(selectedUnitIds.includes(unit.id)));
-        button.onclick = () => { nearbyPicker.hidden = true; handleAction({ ...action, unitIndex: index }); };
-        return button;
-      }));
-      const close = document.createElement('button'); close.textContent = 'Close'; close.onclick = () => { nearbyPicker.hidden = true; };
-      nearbyPicker.append(close); nearbyPicker.hidden = false;
-      const point = boardToScreen(rc, (isFlipped() ? 2 - pos.col : pos.col) + 0.5, (isFlipped() ? pos.row : 3 - pos.row) + 0.5);
-      const canvasBox = canvas.getBoundingClientRect(), box = nearbyPicker.getBoundingClientRect();
-      nearbyPicker.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, canvasBox.left + point.x - box.width / 2))}px`;
-      nearbyPicker.style.top = `${Math.max(canvasBox.top, Math.min(window.innerHeight - box.height - 8, canvasBox.top + point.y - box.height - 16))}px`;
-      nearbyPicker.querySelector('button')?.focus({ preventScroll: true });
-      return;
-    }
-  }
-  handleAction(action);
-}
-document.addEventListener('pointerdown', event => {
-  if (!nearbyPicker.contains(event.target as Node) && event.target !== canvas) nearbyPicker.hidden = true;
-});
-window.addEventListener('resize', () => { nearbyPicker.hidden = true; });
-window.addEventListener('keydown', event => { if (event.key === 'Escape') nearbyPicker.hidden = true; });
-
 function handleAction(action: GameAction) {
-  nearbyPicker.hidden = true;
   if (computerRunning || activeAnimation) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
@@ -537,7 +508,7 @@ function handleAction(action: GameAction) {
       battleSound.cue('ready');
       state = readyDeployment(state);
       document.body.classList.remove('commands-open');
-      commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
+      commandToggle.setAttribute('aria-expanded', 'false');
       if (solo && state.phase === 'handoff') state = recordedHandoff(state);
       clearSelection(); lastEvent = null;
     } else if (action.type === 'quickFormation') {
@@ -799,7 +770,15 @@ function draw() {
   modeButton.hidden = state.phase !== 'scenario-select';
   (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed;
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
-  speedButton.hidden = undoButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
+  speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
+  undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
+  const optionsParent = rc.mobile && state.phase !== 'scenario-select' ? document.getElementById('command-actions')! : document.querySelector('header')!;
+  if (optionsToggle.parentElement !== optionsParent) optionsParent.append(optionsToggle);
+  if (rc.mobile && !undoButton.hidden) {
+    const buttons = battleButtons(rc), bounds = canvas.getBoundingClientRect();
+    Object.assign(undoButton.style, { left: `${bounds.left + buttons.undoX}px`, top: `${bounds.top + buttons.y}px`,
+      width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
+  } else undoButton.removeAttribute('style');
   speedButton.disabled = !!activeAnimation;
   undoButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !maneuverHistory.length;
   commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
@@ -829,7 +808,7 @@ function draw() {
   render(rc, deploymentView(state), validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
 }
 
-setupInput(canvas, () => rc, isFlipped, battlefieldAction, () => ({
+setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
   p1: state.p1Reserve.length,
   p2: state.p2Reserve.length,
 }), () => state.phase === 'scenario-select', () => deploymentView(state));
