@@ -34,7 +34,9 @@ function validCommand(value: unknown): value is BattleCommand {
 
 /** Canonical rules state: selections and presentation logs cannot desynchronize a match. */
 export function stateFingerprint(state: GameState): string {
-  const unit = (u: Unit) => [u.id, u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares];
+  const unit = (u: Unit) => [u.id, u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares,
+    ...(u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined
+      ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : [])];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner,
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
@@ -94,6 +96,9 @@ function validSnapshot(value: unknown): value is GameState {
     if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || seen.has(u.id)
         || (typeof u.type !== 'string' || !['infantry', 'cavalry', 'artillery'].includes(u.type)) || (u.owner !== 1 && u.owner !== 2)
         || (owner && u.owner !== owner) || !integer(u.level, 1, 5) || !integer(u.wounds ?? 0, 0, 39)
+        || (u.experience !== undefined && !integer(u.experience, 0, Number.MAX_SAFE_INTEGER))
+        || (u.maxLevel !== undefined && !integer(u.maxLevel, Number(u.level), 5))
+        || (u.powerBonus !== undefined && !integer(u.powerBonus, 0, Number.MAX_SAFE_INTEGER))
         || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)) return false;
     seen.add(u.id); return true;
   });

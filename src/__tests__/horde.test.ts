@@ -1,0 +1,139 @@
+import { describe, expect, test } from 'bun:test';
+import { placeDeployment } from '../deployment';
+import { applyHordeCard, chooseHordeCards, completeHordeWave, createHordeBattle, startHorde, troopPowerBonus, troopRank } from '../horde';
+import type { GameState, GridRow } from '../types';
+
+function victory(state: GameState): GameState {
+  return { ...state, phase: 'game-over', winner: 1 };
+}
+
+describe('horde campaign', () => {
+  test('starts at wave one with fresh blue troops and uncommitted deployment', () => {
+    const run = startHorde();
+    const state = createHordeBattle(run);
+    expect(run.wave).toBe(1);
+    expect(run.army).toHaveLength(3);
+    expect(run.army.map(unit => ({ type: unit.type, level: unit.level }))).toEqual([
+      { type: 'infantry', level: 2 }, { type: 'cavalry', level: 2 }, { type: 'artillery', level: 2 },
+    ]);
+    expect(run.army.every(unit => unit.owner === 1 && unit.experience === 0 && unit.maxLevel === unit.level)).toBe(true);
+    expect(state.phase).toBe('deployment');
+    expect(state.currentPlayer).toBe(1);
+    expect(state.deploymentReady).toEqual([]);
+    expect(state.grid.flat().flatMap(square => square.units)).toHaveLength(0);
+    expect(state.p1Reserve).toEqual(run.army.map(unit => ({ ...unit, wounds: 0 })));
+    expect(state.p1Reserve[0]).not.toBe(run.army[0]);
+    expect(state.p2Reserve).toHaveLength(3);
+    expect(state.p2Reserve.map(unit => unit.type).sort()).toEqual(['artillery', 'cavalry', 'infantry']);
+    expect(state.p2Reserve.every(unit => unit.level === 2)).toBe(true);
+  });
+
+  test('only a completed blue victory earns a reward', () => {
+    const run = startHorde(), state = createHordeBattle(run);
+    expect(completeHordeWave(run, state)).toBe(run);
+    expect(completeHordeWave(run, { ...state, phase: 'playing', winner: 1 })).toBe(run);
+    expect(completeHordeWave(run, { ...state, phase: 'game-over', winner: 2 })).toBe(run);
+  });
+
+  test('heals surviving troops, excludes dead troops, and gives battlefield survivors experience', () => {
+    const run = startHorde();
+    const deployedId = run.army[0]!.id, deadId = run.army[1]!.id, reserveId = run.army[2]!.id;
+    let state = placeDeployment(createHordeBattle(run), deployedId, { col: 1, row: 0 });
+    state = { ...state, p1Reserve: state.p1Reserve.filter(unit => unit.id !== deadId),
+      grid: state.grid.map(row => row.map(square => ({ ...square, units: square.units.map(unit => ({
+        ...unit, level: 1, wounds: 30, hasMoved: true, hasAttacked: true, movedSquares: 2,
+      })) })) as unknown as GridRow) };
+    const next = completeHordeWave(run, victory(state));
+    expect(next.wave).toBe(1);
+    expect(next.army.find(unit => unit.id === deployedId)).toMatchObject({
+      level: 2, maxLevel: 2, experience: 1, wounds: 0, hasMoved: false, hasAttacked: false, movedSquares: 0,
+    });
+    expect(next.army.find(unit => unit.id === deadId)).toBeUndefined();
+    expect(next.army.find(unit => unit.id === reserveId)?.experience).toBe(0);
+    expect(next.army).toHaveLength(run.army.length);
+    expect(next.army.at(-1)).toMatchObject({ type: 'infantry', experience: 0, level: 2 });
+    expect(run.army[0]!.experience).toBe(0);
+    expect(state.grid[0]![1]!.units[0]!.level).toBe(1);
+  });
+
+  test('provides a replacement even when the entire blue army was lost', () => {
+    const run = startHorde(), state = createHordeBattle(run);
+    const next = completeHordeWave(run, victory({ ...state, p1Reserve: [] }));
+    expect(next.army).toHaveLength(1);
+    expect(next.army[0]).toMatchObject({ type: 'infantry', owner: 1, level: 2 });
+  });
+
+  test('enemy waves grow within display limits and continue gaining power after reaching them', () => {
+    const run = startHorde();
+    const first = createHordeBattle(run), second = createHordeBattle({ ...run, wave: 2 });
+    const seventh = createHordeBattle({ ...run, wave: 7 });
+    const late = createHordeBattle({ ...run, wave: 50 }), later = createHordeBattle({ ...run, wave: 51 });
+    expect(second.p2Reserve.length).toBe(first.p2Reserve.length + 1);
+    expect(second.p2Reserve.map(unit => unit.type).sort()).toEqual(['artillery', 'cavalry', 'infantry', 'infantry']);
+    expect(seventh.p2Reserve[0]!.level).toBeGreaterThan(first.p2Reserve[0]!.level);
+    expect(seventh.p2Reserve[0]!.powerBonus).toBeGreaterThan(first.p2Reserve[0]!.powerBonus!);
+    expect(late.p2Reserve).toHaveLength(24);
+    expect(late.p2Reserve.every(unit => unit.level === 5)).toBe(true);
+    expect(later.p2Reserve[0]!.powerBonus).toBeGreaterThan(late.p2Reserve[0]!.powerBonus!);
+  });
+
+  test('offers exactly three distinct randomized cards and filters capped rewards', () => {
+    const run = startHorde();
+    const first = chooseHordeCards(run, () => 0), other = chooseHordeCards(run, () => 0.99);
+    expect(first).toHaveLength(3);
+    expect(new Set(first.map(card => card.id)).size).toBe(3);
+    expect(first).not.toEqual(other);
+    expect(chooseHordeCards({ ...run, buffs: { ...run.buffs, figures: 2 } }, () => 0)
+      .some(card => card.id === 'figures')).toBe(true);
+    const full = { ...run, army: Array.from({ length: 24 }, () => run.army[0]!),
+      buffs: { ...run.buffs, figures: 3 } };
+    expect(chooseHordeCards(full).map(card => card.id).sort()).toEqual(['artillery-power', 'cavalry-power', 'infantry-power']);
+    expect(applyHordeCard(full, 'figures')).toBe(full);
+    expect(applyHordeCard(full, 'infantry-reinforcements')).toBe(full);
+    expect(applyHordeCard(run, 'unknown')).toBe(run);
+  });
+
+  test('power and figure upgrades persist for recruits and automatic replacements', () => {
+    const original = startHorde();
+    let run = applyHordeCard(original, 'infantry-power');
+    run = applyHordeCard(run, 'figures');
+    run = applyHordeCard(run, 'infantry-reinforcements');
+    expect(run.wave).toBe(4);
+    expect(run.army).toHaveLength(5);
+    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === 2)).toBe(true);
+    expect(run.army[0]!.maxLevel).toBe(3);
+    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: 2 });
+    const recovered = completeHordeWave(run, victory(createHordeBattle(run)));
+    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: 2 });
+    expect(original.buffs.power.infantry).toBe(0);
+    expect(original.army[0]!.level).toBe(2);
+    const twiceExpanded = applyHordeCard(run, 'figures');
+    expect(twiceExpanded.buffs.figures).toBe(2);
+    const expanded = applyHordeCard(twiceExpanded, 'figures');
+    expect(expanded.buffs.figures).toBe(3);
+    expect(expanded.army.every(unit => unit.maxLevel === 5)).toBe(true);
+    expect(completeHordeWave(expanded, victory(createHordeBattle(expanded))).army.at(-1))
+      .toMatchObject({ level: 5, maxLevel: 5 });
+    expect(applyHordeCard(expanded, 'figures')).toBe(expanded);
+  });
+
+  test('specialist rewards use their own upgrades and army size never exceeds 24', () => {
+    let run = applyHordeCard(startHorde(), 'cavalry-power');
+    run = applyHordeCard(run, 'combined-reinforcements');
+    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: 2 });
+    expect(run.army.at(-1)).toMatchObject({ type: 'artillery', powerBonus: 0 });
+    while (run.army.length < 24) run = applyHordeCard(run, 'infantry-reinforcements');
+    expect(run.army).toHaveLength(24);
+    expect(completeHordeWave(run, victory(createHordeBattle(run))).army).toHaveLength(24);
+  });
+
+  test('experience ranks add their power to permanent upgrades', () => {
+    const unit = { ...startHorde().army[0]!, powerBonus: 6 };
+    expect(troopRank({ ...unit, experience: 1 })).toBe('Recruit');
+    expect(troopRank({ ...unit, experience: 2 })).toBe('Veteran');
+    expect(troopRank({ ...unit, experience: 4 })).toBe('Elite');
+    expect(troopPowerBonus({ ...unit, experience: 1 })).toBe(6);
+    expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(8);
+    expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(10);
+  });
+});

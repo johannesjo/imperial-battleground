@@ -20,6 +20,8 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, troopRank, troopPowerBonus } from './horde';
+import type { HordeRun } from './horde';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
@@ -45,6 +47,8 @@ let activeAnimation: BattleAnimation | null = null;
 let lastEvent: Feedback | null = null;
 let animationPhase = '';
 let solo = true;
+let horde: HordeRun | null = null;
+let waveSettled = false;
 let computerRunning = false;
 let playbackSpeed = 1;
 let maneuverHistory: GameState[] = [];
@@ -208,7 +212,7 @@ function setFeedback(feedback: Feedback) {
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${40 - d.wounds}/40`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
-  commandTitle.textContent = feedback.title;
+  commandTitle.textContent = `${horde ? `Wave ${horde.wave} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
@@ -261,6 +265,7 @@ function updateArmyPanel() {
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
     button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
     button.setAttribute('aria-pressed', String(selected));
@@ -390,6 +395,74 @@ document.addEventListener('click', event => {
     ['cancel-selection', 'return-reserve', 'undo', 'close-info', 'close-help'].includes(button.id) ? 'cancel' : 'select');
 });
 let announcedWinner: 1 | 2 | null = null;
+const hordeButton = document.getElementById('start-horde') as HTMLButtonElement;
+const hordeCamp = document.getElementById('horde-camp') as HTMLDialogElement;
+hordeCamp.addEventListener('cancel', event => event.preventDefault());
+hordeButton.onclick = () => {
+  solo = true;
+  modeButton.textContent = 'Solo · vs computer';
+  horde = startHorde();
+  startBattle(createHordeBattle(horde));
+  draw();
+};
+function startBattle(next: GameState) {
+  recording.reset(); recordingFailed = false;
+  announcedWinner = null; waveSettled = false;
+  battleSound.cue('ready');
+  state = next;
+  if (solo) {
+    state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
+    state = { ...state, phase: 'deployment' };
+  }
+  openingState = state;
+  maneuverHistory = [];
+  lastEvent = null;
+  activeAnimation = null;
+  clearSelection();
+  computeSquarePreviews();
+}
+function showHordeCamp() {
+  if (!horde) return;
+  waveSettled = true;
+  const won = state.winner === 1;
+  const previousArmy = horde.army;
+  if (won) horde = completeHordeWave(horde, state);
+  document.getElementById('horde-title')!.textContent = won ? `Wave ${horde.wave} cleared` : `Run ended · Wave ${horde.wave}`;
+  document.getElementById('horde-summary')!.textContent = won
+    ? 'Survivors restored. Deployed survivors earned 1 XP. One fresh infantry regiment joins you (army limit: 24). Choose one permanent upgrade for the next battle.'
+    : `You cleared ${horde.wave - 1} waves. Your army’s last stand is over.`;
+  const report = document.getElementById('horde-report')!;
+  report.replaceChildren(...(won ? horde.army.filter(unit => {
+    const previous = previousArmy.find(u => u.id === unit.id);
+    return previous && troopRank(previous) !== troopRank(unit);
+  }).map(unit => {
+    const li = document.createElement('li');
+    li.textContent = `${UNIT_NAMES[unit.type]} promoted to ${troopRank(unit)} · ${unit.experience} XP · +${troopPowerBonus(unit)} damage per figure`;
+    return li;
+  }) : []));
+  const cards = document.getElementById('horde-cards')!;
+  cards.replaceChildren(...(won ? chooseHordeCards(horde).map(card => {
+    const button = document.createElement('button');
+    const title = document.createElement('strong'); title.textContent = card.title;
+    const description = document.createElement('span'); description.textContent = card.description;
+    button.append(title, description);
+    button.onclick = () => {
+      if (!horde || !hordeCamp.open) return;
+      horde = applyHordeCard(horde, card.id);
+      hordeCamp.close();
+      startBattle(createHordeBattle(horde));
+      draw();
+    };
+    return button;
+  }) : []));
+  document.getElementById('horde-leave')!.textContent = won ? 'End run' : 'Back to battles';
+  hordeCamp.showModal();
+}
+document.getElementById('horde-leave')!.onclick = () => {
+  hordeCamp.close(); horde = null;
+  state = createInitialState(); lastEvent = null;
+  clearSelection(); draw();
+};
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
@@ -446,7 +519,7 @@ async function runComputer() {
 }
 
 function handleAction(action: GameAction) {
-  if (computerRunning || activeAnimation) return;
+  if (computerRunning || activeAnimation || hordeCamp.open) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
   else if (action.type === 'tap') battleSound.cue('cancel');
@@ -456,19 +529,8 @@ function handleAction(action: GameAction) {
     if (action.type === 'tap') {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null) {
-        recording.reset(); recordingFailed = false;
-        announcedWinner = null; battleSound.cue('ready');
-        state = createDeploymentState(SCENARIOS[idx]!);
-        if (solo) {
-          // Commit the computer's private formation before the human makes any choices.
-          state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
-          state = { ...state, phase: 'deployment' };
-        }
-        openingState = state;
-        maneuverHistory = [];
-        lastEvent = null;
-        clearSelection();
-        computeSquarePreviews();
+        horde = null;
+        startBattle(createDeploymentState(SCENARIOS[idx]!));
       }
     }
     draw();
@@ -477,6 +539,7 @@ function handleAction(action: GameAction) {
 
   if (state.phase === 'game-over') {
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
+      horde = null;
       state = createInitialState();
       activeAnimation = null;
       lastEvent = null;
@@ -768,6 +831,7 @@ function draw() {
   document.body.classList.toggle('deploying', state.phase === 'deployment');
   document.body.classList.toggle('choosing', state.phase === 'scenario-select');
   modeButton.hidden = state.phase !== 'scenario-select';
+  hordeButton.hidden = state.phase !== 'scenario-select';
   (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed;
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
   speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
@@ -803,6 +867,7 @@ function draw() {
   }
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
     renderGameOver(rc, state.winner, victoryReason(state));
+    if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }
   render(rc, deploymentView(state), validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);

@@ -89,3 +89,19 @@ test('undo removes the abandoned order from the replay before recording a new br
     expect(() => replayBattle({ version: 1, initial, commands: [], final: stateFingerprint(initial) })).toThrow();
   }
 });
+
+test('horde attributes survive replay and changes to training invalidate the fingerprint', () => {
+  const state = start();
+  const unit = state.grid[0]![0]!.units[0]!;
+  Object.assign(unit, { experience: 4, maxLevel: unit.level, powerBonus: 6 });
+  const next = applyBattleCommand(state, commandEnvelope(state, 0, { type: 'concede' }), 0).state;
+  const recording = new BattleRecording(); recording.capture(state, next);
+  const replay = recording.export()!;
+  expect(stateFingerprint(replayBattle(JSON.parse(JSON.stringify(replay))).at(-1)!)).toBe(stateFingerprint(next));
+  const altered = structuredClone(replay);
+  altered.initial.grid[0]![0]!.units[0]!.powerBonus = 8;
+  expect(() => replayBattle(altered)).toThrow();
+  const malformed = structuredClone(replay);
+  malformed.initial.grid[0]![0]!.units[0]!.experience = -1;
+  expect(() => replayBattle(malformed)).toThrow();
+});
