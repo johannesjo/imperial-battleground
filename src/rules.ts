@@ -172,3 +172,13 @@ export function isEngaged(state: GameState, pos: Position, owner: Player): boole
   return ORTHOGONAL.some(d => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })
     ?.units.some(u => u.owner !== owner && u.type !== 'artillery'));
 }
+
+/** The route used by both the movement preview and the march animation. */
+export function movementRoute(state: GameState, unit: Unit, from: Position, to: Position): Position[] {
+  const dc = to.col - from.col, dr = to.row - from.row;
+  if (Math.abs(dc) + Math.abs(dr) < 2) return [from, to];
+  if (!dc || !dr) return [from, { col: from.col + Math.sign(dc), row: from.row + Math.sign(dr) }, to];
+  const via = [{ col: to.col, row: from.row }, { col: from.col, row: to.row }].find(p =>
+    !hasEnemyUnits(state, p, unit.owner) && !isEngaged(state, p, unit.owner));
+  return via ? [from, via, to] : [];
+}

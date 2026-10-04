@@ -1,4 +1,7 @@
-import { previewAttack, attackSquare } from './actions';
+import { previewAttack, attackSquare, moveUnit, moveUnits, deployUnit, checkWinCondition } from './actions';
+import { getSquare, getReserve } from './game-state';
+import { movementRoute, getValidAttacks } from './rules';
+import { flagExposed } from './battle-summary';
 import type { GameState, Position } from './types';
 
 /** Preview and execution use the same pure resolver, including retreat capacity. */
@@ -10,3 +13,32 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
     retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [] };
 }
+
+/** Simulate the actual order without mutating the battle, including group capacity. */
+export function forecastMove(state: GameState, ids: string[], from: Position | null, to: Position) {
+  if (!ids.length) return null;
+  const units = (from ? getSquare(state, from)?.units ?? [] : getReserve(state, state.currentPlayer)).filter(u => ids.includes(u.id));
+  if (units.length !== ids.length || (!from && ids.length !== 1)) return null;
+  const after = !from ? deployUnit(state, ids[0]!, to) : ids.length === 1
+    ? moveUnit(state, ids[0]!, from, to) : moveUnits(state, ids, from, to);
+  if (after === state) return null;
+  const distance = from ? Math.abs(to.col - from.col) + Math.abs(to.row - from.row) : 0;
+  const notes = units.map(unit => {
+    if (!from) return 'Reinforcements can act next turn.';
+    if (unit.type !== 'cavalry') return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
+    if (distance === 2) return 'Two-square march: cavalry cannot charge this turn.';
+    if (state.actionPoints === 0) return 'Cavalry moves one square, but no attack orders remain.';
+    const targets = getValidAttacks(after, to, unit.id);
+    const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods.';
+    return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
+  });
+  if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
+  if (getSquare(after, to)?.terrain === 'woods') notes.push('Woods reduce incoming damage by 4 per shot.');
+  const wins = checkWinCondition(after) === state.currentPlayer;
+  const exposed = !wins && flagExposed(after, state.currentPlayer);
+  const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);
+  if (exposed) notes.unshift(exposesFlag ? 'This move exposes your flag to capture next turn!' : 'Your flag remains exposed to capture next turn.');
+  if (wins) notes.unshift('This order wins the battle.');
+  return { route: from ? movementRoute(state, units[0]!, from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins };
+}
+export type MoveForecast = NonNullable<ReturnType<typeof forecastMove>>;

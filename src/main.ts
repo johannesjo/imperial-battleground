@@ -9,7 +9,7 @@ import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, s
 import type { Feedback } from './feedback';
 import { loadArt, volleyTime } from './art';
 import { computerStep } from './ai';
-import { forecastAttack } from './forecast';
+import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
 import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
@@ -46,6 +46,8 @@ let playbackSpeed = 1;
 let maneuverHistory: GameState[] = [];
 let openingState: GameState | null = null;
 let plannedTarget: Position | null = null;
+let plannedMove: Position | null = null;
+let movePreview: ReturnType<typeof forecastMove> = null;
 let squarePreviews = new Map<string, SquarePreview>();
 
 let rc = createRenderContext(canvas);
@@ -66,6 +68,7 @@ function samePos(a: Position, b: Position): boolean {
 }
 
 function clearSelection() {
+  plannedMove = null; movePreview = null;
   plannedTarget = null;
   selectedUnitIds = [];
   selectedSquares = [];
@@ -137,7 +140,13 @@ function computeSquarePreviews(): void {
     const plan = forecastAttack(state, selectedSquares, target, selectedUnitIds);
     squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...plan });
   }
-  if (plannedTarget) {
+  movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares[0] ?? null, plannedMove) : null;
+  if (movePreview && plannedMove) {
+    const route = movePreview.route.map(coordinate).join(' → ');
+    setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
+      reasons: [...movePreview.notes, 'Tap the destination again or press Move here to confirm. No attack orders spent.'],
+      tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] });
+  } else if (plannedTarget) {
     setFeedback(assaultFeedback(state, selectedSquares, plannedTarget, selectedUnitIds));
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
@@ -153,6 +162,7 @@ const commandPanel = document.getElementById('command-panel')!;
 const commandTitle = document.getElementById('command-title')!;
 const tags = document.getElementById('tactical-tags')!;
 const launchButton = document.getElementById('launch-attack') as HTMLButtonElement;
+const moveButton = document.getElementById('confirm-move') as HTMLButtonElement;
 const cancelButton = document.getElementById('cancel-selection') as HTMLButtonElement;
 const info = document.getElementById('battle-info') as HTMLDialogElement;
 let currentFeedback: Feedback = { title: 'Command the field', summary: 'Select a regiment or an enemy to see what works and why.', reasons: [], tags: [] };
@@ -168,6 +178,8 @@ function setFeedback(feedback: Feedback) {
   commandTitle.textContent = feedback.title;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
+  moveButton.hidden = !movePreview || !!activeAnimation;
+  moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
   launchButton.hidden = !plannedTarget || !!activeAnimation;
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !validAttacks.some(p => samePos(p, plannedTarget!));
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
@@ -195,9 +207,10 @@ function selectNextReady() {
 }
 function updateArmyPanel() {
   nextButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !regimentEntries().some(entry => availableOrders(entry).length);
-  const blue = armyTotals(state, 1), red = armyTotals(state, 2);
+  const visibleState = activeAnimation?.attack && animationProgress() < IMPACT_TIME ? activeAnimation.before : state;
+  const blue = armyTotals(visibleState, 1), red = armyTotals(visibleState, 2);
   const flagOwner = solo ? 1 : state.currentPlayer;
-  const warning = state.phase === 'playing' && flagExposed(state, flagOwner);
+  const warning = visibleState.phase === 'playing' && flagExposed(visibleState, flagOwner);
   document.getElementById('army-overview')!.textContent = warning
     ? `${armyName(flagOwner)}: flag exposed — enemy can capture next turn!`
     : `Blue ${blue.strength} figures · Red ${red.strength} figures`;
@@ -242,7 +255,22 @@ document.getElementById('battle-log')!.onclick = () => showInfo({ title: 'Battle
 launchButton.onclick = () => {
   if (plannedTarget) handleAction({ type: 'selectGrid', ...plannedTarget, unitIndex: -1 });
 };
+moveButton.onclick = () => {
+  if (plannedMove) handleAction({ type: 'selectGrid', ...plannedMove, unitIndex: -1 });
+};
 cancelButton.onclick = () => { if (!activeAnimation && !computerRunning) { clearSelection(); computeSquarePreviews(); draw(); } };
+
+const commandToggle = document.getElementById('toggle-commands')!;
+commandToggle.onclick = () => {
+  const open = document.body.classList.toggle('commands-open');
+  commandToggle.setAttribute('aria-expanded', String(open));
+  commandToggle.textContent = open ? 'Less' : 'More';
+};
+const optionsToggle = document.getElementById('toggle-options')!;
+optionsToggle.onclick = () => {
+  const open = document.querySelector('header')!.classList.toggle('options-open');
+  optionsToggle.setAttribute('aria-expanded', String(open));
+};
 
 const modeButton = document.getElementById('mode') as HTMLButtonElement;
 const speedButton = document.getElementById('speed') as HTMLButtonElement;
@@ -267,6 +295,7 @@ window.addEventListener('keydown', event => {
   if (event.target instanceof HTMLButtonElement && ['Enter', ' '].includes(event.key)) return;
   if (event.key === 'Escape') { clearSelection(); computeSquarePreviews(); draw(); }
   else if (event.key.toLowerCase() === 'e') { event.preventDefault(); handleAction({ type: 'endTurn' }); }
+  else if (event.key === 'Enter' && plannedMove) { event.preventDefault(); moveButton.click(); }
   else if (event.key === 'Enter' && plannedTarget) { event.preventDefault(); launchButton.click(); }
   else if (event.key.toLowerCase() === 'n') { event.preventDefault(); selectNextReady(); }
 });
@@ -320,22 +349,27 @@ function playImpact(result: AttackResult, before: GameState, animationDuration: 
       return;
     }
     for (let figure = 0; figure < unit.level; figure++) {
-      const at = start + duration * volleyTime(regiment, figure);
+      const at = start + duration * volleyTime(regiment, figure, unit.type);
       const source = context.createBufferSource(); source.buffer = buffer;
       const volume = context.createGain();
-      volume.gain.setValueAtTime(0.045 / Math.sqrt(result.attackerIds.length), at);
-      volume.gain.exponentialRampToValueAtTime(0.001, at + 0.18);
-      source.connect(volume).connect(audioOutput!); source.start(at); source.stop(at + 0.2);
+      const cannon = unit.type === 'artillery', tail = cannon ? 0.18 : 0.065;
+      volume.gain.setValueAtTime((cannon ? 0.045 : 0.025) / Math.sqrt(result.attackerIds.length), at);
+      volume.gain.exponentialRampToValueAtTime(0.001, at + tail);
+      const filter = context.createBiquadFilter();
+      filter.type = cannon ? 'lowpass' : 'highpass'; filter.frequency.value = cannon ? 900 : 1500;
+      source.connect(filter).connect(volume).connect(audioOutput!); source.start(at); source.stop(at + tail);
       if (unit.type === 'artillery') thump(at, 95, 0.08, 0.4);
     }
   });
-  if (result.damagePoints) thump(start + duration * IMPACT_TIME, 70, 0.06, 0.16);
+  if (result.damagePoints) thump(start + duration * IMPACT_TIME, result.hasArtillery ? 70 : 180, result.hasArtillery ? 0.06 : 0.025, result.hasArtillery ? 0.2 : 0.07);
 }
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
 }
 function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
+  document.body.classList.remove('commands-open');
+  commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
   if (attack || (solo && before.currentPlayer === 2)) maneuverHistory = [];
   else maneuverHistory.push(before);
   const event = battleEvent(before, after, attack);
@@ -446,6 +480,9 @@ function handleAction(action: GameAction) {
       // If in deploy mode, try to deploy
       if (deployMode && selectedUnitIds.length === 1) {
         if (validMoves.some(m => m.col === pos.col && m.row === pos.row)) {
+          if (!plannedMove || !samePos(plannedMove, pos)) {
+            plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
+          }
           state = deployUnit(state, selectedUnitIds[0]!, pos);
           clearSelection();
           const winner = checkWinCondition(state);
@@ -463,6 +500,9 @@ function handleAction(action: GameAction) {
         const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
         const tappedExistingUnit = friendlyUnits[action.unitIndex];
         if (!tappedExistingUnit) {
+          if (!plannedMove || !samePos(plannedMove, pos)) {
+            plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
+          }
           if (selectedUnitIds.length === 1) {
             state = moveUnit(state, selectedUnitIds[0]!, selectedSquares[0]!, pos);
           } else {
@@ -473,6 +513,8 @@ function handleAction(action: GameAction) {
         }
         // Tapped on an existing unit — fall through to select it
       }
+
+      plannedMove = null; movePreview = null;
 
       // First tap assembles/previews an assault; a second tap commits it.
       const enemy = getSquare(state, pos)?.units.some(u => u.owner !== state.currentPlayer);
@@ -656,7 +698,7 @@ function draw() {
     renderGameOver(rc, state.winner, victoryReason(state));
     return;
   }
-  render(rc, state, validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning);
+  render(rc, state, validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
 }
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
