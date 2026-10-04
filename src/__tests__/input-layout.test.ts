@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
-import { screenToGrid, reserveUnitLayout } from '../renderer';
+import { screenToGrid, reserveUnitLayout, screenToScenario, renderScenarioSelect } from '../renderer';
 import type { RenderContext } from '../renderer';
 import { createInitialState, createUnit } from '../game-state';
 import { drawRegiment, regimentLayout } from '../art';
-import type { GridRow } from '../types';
+import { SCENARIOS, type GridRow } from '../types';
 
 // Pointer geometry does not need a browser canvas.
 const rc = { width: 390, height: 728, cellSize: 120, groundScale: 0.84, gridOffsetX: 15,
@@ -130,4 +130,30 @@ describe('perspective formation input', () => {
     // The DOM Undo control owns this slot; it must never trigger End Turn underneath.
     expect(screenToGrid({ ...rc, mobile: true }, 270, 700, false, undefined, state)).toBeNull();
   });
+});
+
+// Capture actual painted card rectangles, then exercise their pointer boundaries.
+test('scenario cards remain visible and hit-test correctly at phone and desktop sizes', () => {
+  for (const [width, height] of [[320, 440], [390, 804], [900, 552], [1536, 958]]) {
+    const cards: { x: number; y: number; width: number; height: number }[] = [];
+    const noop = () => {};
+    const ctx = new Proxy({}, { get: (_target, key) => {
+      if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => ({ addColorStop: noop });
+      if (key === 'strokeRect') return (x: number, y: number, w: number, h: number) => {
+        // Each scenario has one inset rectangular border; the outer frame is taller.
+        if (h < 100) cards.push({ x: x - 5.5, y: y - 5.5, width: w + 11, height: h + 11 });
+      };
+      return noop;
+    } }) as CanvasRenderingContext2D;
+    const layout = { ...rc, width: width!, height: height!, ctx };
+    renderScenarioSelect(layout, SCENARIOS);
+    expect(cards).toHaveLength(SCENARIOS.length);
+    cards.forEach((card, index) => {
+      expect(card.y).toBeGreaterThan(0);
+      expect(card.y + card.height).toBeLessThan(height!);
+      expect(screenToScenario(layout, card.x + card.width / 2, card.y + card.height / 2, cards.length)).toBe(index);
+      expect(screenToScenario(layout, card.x - 1, card.y + card.height / 2, cards.length)).toBeNull();
+      expect(screenToScenario(layout, card.x + card.width / 2, card.y + card.height + 1, cards.length)).toBeNull();
+    });
+  }
 });

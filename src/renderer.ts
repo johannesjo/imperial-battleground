@@ -404,7 +404,11 @@ function renderGround(rc: RenderContext, state: GameState, moves: Position[], at
     .map(([x, y]) => boardToScreen(rc, x!, y!))
     .forEach((p, i) => i ? rc.ctx.lineTo(p.x, p.y) : rc.ctx.moveTo(p.x, p.y));
   rc.ctx.closePath();
-  rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height); rc.ctx.restore();
+  rc.ctx.shadowColor = '#0009'; rc.ctx.shadowBlur = 22; rc.ctx.shadowOffsetY = 8;
+  rc.ctx.fillStyle = '#17221a'; rc.ctx.fill();
+  rc.ctx.shadowBlur = 0; rc.ctx.shadowOffsetY = 0;
+  rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
+  rc.ctx.strokeStyle = '#bfa97490'; rc.ctx.lineWidth = 2; rc.ctx.stroke(); rc.ctx.restore();
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
       const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
@@ -884,7 +888,9 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   const buttons = battleButtons(rc);
   ctx.save();
   if (locked || (state.phase === 'deployment' && !canReadyDeployment(state))) ctx.globalAlpha = 0.55;
-  ctx.fillStyle = '#c9b17a'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+  const brass = ctx.createLinearGradient(0, buttons.y, 0, buttons.y + buttons.height);
+  brass.addColorStop(0, '#ead6a1'); brass.addColorStop(1, '#b49a62');
+  ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
   ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
   ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
   ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1005,51 +1011,71 @@ export function renderGameOver(rc: RenderContext, winner: Player, reason = ''): 
 
 // --- Scenario Select ---
 
+/** Keep painted cards and their touch targets on the same responsive layout. */
+function scenarioLayout(rc: RenderContext, count: number) {
+  const cardW = Math.min(440, rc.width - 36), cardH = rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = 12;
+  const totalH = count * cardH + (count - 1) * gap;
+  return { cardW, cardH, gap, x: (rc.width - cardW) / 2,
+    startY: rc.height < 520 ? 162 : Math.max(190, (rc.height - totalH) / 2 + 65) };
+}
+
 export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[]): void {
   const { ctx, width, height } = rc;
+  ctx.save();
   drawTerrain(ctx, 0, 0, width, height);
-  const shade = ctx.createLinearGradient(0, 0, 0, height);
-  shade.addColorStop(0, '#0e1918f0'); shade.addColorStop(0.45, '#0e191884'); shade.addColorStop(1, '#0e1918db');
+  const shade = ctx.createRadialGradient(width / 2, height * 0.46, 20, width / 2, height * 0.46, Math.max(width, height) * 0.7);
+  shade.addColorStop(0, '#14262070'); shade.addColorStop(0.55, '#101c1bd9'); shade.addColorStop(1, '#070f12f5');
   ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
+  const { cardW, cardH, gap, x, startY } = scenarioLayout(rc, scenarios.length);
+  const titleY = Math.max(height < 520 ? 54 : 64, startY - 150);
+  // Fine cartographic rings and an engraved border frame the painted field.
+  ctx.strokeStyle = '#d5bd7d12'; ctx.lineWidth = 1;
+  for (const radius of [0.32, 0.43, 0.57]) {
+    ctx.beginPath(); ctx.arc(width / 2, height / 2, Math.min(width, height) * radius, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.strokeStyle = '#d5bd7d30'; ctx.strokeRect(12.5, 12.5, width - 25, height - 25);
+  for (const [cx, cy, dx, dy] of [[22, 22, 1, 1], [width - 22, 22, -1, 1], [22, height - 22, 1, -1], [width - 22, height - 22, -1, -1]]) {
+    ctx.strokeStyle = '#d5bd7d90'; ctx.beginPath(); ctx.moveTo(cx!, cy! + dy! * 24); ctx.lineTo(cx!, cy!); ctx.lineTo(cx! + dx! * 24, cy!); ctx.stroke();
+  }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#d0be8a'; ctx.font = monoFont(10, 'bold');
-  ctx.fillText('A BATTLE OF WITS & WILL', width / 2, height * 0.09);
-  ctx.font = themeFont(Math.min(48, width / 8), 'bold');
-  drawTextWithShadow(ctx, 'IMPERIAL', width / 2, height * 0.16, '#f5e7bf', '#081311', 3);
-  ctx.font = themeFont(Math.min(27, width / 15), 'bold');
-  drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, height * 0.16 + 34, '#d2bc7e', '#081311', 2);
-  const cardW = Math.min(360, width - 36), cardH = 80, gap = 18;
-  const startY = (height - (scenarios.length * cardH + (scenarios.length - 1) * gap)) / 2 + 30;
+  ctx.fillStyle = '#c8b786'; ctx.font = monoFont(9, 'bold');
+  ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - 39);
+  ctx.font = themeFont(Math.min(64, width / 7.5), 'bold');
+  drawTextWithShadow(ctx, 'IMPERIAL', width / 2, titleY + 2, '#f6e9c5', '#081311', 3);
+  ctx.font = themeFont(Math.min(30, width / 14), 'bold');
+  drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + 43, '#d8bd80', '#081311', 2);
+  drawDecorativeLine(ctx, width / 2 - cardW * 0.4, titleY + 73, cardW * 0.8);
+  ctx.font = monoFont(9); ctx.fillStyle = '#d3c8a6';
+  ctx.fillText('CHOOSE YOUR BATTLE', width / 2, startY - 20);
   scenarios.forEach((scenario, i) => {
-    const x = (width - cardW) / 2, y = startY + i * (cardH + gap);
-    ctx.fillStyle = '#0e1b18ed'; ctx.fillRect(x, y, cardW, cardH);
-    ctx.strokeStyle = '#bfa974a0'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, cardW - 1, cardH - 1);
-    ctx.fillStyle = '#d7be7b'; ctx.fillRect(x, y, 3, cardH);
-    drawRegiment(ctx, ['infantry', 'cavalry', 'artillery'][i] as UnitType, 1, x + 43, y + 40, 65);
-    ctx.textAlign = 'left'; ctx.fillStyle = '#eee4c9'; ctx.font = themeFont(16, 'bold');
-    ctx.fillText(scenario.name, x + 83, y + 27);
-    ctx.fillStyle = '#a7b39d'; ctx.font = monoFont(10);
-    ctx.fillText(scenario.description, x + 83, y + 49);
-    ctx.fillStyle = '#c4b57e'; ctx.font = monoFont(16); ctx.textAlign = 'right'; ctx.fillText('›', x + cardW - 13, y + 28);
+    const y = startY + i * (cardH + gap);
+    const card = ctx.createLinearGradient(x, y, x + cardW, y + cardH);
+    card.addColorStop(0, '#344337f5'); card.addColorStop(1, '#111f1df5');
+    ctx.shadowColor = '#0007'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 5;
+    ctx.fillStyle = card; roundRect(ctx, x, y, cardW, cardH, 5); ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = '#bfa97480'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = '#ddc78c18'; ctx.strokeRect(x + 5.5, y + 5.5, cardW - 11, cardH - 11);
+    ctx.fillStyle = '#d7be7b'; ctx.fillRect(x, y + 15, 2, cardH - 30);
+    drawRegiment(ctx, ['infantry', 'cavalry', 'artillery'][i] as UnitType, 1, x + 48, y + cardH / 2, 79);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
+    ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9, cardW - 128);
+    ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
+    ctx.fillText(scenario.description, x + 96, y + cardH / 2 + 15, cardW - 125);
+    ctx.fillStyle = '#cdb782'; ctx.font = themeFont(23); ctx.textAlign = 'right'; ctx.fillText('›', x + cardW - 16, y + cardH / 2);
   });
-  ctx.textAlign = 'center'; ctx.fillStyle = '#ded7b6'; ctx.font = monoFont(10);
-  ctx.fillText('HOLD THE LINE. TAKE THEIR STANDARD.', width / 2, startY + 3 * (cardH + gap) + 13);
+  const footerY = startY + scenarios.length * (cardH + gap) + (height < 520 ? 6 : 18);
+  drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
+  ctx.fillText('HOLD THE LINE. TAKE THEIR STANDARD.', width / 2, footerY + 24);
+  ctx.restore();
 }
 
 export function screenToScenario(rc: RenderContext, x: number, y: number, scenarioCount: number): number | null {
-  const { width, height } = rc;
-  const cardW = Math.min(360, width - 36);
-  const cardH = 80;
-  const gap = 18;
-  const totalH = scenarioCount * cardH + (scenarioCount - 1) * gap;
-  const startY = (height - totalH) / 2 + 30;
-  const cardX = (width - cardW) / 2;
-
+  const { cardW, cardH, gap, x: cardX, startY } = scenarioLayout(rc, scenarioCount);
   for (let i = 0; i < scenarioCount; i++) {
     const cardY = startY + i * (cardH + gap);
-    if (x >= cardX && x <= cardX + cardW && y >= cardY && y <= cardY + cardH) {
-      return i;
-    }
+    if (x >= cardX && x <= cardX + cardW && y >= cardY && y <= cardY + cardH) return i;
   }
   return null;
 }
