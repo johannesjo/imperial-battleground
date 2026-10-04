@@ -36,6 +36,8 @@ export interface RenderContext {
   gridOffsetX: number;
   gridOffsetY: number;
   reserveHeight: number;
+  /** Extra troop scale so regiments stay legible on narrow phone boards. */
+  unitScale: number;
   statusBarHeight: number;
   buttonBarHeight: number;
 }
@@ -51,7 +53,9 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const mobile = window.innerWidth < 900;
   const statusBarHeight = mobile ? 28 : 36;
   const buttonBarHeight = 48;
-  const reserveHeight = mobile ? 72 : 90;
+  // Taller reserve strips on phones keep two-row reserves from shrinking into specks.
+  const reserveHeight = mobile ? clamp(Math.round(h * 0.15), 92, 120) : 90;
+  const unitScale = mobile ? 1.15 : 1;
 
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
   const availableWidth = w - (mobile ? 8 : 28);
@@ -70,7 +74,7 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const gridOffsetX = Math.floor((w - gridWidth) / 2);
   const gridOffsetY = statusBarHeight + Math.floor((h - statusBarHeight * 2 - buttonBarHeight - totalGridHeight) / 2);
 
-  return { deployment, mobile, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, statusBarHeight, buttonBarHeight };
+  return { deployment, mobile, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, unitScale, statusBarHeight, buttonBarHeight };
 }
 
 // --- Main render ---
@@ -130,7 +134,7 @@ export function render(
     if (animation) for (const slot of reserveUnitLayout(rc, reserve.length, top)) {
       const unit = reserve[slot.index]!;
       const point = screenToBoard(rc, slot.x, slot.y);
-      reserveStarts.set(unit.id, { unit, ...point, size: slot.size / rc.cellSize, opacity: 1, facing: top ? 'south' : 'north' });
+      reserveStarts.set(unit.id, { unit, ...point, size: slot.size / (rc.cellSize * rc.unitScale), opacity: 1, facing: top ? 'south' : 'north' });
     }
     renderReserve(rc, reserveState, player, top ? topReserveY : bottomReserveY, selectedUnitIds, entering, animation && !animation.attack ? state : undefined, animationProgress);
   }
@@ -629,7 +633,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
   for (const pose of [...poses].sort((a, b) => a.y - b.y)) {
     const unit = pose.unit;
     const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
-    const size = pose.size * cellSize;
+    const size = pose.size * cellSize * rc.unitScale;
     const selected = selectedUnitIds.includes(unit.id);
     const spent = unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1));
     ctx.save();
@@ -743,7 +747,7 @@ function renderRetreatPreview(rc: RenderContext, poses: TroopPose[], preview: Sq
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-9, -5); ctx.lineTo(-9, 5); ctx.closePath(); ctx.fill(); ctx.restore();
     if (ghost) {
       ctx.save(); ctx.globalAlpha = 0.4;
-      drawRegiment(ctx, ghost.unit.type, ghost.unit.owner, to.x, to.y, slot.size * cellSize, pose.facing, ghost.unit.level, undefined, undefined, undefined, flairOf(ghost.unit));
+      drawRegiment(ctx, ghost.unit.type, ghost.unit.owner, to.x, to.y, slot.size * cellSize * rc.unitScale, pose.facing, ghost.unit.level, undefined, undefined, undefined, flairOf(ghost.unit));
       ctx.restore();
     }
     ctx.font = monoFont(Math.max(8, Math.min(11, cellSize / 12)), 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -854,10 +858,10 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
     const origin = boardToScreen(rc, start.x, start.y);
     for (let figure = 0; figure < pose.unit.level; figure++) {
       const slot = FIGURE_SLOTS[figure]!;
-      const x = center.x + slot[0] * pose.size * cellSize;
-      const y = center.y + slot[1] * pose.size * cellSize;
+      const x = center.x + slot[0] * pose.size * cellSize * rc.unitScale;
+      const y = center.y + slot[1] * pose.size * cellSize * rc.unitScale;
       const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
-      const muzzleScale = pose.size * cellSize * 0.55;
+      const muzzleScale = pose.size * cellSize * rc.unitScale * 0.55;
       const north = pose.facing === 'north', gun = pose.unit.type === 'artillery';
       const muzzleX = x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34));
       const muzzleY = y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18);
@@ -923,7 +927,7 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       const oldPose = before.get(damage.unitId)!;
       const retreated = !damage.destroyed && (Math.abs(pose.y - oldPose.y) > 0.35);
       const text = damage.destroyed ? `−${damage.damage} LOST` : retreated ? `−${damage.damage} FALL BACK` : damage.damage ? `−${damage.damage} FIGURE${damage.damage === 1 ? '' : 'S'}` : `−${damage.healthDamage} HP`;
-      const labelY = y - pose.size * cellSize * 0.4 - impact * 10;
+      const labelY = y - pose.size * cellSize * rc.unitScale * 0.4 - impact * 10;
       const w = ctx.measureText(text).width + 8;
       ctx.fillStyle = '#231c17e8'; ctx.fillRect(x - w / 2, labelY - 9, w, 18);
       ctx.fillStyle = damage.destroyed ? '#ffb9a0' : '#fff0c1'; ctx.fillText(text, x, labelY);
@@ -1174,10 +1178,13 @@ export function screenToScenario(rc: RenderContext, x: number, y: number, scenar
 /** A compact centered formation shared by drawing, marching origins, and selection. */
 export function reserveUnitLayout(rc: RenderContext, count: number, top: boolean) {
   const depth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
-  const rows = count > 6 ? 2 : 1;
-  const columns = Math.ceil(count / rows);
-  const cellHeight = (rc.reserveHeight - 12) / rows;
-  const size = Math.min(rc.cellSize * 0.46, cellHeight * 1.15, rc.cellSize * 2.7 / Math.max(1, columns));
+  // Pick whichever row count yields the largest regiments; phones gain most from a second row.
+  const fit = (rows: number) => {
+    const columns = Math.ceil(count / rows), cellHeight = (rc.reserveHeight - 12) / rows;
+    return { columns, cellHeight, size: Math.min(rc.cellSize * 0.46 * rc.unitScale, cellHeight * (rows > 1 ? 1.4 : 1.15),
+      rc.cellSize * (rc.mobile ? 2.9 : 2.7) / Math.max(1, columns)) };
+  };
+  const { columns, cellHeight, size } = [fit(1), fit(2), fit(3)].reduce((best, next) => next.size > best.size * 1.05 ? next : best);
   const spacing = size / rc.cellSize;
   return Array.from({ length: count }, (_, index) => {
     const row = Math.floor(index / columns), column = index % columns;
