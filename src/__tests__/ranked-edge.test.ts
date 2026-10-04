@@ -1,5 +1,5 @@
 // Exercise the actual Edge handler with its Supabase/Google transport boundaries replaced.
-import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { unlink } from 'node:fs/promises';
 import { RULES_VERSION } from '../types';
 
@@ -63,6 +63,27 @@ afterAll(async () => {
 // Clients send their rules version with every request.
 const request = (body: unknown) => handle(new Request('https://test/ib-ranked', { method: 'POST', headers: { Authorization: 'Bearer token' },
   body: JSON.stringify(body && typeof body === 'object' ? { rules: RULES_VERSION, ...body } : body) }));
+
+test('Edge authentication rejects missing, invalid, anonymous and non-Google sessions before mutations', async () => {
+  const auth = spyOn(db.auth, 'getUser');
+  try {
+    const missing = await handle(new Request('https://test/ib-ranked', {
+      method: 'POST', body: JSON.stringify({ action: 'create', scenario: 0 }),
+    }));
+    expect(missing.status).toBe(401);
+    expect(auth).not.toHaveBeenCalled();
+    for (const rejected of [
+      { data: { user: null }, error: { status: 401, message: 'Invalid JWT' } },
+      { data: { user: { ...user, is_anonymous: true } }, error: null },
+      { data: { user: { ...user, identities: [{ provider: 'email' }] } }, error: null },
+    ]) {
+      auth.mockResolvedValueOnce(rejected as never);
+      expect((await request({ action: 'create', scenario: 0 })).status).toBe(401);
+    }
+    expect(auth).toHaveBeenCalledWith('token');
+    expect(calls).toHaveLength(0);
+  } finally { auth.mockRestore(); }
+});
 
 test('Edge handler keeps transient database errors retryable and malformed input permanent', async () => {
   fixtures['rpc:ib_ranked_overview'] = { data: null, error: { code: '08006', message: 'Connection unavailable' } };
