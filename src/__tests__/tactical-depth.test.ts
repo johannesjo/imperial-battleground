@@ -144,6 +144,27 @@ describe('distinct battlefield roles', () => {
       expect(plan.roleNotes.join(' ')).toContain('Woods at either end');
     }
   });
+  test('Elite cavalry rides through a held line at full strength', () => {
+    const line = createUnit('infantry', 2, 5), from = [{ col: 0, row: 1 }], target = { col: 0, row: 2 };
+    const pool = (experience: number) => forecastAttack(field([[0, 1, { ...createUnit('cavalry', 1, 2), experience }], [0, 2, line]]), from, target).pools[0]!;
+    expect(pool(4).modifiers).toContain('held line −6');
+    expect(pool(6).modifiers).toContain('Elite breaks held line');
+    expect(pool(6).power).toBe(pool(4).power + 6 + 7); // No −6 penalty, and Elite +10 instead of Veteran +3.
+    const flank = (experience: number) => forecastAttack(field([[0, 1, { ...createUnit('cavalry', 1, 2), experience }],
+      [1, 2, { ...createUnit('cavalry', 1, 2), experience }], [0, 2, line]]), [{ col: 0, row: 1 }, { col: 1, row: 2 }], target).roleNotes;
+    expect(flank(0)).toContain('Flanking bypasses the musketeers’ held line.');
+    expect(flank(6)).not.toContain('Flanking bypasses the musketeers’ held line.');
+  });
+  test('Elite regiments hold their ground under bombardment', () => {
+    const guns = createUnit('artillery', 1, 3), elite = { ...createUnit('infantry', 2, 3), experience: 6 };
+    const state = field([[1, 0, guns], [1, 2, elite]]), sources = [{ col: 1, row: 0 }], target = { col: 1, row: 2 };
+    const forecast = forecastAttack(state, sources, target);
+    expect(forecast.bombardment).toBe(true);
+    expect(forecast.casualties).toBe(1);
+    expect(forecast.retreatMoves).toEqual([]);
+    expect(attackSquare(state, sources, target).attackResult.retreatMoves).toEqual([]);
+    expect(forecast.roleNotes).toContain('Bombardment: Elite regiments hold their ground.');
+  });
   test('bombardment pushes a wounded survivor and breaks its held line; blocked fallback stays put', () => {
     const guns = createUnit('artillery', 1, 3), enemy = createUnit('infantry', 2, 3);
     for (const blocked of [false, true]) {
@@ -169,14 +190,14 @@ describe('distinct battlefield roles', () => {
 
 test('horde training and elite experience affect forecasts and resolved damage for every troop type', () => {
   for (const type of ['infantry', 'cavalry', 'artillery'] as const) {
-    const attacker = { ...createUnit(type, 1, 2), experience: 4, maxLevel: 2, powerBonus: 2 };
-    const defender = createUnit('infantry', 2, 5);
+    const attacker = { ...createUnit(type, 1, 2), experience: 6, maxLevel: 2, powerBonus: 2 };
+    const defender = { ...createUnit('infantry', 2, 5), hasMoved: true }; // No held line: training alone differs.
     const state = field([[0, 1, attacker], [0, 2, defender]]);
     const basic = field([[0, 1, { ...attacker, experience: 0, powerBonus: 0 }], [0, 2, defender]]);
     const from = [{ col: 0, row: 1 }], target = { col: 0, row: 2 };
     const forecast = forecastAttack(state, from, target);
-    expect(forecast.damagePoints).toBe(forecastAttack(basic, from, target).damagePoints + 12);
+    expect(forecast.damagePoints).toBe(forecastAttack(basic, from, target).damagePoints + 24);
     expect(forecast.unitDamage).toEqual(attackSquare(state, from, target).attackResult.unitDamage);
-    expect(forecast.pools[0]!.modifiers).toContain('training +6');
+    expect(forecast.pools[0]!.modifiers).toContain('training +12');
   }
 });

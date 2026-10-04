@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
+import { isGuard } from '../combat';
 import { applyHordeCard, chooseHordeCards, completeHordeWave, createHordeBattle, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow } from '../types';
 import { confirmHandoff, endTurn } from '../actions';
@@ -102,11 +103,11 @@ describe('horde campaign', () => {
     run = applyHordeCard(run, 'infantry-reinforcements');
     expect(run.wave).toBe(4);
     expect(run.army).toHaveLength(5);
-    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === 2)).toBe(true);
+    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === 3)).toBe(true);
     expect(run.army[0]!.maxLevel).toBe(3);
-    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: 2 });
+    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: 3 });
     const recovered = completeHordeWave(run, victory(createHordeBattle(run)));
-    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: 2 });
+    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: 3 });
     expect(original.buffs.power.infantry).toBe(0);
     expect(original.army[0]!.level).toBe(2);
     const twiceExpanded = applyHordeCard(run, 'figures');
@@ -122,7 +123,7 @@ describe('horde campaign', () => {
   test('specialist rewards use their own upgrades and army size never exceeds 24', () => {
     let run = applyHordeCard(startHorde(), 'cavalry-power');
     run = applyHordeCard(run, 'combined-reinforcements');
-    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: 2 });
+    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: 3 });
     expect(run.army.at(-1)).toMatchObject({ type: 'artillery', powerBonus: 0 });
     while (run.army.length < 24) run = applyHordeCard(run, 'infantry-reinforcements');
     expect(run.army).toHaveLength(24);
@@ -133,10 +134,12 @@ describe('horde campaign', () => {
     const unit = { ...startHorde().army[0]!, powerBonus: 6 };
     expect(troopRank({ ...unit, experience: 1 })).toBe('Recruit');
     expect(troopRank({ ...unit, experience: 2 })).toBe('Veteran');
-    expect(troopRank({ ...unit, experience: 4 })).toBe('Elite');
+    expect(troopRank({ ...unit, experience: 5 })).toBe('Veteran');
+    expect(troopRank({ ...unit, experience: 6 })).toBe('Elite');
     expect(troopPowerBonus({ ...unit, experience: 1 })).toBe(6);
-    expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(8);
-    expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(10);
+    expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(9);
+    expect(troopPowerBonus({ ...unit, experience: 5 })).toBe(9);
+    expect(troopPowerBonus({ ...unit, experience: 6 })).toBe(16);
   });
 });
 
@@ -189,5 +192,31 @@ describe('staff officers', () => {
     const blue = endTurn(red);
     recording.capture(red, blue);
     expect(replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!.maxActionPoints).toBe(3);
+  });
+
+  test('Guard Cuirassiers are a rare, once-per-run Elite cavalry reward', () => {
+    const early = { ...startHorde(), wave: 4 };
+    // The first roll admits the Guard to the pool (when eligible); the rest shuffle it.
+    const roll = (r: number) => { let first = true; return () => first ? (first = false, 0) : r; };
+    const ids = (run: typeof early) => [0, 0.2, 0.4, 0.6, 0.8, 0.99].flatMap(r => chooseHordeCards(run, roll(r)).map(card => card.id));
+    expect(ids(early)).not.toContain('guard-cavalry');
+    expect(applyHordeCard(early, 'guard-cavalry')).toBe(early);
+    const late = { ...early, wave: 5, buffs: { ...early.buffs, power: { ...early.buffs.power, cavalry: 3 } } };
+    expect(ids(late)).toContain('guard-cavalry');
+    expect(chooseHordeCards(late, () => 0.99).map(card => card.id)).not.toContain('guard-cavalry'); // Only a 25% chance per camp.
+    const run = applyHordeCard(late, 'guard-cavalry');
+    const guard = run.army.at(-1)!;
+    expect(isGuard(guard)).toBe(true);
+    expect(guard).toMatchObject({ type: 'cavalry', level: 3, maxLevel: 3, experience: 6, powerBonus: 3 });
+    expect(troopRank(guard)).toBe('Guard');
+    expect(troopPowerBonus(guard)).toBe(13);
+    expect(ids(run)).not.toContain('guard-cavalry');
+    expect(applyHordeCard(run, 'guard-cavalry')).toBe(run);
+    // A fallen Guard is replaced by ordinary recruit cavalry.
+    const battle = createHordeBattle(run);
+    const lost = victory({ ...battle, p1Reserve: battle.p1Reserve.filter(unit => !isGuard(unit)) });
+    const next = completeHordeWave(run, lost);
+    expect(next.army.some(isGuard)).toBe(false);
+    expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0 });
   });
 });

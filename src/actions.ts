@@ -1,7 +1,7 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
 import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder } from './combat';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
 import { troopPowerBonus } from './horde';
@@ -205,7 +205,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           modifiers.push('charge +6');
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
         } else if (charging) modifiers.push('woods prevent charge bonus');
-        if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
+        if (heldLine && isElite(unit)) modifiers.push('Elite breaks held line');
+        else if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
       }
       if (cover) modifiers.push('woods −4');
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
@@ -218,10 +219,13 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
     }
   }
   if (pools.some(p => p.modifiers.includes('held line −6'))) roleNotes.push('Held line: steady front musketeers reduce cavalry damage by 6 per rider. Attack from multiple squares to bypass it.');
-  if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1) roleNotes.push('Flanking bypasses the musketeers’ held line.');
+  if (pools.some(p => p.modifiers.includes('Elite breaks held line'))) roleNotes.push('Elite cavalry rides through the musketeers’ held line at full strength.');
+  const heldLineMatters = !allAttackers.some(u => u.type === 'cavalry') || allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
+  if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
-  if (bombardment) roleNotes.push('Bombardment: 40+ gun damage forces survivors back after one figure lost, if their rear square has room.');
+  if (bombardment && defenders.every(isElite)) roleNotes.push('Bombardment: Elite regiments hold their ground.');
+  else if (bombardment) roleNotes.push('Bombardment: 40+ gun damage forces survivors back after one figure lost, if their rear square has room.');
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -284,7 +288,7 @@ export function attackSquare(
   for (const damage of unitDamage) {
     if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2)) continue;
     const unit = getSquare(newState, target)?.units.find(u => u.id === damage.unitId);
-    if (!unit) continue;
+    if (!unit || isElite(unit)) continue;
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
     const destination = getSquare(newState, to);
     if (!destination || destination.units.length >= MAX_UNITS_PER_SQUARE || destination.units.some(u => u.owner !== unit.owner)) continue;

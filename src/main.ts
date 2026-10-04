@@ -15,7 +15,7 @@ import { createDeploymentState, placeDeployment, returnToReserve, quickDeploymen
 import { computerStep } from './ai';
 import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
-import { defenceOrder, remainingHealth } from './combat';
+import { defenceOrder, isGuard, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
 import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
@@ -296,7 +296,7 @@ function setFeedback(feedback: Feedback) {
   document.body.classList.toggle('planning', !!plan);
   breakdown.hidden = !plan;
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
-  if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${40 - d.wounds}/40`).join(', ')}`;
+  if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
   commandTitle.textContent = `${horde ? `Wave ${horde.wave} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
@@ -350,7 +350,7 @@ function updateArmyPanel() {
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
@@ -533,6 +533,7 @@ function showHordeCamp() {
   const cards = document.getElementById('horde-cards')!;
   cards.replaceChildren(...chooseHordeCards(horde).map(card => {
     const button = document.createElement('button');
+    if (card.id === 'guard-cavalry') button.classList.add('guard-card');
     const title = document.createElement('strong'); title.textContent = card.title;
     const description = document.createElement('span'); description.textContent = card.description;
     button.append(title, description);
