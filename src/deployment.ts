@@ -32,6 +32,10 @@ export function placeDeployment(state: GameState, id: string, to: Position): Gam
     return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
   });
 }
+/** Place several regiments on one tile in order; those that no longer fit stay in reserve. */
+export function placeDeployments(state: GameState, ids: string[], to: Position): GameState {
+  return ids.reduce((next, id) => placeDeployment(next, id, to), state);
+}
 export function returnToReserve(state: GameState, id: string): GameState {
   if (!editable(state)) return state;
   const unit = state.grid.flat().flatMap(sq => sq.units).find(u => u.id === id && u.owner === state.currentPlayer);

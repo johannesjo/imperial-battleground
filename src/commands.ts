@@ -184,6 +184,16 @@ export class BattleRecording {
         from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
         .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
       const first = moved[0];
+      if (moved.length > 1 && moved.every(p => !p.from)) {
+        // Several reinforcements deployed at once replay as one deploy command each.
+        const last = moved.reduce((step, p) => {
+          const next = deployUnit(step, p.unit.id, p.to);
+          this.capture(step, next);
+          return next;
+        }, before);
+        if (stateFingerprint(last) !== stateFingerprint(after)) throw new Error('Command outcome differs from live battle');
+        return;
+      }
       if (first) command = first.from ? { type: 'move', ids: moved.map(p => p.unit.id), from: first.from, to: first.to }
         : { type: 'deploy', id: first.unit.id, to: first.to };
       else if (after.phase === 'game-over') command = { type: 'concede' };

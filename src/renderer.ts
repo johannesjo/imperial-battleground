@@ -4,6 +4,7 @@ import { animatedTroops, troopPoses, troopFacing, IMPACT_TIME } from './battle-a
 import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
+import { sortedReserve } from './game-state';
 import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { coordinate } from './feedback';
@@ -130,7 +131,7 @@ export function render(
   const reserveState = animation && !animation.attack ? animation.before : state;
   for (const top of [true, false]) {
     const player = top ? topPlayer : bottomPlayer;
-    const reserve = player === 1 ? reserveState.p1Reserve : reserveState.p2Reserve;
+    const reserve = sortedReserve(reserveState, player);
     if (animation) for (const slot of reserveUnitLayout(rc, reserve.length, top)) {
       const unit = reserve[slot.index]!;
       const point = screenToBoard(rc, slot.x, slot.y);
@@ -241,12 +242,12 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
   ctx.closePath(); ctx.clip();
   ctx.fillStyle = '#17271d30'; ctx.fill();
   ctx.strokeStyle = '#c4ba8270'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
-  const reserve = player === 1 ? state.p1Reserve : state.p2Reserve;
+  const reserve = sortedReserve(state, player);
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
   ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(8); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   ctx.fillText(hidden ? 'OPPONENT FORMATION HIDDEN' : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3);
   if (hidden) return;
-  const remaining = after ? (player === 1 ? after.p1Reserve : after.p2Reserve) : reserve;
+  const remaining = after ? sortedReserve(after, player) : reserve;
   const destinations = reserveUnitLayout(rc, remaining.length, top);
   const t = Math.max(0, Math.min(1, progress)), travel = t * t * (3 - 2 * t);
   for (const slot of reserveUnitLayout(rc, reserve.length, top)) {

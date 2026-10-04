@@ -68,6 +68,11 @@ export function deployUnit(state: GameState, unitId: string, target: Position): 
   return newState;
 }
 
+/** Deploy several reinforcements to one square in order; those that no longer fit stay in reserve. */
+export function deployUnits(state: GameState, unitIds: string[], target: Position): GameState {
+  return unitIds.reduce((next, id) => deployUnit(next, id, target), state);
+}
+
 /** Move a unit using its activation. */
 export function moveUnit(
   state: GameState,
