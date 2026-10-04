@@ -1,5 +1,14 @@
 # Pixel-art assets
 
+## troops-motion.png — alternate animation poses
+
+Generated with the built-in imagegen tool from `troops-imperial.png`. Reloading musketeers, galloping cavalry and reloading cannon crews alternate with the original atlas at the same render scale.
+
+Final prompt:
+
+> Edit this exact transparent pixel-art troop sprite atlas to an alternate ANIMATION FRAME. Preserve 1536x1024 canvas, 3 equal columns 2 equal rows, cell alignment, sprite centers, same absolute character scales, exact uniform colors, proportions, face direction (left), historical tricorn clothing and pixel style. Top blue bottom red. Each cell exactly one troop. Column1: same single musketeer now RELOADING with musket held diagonally upright and hands working ramrod, feet stay same ground height. Column2: same cavalry rider horse in extended galloping stride, legs visibly different extended fore/aft, saber lowered forward, horse body at exactly same location and scale. Column3: same bronze cannon exactly same dimensions and location, gunner now leaning forward working ramrod into muzzle. These frames alternate with original so do not change silhouettes size or framing. Transparent alpha background, no ground, no shadows/glow/background pixels, no labels, no grid. Keep all sprites inside their own cells.
+
+
 ## regiments-imperial.png — previous troop atlas
 
 This gunpowder-era atlas was replaced by `troops-imperial.png` (prompt below) so strength can be represented by individual figures. Earlier atlases are retained as previous visual versions.

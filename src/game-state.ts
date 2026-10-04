@@ -81,6 +81,11 @@ export function getHomeRow(player: Player): number {
 /** Deploy a mirrored formation, leaving larger armies with reinforcements. */
 export function createBattleState(scenario: Scenario): GameState {
   let state = createInitialState(scenario);
+  // Rotationally symmetric terrain keeps the two armies on equal footing.
+  state = { ...state, grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
+    terrain: (r === 1 && c === 0) || (r === 2 && c === 2) ? 'woods'
+      : (r === 0 && c === 2) || (r === 3 && c === 0) ? 'hill' : 'plain',
+  })) as unknown as GridRow) };
   for (const player of [1, 2] as const) {
     const army = getReserve(state, player);
     const grandBattle = scenario.army.length > 7;

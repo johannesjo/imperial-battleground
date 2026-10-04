@@ -2,13 +2,15 @@
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
 import { createInitialState, createBattleState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, previewAttack } from './actions';
+import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
-import { loadArt } from './art';
+import { loadArt, volleyTime } from './art';
 import { computerStep } from './ai';
+import { forecastAttack } from './forecast';
+import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
 import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
@@ -39,6 +41,9 @@ let lastEvent: Feedback | null = null;
 let animationPhase = '';
 let solo = true;
 let computerRunning = false;
+let playbackSpeed = 1;
+let maneuverHistory: GameState[] = [];
+let openingState: GameState | null = null;
 let plannedTarget: Position | null = null;
 let squarePreviews = new Map<string, SquarePreview>();
 
@@ -121,9 +126,14 @@ function recalcAttacks(): void {
 
 function computeSquarePreviews(): void {
   squarePreviews = new Map();
+  if (state.phase === 'game-over' && openingState) {
+    setFeedback({ title: `${armyName(state.winner!)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
+      reasons: battleReport(openingState, state), tags: ['Battle complete', 'Why / details: casualty report'] });
+    return;
+  }
   for (const m of validMoves) squarePreviews.set(`${m.col},${m.row}`, { type: 'move', apCost: 0 });
   for (const target of validAttacks) {
-    const plan = previewAttack(state, selectedSquares, target, selectedUnitIds);
+    const plan = forecastAttack(state, selectedSquares, target, selectedUnitIds);
     squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...plan });
   }
   if (plannedTarget) {
@@ -133,7 +143,7 @@ function computeSquarePreviews(): void {
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: 'Move troops for free. Two attack orders per turn. Capture the enemy flag.', reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full odds breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack orders left`, 'Green: move', 'Orange: attack'] });
+    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: 'Move troops for free. Two attack orders per turn. Capture the enemy flag.', reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full odds breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -153,6 +163,34 @@ function setFeedback(feedback: Feedback) {
   launchButton.hidden = !plannedTarget || !!activeAnimation;
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !validAttacks.some(p => samePos(p, plannedTarget!));
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
+  updateArmyPanel();
+}
+function updateArmyPanel() {
+  const blue = armyTotals(state, 1), red = armyTotals(state, 2);
+  const flagOwner = solo ? 1 : state.currentPlayer;
+  const warning = state.phase === 'playing' && flagExposed(state, flagOwner);
+  document.getElementById('army-overview')!.textContent = warning
+    ? `${armyName(flagOwner)}: flag exposed — enemy can capture next turn!`
+    : `Blue ${blue.strength} figures · Red ${red.strength} figures`;
+  document.getElementById('army-overview')!.style.color = warning ? '#ffc090' : '';
+  const picker = document.getElementById('regiment-list')!;
+  if (state.phase !== 'playing' || activeAnimation || computerRunning) { picker.replaceChildren(); return; }
+  const entries = state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
+    .filter(entry => entry.unit.owner === state.currentPlayer);
+  entries.push(...getReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
+  picker.replaceChildren(...entries.map(({ unit, position, index, reserve }) => {
+    const button = document.createElement('button');
+    const selected = selectedUnitIds.includes(unit.id);
+    const spent = !reserve && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
+    button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${spent ? ' · spent' : ''}`;
+    button.setAttribute('aria-pressed', String(selected));
+    button.onclick = () => {
+      if (deployMode) clearSelection();
+      handleAction(reserve ? { type: 'selectReserve', player: unit.owner, unitIndex: index }
+        : { type: 'selectGrid', ...position, unitIndex: index });
+    };
+    return button;
+  }));
 }
 function showInfo(feedback: Feedback) {
   document.getElementById('info-title')!.textContent = feedback.title;
@@ -161,6 +199,8 @@ function showInfo(feedback: Feedback) {
     const li = document.createElement('li'); li.textContent = text; return li;
   }));
   info.showModal();
+  document.getElementById('info-title')!.focus({ preventScroll: true });
+  info.scrollTop = 0;
 }
 document.getElementById('inspect')!.onclick = () => showInfo(currentFeedback);
 document.getElementById('close-info')!.onclick = () => info.close();
@@ -171,6 +211,34 @@ launchButton.onclick = () => {
 cancelButton.onclick = () => { if (!activeAnimation && !computerRunning) { clearSelection(); computeSquarePreviews(); draw(); } };
 
 const modeButton = document.getElementById('mode') as HTMLButtonElement;
+const speedButton = document.getElementById('speed') as HTMLButtonElement;
+const undoButton = document.getElementById('undo') as HTMLButtonElement;
+speedButton.onclick = () => {
+  if (activeAnimation) return;
+  playbackSpeed = playbackSpeed === 1 ? 2 : playbackSpeed === 2 ? 3 : 1;
+  speedButton.textContent = `Speed ${playbackSpeed}×`;
+};
+undoButton.onclick = () => {
+  if (activeAnimation || computerRunning || state.phase !== 'playing') return;
+  const previous = maneuverHistory.pop();
+  if (!previous) return;
+  state = previous; lastEvent = null;
+  clearSelection(); computeSquarePreviews(); draw();
+};
+window.addEventListener('keydown', event => {
+  if (document.querySelector('dialog[open]') || activeAnimation || computerRunning || state.phase !== 'playing') return;
+  if (event.target instanceof HTMLButtonElement && event.key !== 'Escape') return;
+  if (event.key === 'Escape') { clearSelection(); computeSquarePreviews(); draw(); }
+  else if (event.key.toLowerCase() === 'e') { event.preventDefault(); handleAction({ type: 'endTurn' }); }
+  else if (event.key === 'Enter' && plannedTarget) { event.preventDefault(); launchButton.click(); }
+  else if (event.key.toLowerCase() === 'n') {
+    const ready = state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, index, position: sq.position })))
+      .filter(({ unit, position }) => unit.owner === state.currentPlayer && (getValidMoves(state, unit, position).length || (state.actionPoints && getValidAttacks(state, position, unit.id).length)));
+    if (!ready.length) return;
+    const next = ready[(ready.findIndex(e => selectedUnitIds.includes(e.unit.id)) + 1) % ready.length]!;
+    clearSelection(); handleAction({ type: 'selectGrid', ...next.position, unitIndex: next.index });
+  }
+});
 modeButton.onclick = () => {
   solo = !solo;
   modeButton.textContent = solo ? 'Solo · vs computer' : 'Two players · pass & play';
@@ -180,16 +248,23 @@ document.getElementById('rules')!.onclick = () => help.showModal();
 document.getElementById('close-help')!.onclick = () => help.close();
 let sound = false;
 let audioContext: AudioContext | null = null;
+let audioOutput: GainNode | null = null;
 document.getElementById('sound')!.onclick = () => {
   sound = !sound;
   document.getElementById('sound')!.textContent = sound ? 'Sound on' : 'Sound off';
-  if (sound) { audioContext ??= new AudioContext(); void audioContext.resume(); }
+  if (sound) {
+    audioContext ??= new AudioContext();
+    if (!audioOutput) { audioOutput = audioContext.createGain(); audioOutput.connect(audioContext.destination); }
+    void audioContext.resume();
+  }
+  if (audioOutput) audioOutput.gain.value = sound ? 1 : 0;
 };
-function playImpact(result: AttackResult, before: GameState) {
+function playImpact(result: AttackResult, before: GameState, animationDuration: number) {
   if (!sound || !audioContext) return;
   const context = audioContext;
-  const firingCount = before.grid.flat().flatMap(sq => sq.units).filter(u => result.attackerIds.includes(u.id) && u.type !== 'cavalry').length;
-  // A short noise burst provides the musket crack; low tones give guns their report.
+  const troops = before.grid.flat().flatMap(sq => sq.units);
+  const start = context.currentTime;
+  const duration = animationDuration / 1000;
   const length = Math.floor(context.sampleRate * 0.2);
   const buffer = context.createBuffer(1, length, context.sampleRate);
   const samples = buffer.getChannelData(0);
@@ -198,36 +273,48 @@ function playImpact(result: AttackResult, before: GameState) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     samples[i] = seed / 2147483648 - 1;
   }
-  for (let i = 0; i < Math.min(3, firingCount); i++) {
-    const at = context.currentTime + i * 0.065;
-    const source = context.createBufferSource(); source.buffer = buffer;
-    const volume = context.createGain();
-    volume.gain.setValueAtTime(0.07, at);
-    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.18);
-    source.connect(volume).connect(context.destination); source.start(at); source.stop(at + 0.2);
-  }
-  if (result.hasArtillery) {
+  const thump = (at: number, frequency: number, gain: number, seconds: number) => {
     const oscillator = context.createOscillator(), volume = context.createGain();
-    oscillator.frequency.setValueAtTime(95, context.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(28, context.currentTime + 0.4);
-    volume.gain.setValueAtTime(0.16, context.currentTime);
-    volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.4);
-    oscillator.connect(volume).connect(context.destination); oscillator.start(); oscillator.stop(context.currentTime + 0.42);
-  }
+    oscillator.frequency.setValueAtTime(frequency, at);
+    oscillator.frequency.exponentialRampToValueAtTime(28, at + seconds);
+    volume.gain.setValueAtTime(gain, at);
+    volume.gain.exponentialRampToValueAtTime(0.001, at + seconds);
+    oscillator.connect(volume).connect(audioOutput!);
+    oscillator.start(at); oscillator.stop(at + seconds);
+  };
+  result.attackerIds.forEach((id, regiment) => {
+    const unit = troops.find(u => u.id === id)!;
+    if (unit.type === 'cavalry') {
+      for (let beat = 0; beat < 5; beat++) thump(start + duration * (0.18 + beat * 0.065), 110, 0.035, 0.06);
+      return;
+    }
+    for (let figure = 0; figure < unit.level; figure++) {
+      const at = start + duration * volleyTime(regiment, figure);
+      const source = context.createBufferSource(); source.buffer = buffer;
+      const volume = context.createGain();
+      volume.gain.setValueAtTime(0.045 / Math.sqrt(result.attackerIds.length), at);
+      volume.gain.exponentialRampToValueAtTime(0.001, at + 0.18);
+      source.connect(volume).connect(audioOutput!); source.start(at); source.stop(at + 0.2);
+      if (unit.type === 'artillery') thump(at, 95, 0.08, 0.4);
+    }
+  });
+  if (result.hits) thump(start + duration * IMPACT_TIME, 70, 0.06, 0.16);
 }
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
 }
 function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
+  if (attack || (solo && before.currentPlayer === 2)) maneuverHistory = [];
+  else maneuverHistory.push(before);
   const event = battleEvent(before, after, attack);
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
   state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
-  lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${state.actionPoints} attack orders left`] };
-  activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: attack ? BATTLE_DURATION : MOVE_DURATION };
+  lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`] };
+  activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? BATTLE_DURATION : MOVE_DURATION) / playbackSpeed };
   animationPhase = '';
   clearSelection();
-  if (attack) window.setTimeout(() => playImpact(attack, before), BATTLE_DURATION * 0.2);
+  if (attack) playImpact(attack, before, activeAnimation.duration);
   finishAction();
   startAnimLoop();
 }
@@ -236,13 +323,13 @@ async function runComputer() {
   try {
     for (let i = 0; i < 40 && state.phase === 'playing' && state.currentPlayer === 2; i++) {
       setFeedback({ title: 'Red army · planning', summary: 'The enemy commander is choosing an action.', reasons: [], tags: [] });
-      await new Promise(resolve => setTimeout(resolve, 350));
+      await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
       const before = state;
       const next = computerStep(state);
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();
-      await new Promise(resolve => setTimeout(resolve, (next.attackResult ? BATTLE_DURATION : MOVE_DURATION) + 60));
+      await new Promise(resolve => setTimeout(resolve, activeAnimation!.duration + 60));
     }
     if (state.phase === 'playing') {
       state = confirmHandoff(endTurn(state));
@@ -250,7 +337,7 @@ async function runComputer() {
       lastEvent = null;
       computeSquarePreviews();
     }
-  } finally { computerRunning = false; draw(); }
+  } finally { computerRunning = false; computeSquarePreviews(); draw(); }
 }
 
 function handleAction(action: GameAction) {
@@ -263,6 +350,9 @@ function handleAction(action: GameAction) {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null) {
         state = createBattleState(SCENARIOS[idx]!);
+        openingState = state;
+        maneuverHistory = [];
+        lastEvent = null;
         clearSelection();
         computeSquarePreviews();
       }
@@ -300,6 +390,7 @@ function handleAction(action: GameAction) {
       if (reserve.length === 0) break;
 
       const reserveUnit = reserve[action.unitIndex] ?? reserve[0]!;
+      clearSelection();
       deployMode = true;
       selectedUnitIds = [reserveUnit.id];
       selectedSquares = [];
@@ -433,6 +524,7 @@ function handleAction(action: GameAction) {
     }
 
     case 'endTurn': {
+      maneuverHistory = [];
       state = endTurn(state);
       clearSelection();
       if (solo) { state = confirmHandoff(state); void runComputer(); }
@@ -504,7 +596,11 @@ function animTick(timestamp: number): void {
 }
 
 function draw() {
+  document.body.classList.toggle('choosing', state.phase === 'scenario-select');
   modeButton.hidden = state.phase !== 'scenario-select';
+  speedButton.hidden = undoButton.hidden = state.phase === 'scenario-select';
+  speedButton.disabled = !!activeAnimation;
+  undoButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !maneuverHistory.length;
   commandPanel.style.visibility = state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
   if (activeAnimation) {
     const t = animationProgress();
@@ -526,9 +622,7 @@ function draw() {
     return;
   }
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
-    const flagTaken = getSquare(state, { col: 1, row: state.winner === 1 ? 3 : 0 })?.units.some(u => u.owner === state.winner);
-    const enemiesRemain = state.grid.flat().some(sq => sq.units.some(u => u.owner !== state.winner)) || getReserve(state, state.winner === 1 ? 2 : 1).length > 0;
-    renderGameOver(rc, state.winner, flagTaken ? 'The enemy standard was captured.' : enemiesRemain ? 'The opposing army conceded.' : 'The opposing army was eliminated.');
+    renderGameOver(rc, state.winner, victoryReason(state));
     return;
   }
   render(rc, state, validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning);
@@ -543,3 +637,4 @@ draw();
 startAnimLoop();
 
 void loadArt().then(draw);
+new ResizeObserver(() => { resize(); rc = createRenderContext(canvas); draw(); }).observe(document.getElementById('stage')!);

@@ -1,4 +1,4 @@
-import { previewAttack } from './actions';
+import { forecastAttack } from './forecast';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged } from './rules';
 import { BASE_THRESHOLD, BONUS_VALUES, D40 } from './types';
@@ -35,6 +35,11 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one square: ready to charge. ' + role : role)} Strength ${u.level} = ${u.level} shots and ${u.level} remaining health.`;
   });
   if (!reserve && units.some((u, i) => isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
+  if (!reserve) for (const pos of positions) {
+    const terrain = getSquare(state, pos)?.terrain;
+    if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming accuracy −10 percentage points. Movement is unchanged.`);
+    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun accuracy +10 percentage points. Other troops receive no bonus.`);
+  }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
   const together = positions.every(p => p.col === positions[0]?.col && p.row === positions[0]?.row);
   const canMove = reserve || (units.length === 1
@@ -52,9 +57,12 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
 }
 
 export function assaultFeedback(state: GameState, sources: Position[], target: Position, ids: string[]): Feedback {
-  const plan = previewAttack(state, sources, target, ids);
+  const plan = forecastAttack(state, sources, target, ids);
   const reasons: string[] = [`Defenders at ${coordinate(target)}: ${plan.defenders.map(u => `${UNIT_NAMES[u.type]} (${u.level} strength)`).join(', ')}.`];
   const tags: string[] = [];
+  reasons.push(...plan.terrainNotes);
+  if (plan.terrainNotes.some(n => n.startsWith('Woods'))) tags.push('Woods: −10 pts');
+  if (plan.terrainNotes.some(n => n.startsWith('Hill'))) tags.push('Hill guns: +10 pts');
   if (plan.meleeDice) {
     reasons.push(`Musketeers and cavalry start at ${BASE_THRESHOLD / D40 * 100}% hit chance per shot.`);
     for (const bonus of plan.bonuses) {
@@ -76,10 +84,12 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
   }
   reasons.push('Expected hits are an average, not guaranteed damage. Each shot rolls independently; hits are allocated randomly among surviving defenders. Excess hits are wasted once the target is eliminated.');
   reasons.push('Losing two strength in one assault makes a surviving regiment fall back one square if there is room.');
+  reasons.push(`Likely casualties: ${plan.casualtyRange[0]}–${plan.casualtyRange[1]} figures (10th–90th percentile; other outcomes remain possible). Average losses: ${plan.expectedCasualties.toFixed(1)} figures. Chance of eliminating all defenders: ${chanceLabel(plan.eliminationChancePct)}.`);
+  reasons.push(`Chance of at least one surviving regiment falling back: ${chanceLabel(plan.fallbackChancePct)}.${plan.fallbackOpen ? '' : ' Retreat is blocked by the board edge, enemy troops, or a full rear square.'}`);
   if (!plan.totalDice) reasons.unshift('No selected regiment can attack this target. Choose a ready regiment in range.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 order`,
-    summary: `${plan.allAttackers.length} regiments · ${plan.totalDice} shots · ${plan.expectedDamage.toFixed(1)} expected hits · ${chanceLabel(plan.missChancePct)} no hits`,
+    summary: `${plan.totalDice} shots · likely ${plan.casualtyRange[0]}–${plan.casualtyRange[1]} losses · ${chanceLabel(plan.fallbackChancePct)} fallback · ${chanceLabel(plan.missChancePct)} miss`,
     reasons, tags: tags.length ? tags : [plan.artilleryDice ? 'Guns: accuracy depends on range' : 'No tactical bonuses'] };
 }
 
