@@ -5,7 +5,7 @@ import { BattleRecording, stateFingerprint } from '../commands';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
 import { SCENARIOS } from '../types';
 import type { GameState, Player } from '../types';
-import { applyTurn, battleStart, extractFormation, hashFormation, isFairInitialState, randomSalt, reconstructBattle, seatForTurn, turnCommands, verifyFormation } from '../online-core';
+import { applyTurn, battleStart, extractFormation, hashFormation, isFairInitialState, placeFormation, randomSalt, reconstructBattle, seatForTurn, turnCommands, verifyFormation } from '../online-core';
 import type { TurnRecord } from '../online-core';
 
 const formationOf = (initial: GameState, player: Player) => extractFormation(quickDeployment({ ...initial, currentPlayer: player }), player);
@@ -19,6 +19,15 @@ test('battle start matches the local deployment flow', () => {
   expect(online.phase).toBe('playing');
   expect(online.currentPlayer).toBe(1);
   expect(stateFingerprint(online)).toBe(stateFingerprint({ ...local, phase: 'playing' }));
+});
+
+test('a sealed formation can be shown again without readying the side', () => {
+  const initial = createDeploymentState(SCENARIOS[1]!);
+  const red = formationOf(initial, 2);
+  const shown = placeFormation({ ...initial, currentPlayer: 2 }, 2, red);
+  expect(shown.phase).toBe('deployment');
+  expect(shown.deploymentReady ?? []).toEqual([]);
+  expect(extractFormation(shown, 2)).toEqual(red);
 });
 
 test('formations reject foreign, duplicate, and off-row placements', () => {

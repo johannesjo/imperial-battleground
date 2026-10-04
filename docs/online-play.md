@@ -19,9 +19,11 @@ Unlike 7 seconds, which resolves simultaneous rounds, Imperial Battleground has
 1. **Create.** The host picks a scenario. The deployment-phase `GameState`
    (unit ids included) becomes the match's `initial_state`, and the host gets a
    `?match=<id>` link. The host plays Blue and moves first.
-2. **Join.** The guest opens the link and takes the free seat (Red). They
-   accept the match only if `initial_state` is exactly the scenario's fresh
-   armies (`isFairInitialState`), so a host can't hand themselves veterans.
+2. **Join.** The guest opens the link, and `ib_join_match` gives them the free
+   seat (Red). Open matches can't be read or listed through RLS, so only
+   someone holding the link can join. The guest plays the match only if
+   `initial_state` is exactly the scenario's fresh armies
+   (`isFairInitialState`), so a host can't hand themselves veterans.
 3. **Deploy (commit–reveal).** Each side arranges its home row privately and
    presses Ready. That commits `SHA-256(salt | formation)`. Once both
    commitments exist, each client reveals `formation + salt`, and the other side
@@ -35,9 +37,13 @@ Unlike 7 seconds, which resolves simultaneous rounds, Imperial Battleground has
    (or when a move wins the battle mid-turn). The opponent replays the row
    through the command authority, checks the fingerprint, and animates it the
    same way as the computer's turns.
-5. **End.** A battle-ending turn sets `host_won` or `guest_won`. Resigning
-   sets the status directly. Idle matches become `abandoned` after
-   `abandon_after` (14 days).
+5. **End.** A result is written only by the side it goes against. After
+   replaying a turn that wins the battle, the loser's client sets the
+   opponent's win. Resigning (Retreat) does the same, and works at any point
+   in the battle, including on the opponent's turn. While waiting for an
+   opponent to join or reveal, "Leave battle" returns to the menu, and the
+   link still resumes the match. Idle matches become `abandoned` after `abandon_after`
+   (14 days), and an abandoned battle has no winner.
 
 `continue` (the pass-and-play handoff screen) is never logged: online
 handoffs are confirmed automatically. The log is append-only, and a match can
@@ -49,14 +55,25 @@ Clients verify each other: every turn is replayed through the rules, and a
 forged or desynced turn is rejected with a visible error. The database enforces
 everything that doesn't need the rules engine:
 
-- seats are bound to `auth.uid()`
+- seats are bound to `auth.uid()`, and the guest seat is taken only by the
+  joining player
+- status changes are whitelisted. A player may only award the win to their
+  opponent, never claim it, because a claimed win would look like a
+  concession on the other screen. The host may cancel a match nobody has
+  joined. Only server jobs mark a match `abandoned`. If the loser never
+  returns, a won match ends up `abandoned`. Both clients still show the
+  result from the turn log
 - turns alternate and append strictly in order (`turn_index = turn_count`)
 - turns are only accepted once both formations are revealed, and only while
   the match is active
 - commitments are write-once, and a reveal is allowed once, after both commits
 - identity, scenario and `initial_state` are immutable
 - finished results are final
-- `turn_count` and `fingerprint` are written only by the turn trigger
+- `turn_count`, `fingerprint` and `last_move_at` are written only by the
+  activity triggers. Insert triggers set status, clocks and timestamps, so
+  clients can't forge them
+- a reveal must include both formation and salt. The hash itself is checked by
+  the opponent's client
 
 A cheater can still write an illegal turn. Their opponent's client refuses it,
 but the match then stalls. A server referee is phase 3 below.
@@ -95,10 +112,10 @@ The game uses the 7 seconds project by default. Set `VITE_SUPABASE_URL` /
 
 ## Next phases
 
-- **Phase 2:** a "My battles" list so a player can resume several matches;
-  "your turn" Web Push, reusing 7 seconds' `notify-turn` function; resign at
-  any time, not only on your own turn; restoring the sealed formation view
-  after a reload; lazy-loading the Supabase bundle so solo play starts faster.
+- **Phase 2:**
+  - a "My battles" list so a player can resume several matches
+  - "your turn" Web Push, reusing 7 seconds' `notify-turn` function
+  - lazy-loading the Supabase bundle so solo play starts faster
 - **Phase 3:** quick match against random opponents; a server referee (an
   Edge Function that replays each turn with the same rules bundle and rejects
   illegal ones, like 7 seconds' `resolve-round`).

@@ -1,6 +1,6 @@
 // Supabase IO for online matches: create/join, deployment commit–reveal, the append-only turn log,
 // and a live snapshot feed (Realtime push with a polling safety net). Rules live in online-core.
-import { ensureAuth, generateMatchId, getSupabaseClient, withRetry } from './online';
+import { ensureAuth, generateMatchId, getSupabaseClient, isPermanentError, withRetry } from './online';
 import { hashFormation, randomSalt, type Formation, type MatchStatus, type TurnRecord } from './online-core';
 import type { BattleCommand } from './commands';
 import type { GameState, Player } from './types';
@@ -43,21 +43,19 @@ export async function createMatch(scenario: number, initialState: GameState): Pr
   return mapMatch(data as MatchRow);
 }
 
-/** Load a match and take the guest seat if it is still free. Participants just get it back. */
+/** Open an invite link: participants get their match back, anyone else takes the free guest seat.
+ *  Idempotent on the server (ib_join_match), so a retry after a lost response is safe. */
 export async function openMatch(id: string): Promise<{ match: MatchRecord; seat: Player } | { error: string }> {
   const uid = await ensureAuth();
   if (!uid) return { error: 'Could not sign in. Check your connection and try again.' };
-  const client = getSupabaseClient();
-  const loaded = await withRetry(() => client.from('ib_matches').select().eq('id', id).maybeSingle());
-  if (loaded.error) return { error: 'Could not load the battle. Check your connection and try again.' };
-  if (!loaded.data) return { error: 'This battle no longer exists, or it already has two commanders.' };
-  const match = mapMatch(loaded.data as MatchRow);
+  // A set-returning RPC: read the array rather than .maybeSingle(), whose zero-row case is an error.
+  const joined = await withRetry(() => getSupabaseClient().rpc('ib_join_match', { m_id: id }));
+  if (joined.error) return { error: 'Could not load the battle. Check your connection and try again.' };
+  const row = (joined.data as MatchRow[] | null)?.[0];
+  if (!row) return { error: 'This battle no longer exists, or it already has two commanders.' };
+  const match = mapMatch(row);
   const seat = seatOf(match, uid);
-  if (seat) return { match, seat };
-  const joined = await client.from('ib_matches').update({ guest_player: uid, status: 'active' })
-    .eq('id', id).is('guest_player', null).select().maybeSingle();
-  if (joined.error || !joined.data) return { error: 'Another commander already took this battle.' };
-  return { match: mapMatch(joined.data as MatchRow), seat: 2 };
+  return seat ? { match, seat } : { error: 'This battle no longer exists, or it already has two commanders.' };
 }
 
 export async function loadSnapshot(id: string): Promise<MatchSnapshot | null> {
@@ -78,11 +76,13 @@ export async function loadSnapshot(id: string): Promise<MatchSnapshot | null> {
   };
 }
 
-/** First finish wins: a resignation or result only lands while the match is still in play. */
+/** Write a result. First finish wins: it only lands while the match is still in play. Returns
+ *  false only when a retry could help; an already finished or refused match counts as settled. */
 export async function finishMatch(id: string, status: MatchStatus): Promise<boolean> {
   const res = await withRetry(() => getSupabaseClient().from('ib_matches').update({ status })
     .eq('id', id).in('status', ['open', 'active']).select('id'));
-  return !res.error && (res.data?.length ?? 0) > 0;
+  if (res.error && isPermanentError(res.error.code)) console.warn('finishMatch refused', res.error);
+  return !res.error || isPermanentError(res.error.code);
 }
 
 // --- deployment commit–reveal ----------------------------------------------------------------
@@ -95,15 +95,35 @@ export function storedFormation(id: string): { formation: Formation; salt: strin
   try { return JSON.parse(localStorage.getItem(secretKey(id)) ?? 'null'); } catch { return null; }
 }
 
+/** Seal our formation. If a commitment already landed (lost response, another tab), keep it and its
+ *  secret: re-salting would make the reveal unverifiable and kill the match. */
 export async function commitDeployment(id: string, seat: Player, formation: Formation): Promise<boolean> {
   const uid = await ensureAuth();
   if (!uid) return false;
+  const existing = await committedHash(id, seat);
+  if (existing === undefined) return false;
+  if (existing) return ownsCommitment(id, existing);
   const salt = randomSalt(), commitHash = await hashFormation(formation, salt);
   try { localStorage.setItem(secretKey(id), JSON.stringify({ formation, salt })); } catch { /* reveal from memory this session */ }
   pendingSecrets.set(id, { formation, salt });
   const res = await withRetry(() => getSupabaseClient().from('ib_deployments')
     .insert({ match_id: id, seat, player: uid, commit_hash: commitHash }));
-  return !res.error;
+  if (!res.error) return true;
+  if (res.error.code !== '23505') return false;
+  const landed = await committedHash(id, seat);
+  return !!landed && ownsCommitment(id, landed);
+}
+
+/** Our seat's commitment on the server: the hash, null if none yet, undefined if unreachable. */
+async function committedHash(id: string, seat: Player): Promise<string | null | undefined> {
+  const res = await withRetry(() => getSupabaseClient().from('ib_deployments').select('commit_hash')
+    .eq('match_id', id).eq('seat', seat).maybeSingle());
+  return res.error ? undefined : (res.data as { commit_hash: string } | null)?.commit_hash ?? null;
+}
+
+async function ownsCommitment(id: string, commitHash: string): Promise<boolean> {
+  const secret = pendingSecrets.get(id) ?? storedFormation(id);
+  return !!secret && await hashFormation(secret.formation, secret.salt) === commitHash;
 }
 export async function revealDeployment(id: string, seat: Player): Promise<boolean> {
   const secret = pendingSecrets.get(id) ?? storedFormation(id);
@@ -122,17 +142,19 @@ export function forgetFormation(id: string): void {
 // --- turn log --------------------------------------------------------------------------------
 
 /** Append our turn. The (match, turn_index) key makes this race-safe; a retried insert that already
- *  landed is a success when the stored fingerprint matches. */
-export async function submitTurn(id: string, index: number, turn: TurnRecord): Promise<boolean> {
+ *  landed is a success when the stored fingerprint matches. `rejected` means retrying can't help:
+ *  the slot holds a different turn, or the match is no longer in play. */
+export async function submitTurn(id: string, index: number, turn: TurnRecord): Promise<'sent' | 'retry' | 'rejected'> {
   const uid = await ensureAuth();
-  if (!uid) return false;
+  if (!uid) return 'retry';
   const client = getSupabaseClient();
   const res = await withRetry(() => client.from('ib_turns').insert({ match_id: id, turn_index: index, seat: turn.seat, player: uid,
     commands: turn.commands, fingerprint: turn.fingerprint }));
-  if (!res.error) return true;
-  if (res.error.code !== '23505') { console.warn('submitTurn failed', res.error); return false; }
+  if (!res.error) return 'sent';
+  if (res.error.code !== '23505') { console.warn('submitTurn failed', res.error); return isPermanentError(res.error.code) ? 'rejected' : 'retry'; }
   const stored = await client.from('ib_turns').select('fingerprint').eq('match_id', id).eq('turn_index', index).maybeSingle();
-  return (stored.data as { fingerprint: string } | null)?.fingerprint === turn.fingerprint;
+  if (stored.error) return 'retry';
+  return (stored.data as { fingerprint: string } | null)?.fingerprint === turn.fingerprint ? 'sent' : 'rejected';
 }
 
 // --- live feed -------------------------------------------------------------------------------

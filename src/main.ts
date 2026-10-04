@@ -25,8 +25,8 @@ import { GRID_COLS, SCENARIOS } from './types';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, troopRank, troopPowerBonus } from './horde';
 import type { HordeRun } from './horde';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
-import { applyTurn, battleStart, extractFormation, isFairInitialState, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from './online-core';
-import type { TurnRecord } from './online-core';
+import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from './online-core';
+import type { MatchStatus, TurnRecord } from './online-core';
 import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from './online-match';
 import type { MatchRecord, MatchSnapshot } from './online-match';
 
@@ -257,8 +257,8 @@ function computeSquarePreviews(): void {
       tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
     return;
   }
-  if (state.phase === 'game-over' && openingState) {
-    setFeedback({ title: `${armyName(state.winner!)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
+  if (state.phase === 'game-over' && state.winner && openingState) {
+    setFeedback({ title: `${armyName(state.winner)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
       reasons: battleReport(openingState, state), tags: ['Battle complete', 'Why / details: casualty report'] });
     return;
   }
@@ -332,6 +332,9 @@ function setFeedback(feedback: Feedback) {
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();
   quickButton.hidden ||= inputLocked();
   inviteButton.hidden = online?.phase !== 'waiting';
+  // While the opponent holds things up (not joined, or not revealed), there is no other way back to
+  // the menu: reloading rejoins from the URL. In battle, Retreat concedes instead.
+  leaveButton.hidden = !online || !['connecting', 'waiting', 'committed'].includes(online.phase);
   updateArmyPanel();
 }
 function regimentEntries() {
@@ -637,6 +640,8 @@ interface OnlineSession {
   /** Our finished turn, until the server confirms it. */
   pending: { index: number; turn: TurnRecord } | null;
   busy: boolean;
+  /** Ready was pressed and the commitment is in flight; snapshots must not reopen deployment. */
+  sealing: boolean;
   revealing: boolean;
   latest: MatchSnapshot | null;
   error: string | null;
@@ -660,6 +665,14 @@ function showInvite() {
   showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
 }
 inviteButton.onclick = showInvite;
+const leaveButton = document.getElementById('online-leave') as HTMLButtonElement;
+leaveButton.onclick = () => {
+  if (!online || !window.confirm('Leave this battle? It stays open, and you can return with the same link.')) return;
+  leaveOnline();
+  state = createInitialState();
+  activeAnimation = null; lastEvent = null;
+  clearSelection(); draw();
+};
 document.getElementById('online-close')!.onclick = () => onlineDialog.close();
 document.getElementById('online-copy')!.onclick = async () => {
   const input = document.getElementById('online-link') as HTMLInputElement;
@@ -671,12 +684,13 @@ document.getElementById('online-share')!.onclick = () => {
 };
 
 function onlineWaitFeedback(): Feedback | null {
-  if (!online || state.phase === 'game-over') return null;
+  if (!online) return null;
+  if (online.pending) return { title: 'Sending orders…', summary: 'Your turn is being saved.', reasons: [], tags: ['Online'] };
+  if (state.phase === 'game-over') return null;
   const enemy = armyName(online.seat === 1 ? 2 : 1);
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
   if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return with the same link.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
-  if (online.pending) return { title: 'Sending orders…', summary: 'Your turn is being saved.', reasons: [], tags: ['Online'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
     return { title: `${enemy} · planning`, summary: 'Your opponent is planning their turn. You can close the game; it resumes from the same link.', reasons: [], tags: ['Online', 'Enemy turn'] };
   }
@@ -715,7 +729,7 @@ function enterOnline(match: MatchRecord, seat: Player) {
   horde = null; solo = false; onlineMode = true;
   modeButton.textContent = 'Online · invite a friend';
   setMatchInUrl(match.id);
-  online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, revealing: false, latest: null, error: null, stop: () => {} };
+  online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {} };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); });
@@ -729,6 +743,7 @@ function leaveOnline() {
   online = null;
   setMatchInUrl(null);
   inviteButton.hidden = true;
+  leaveButton.hidden = true;
 }
 
 /** Reconcile local play with the durable log. Runs on every Realtime change and poll. */
@@ -736,26 +751,63 @@ function onSnapshot(snapshot: MatchSnapshot) {
   const session = online!;
   session.latest = snapshot;
   session.match = snapshot.match;
-  if (session.busy) return; // replayed again once the current animation finishes
-
-  const status = snapshot.match.status;
-  if (status === 'abandoned' || statusWinner(status)) {
-    // Results from the turn log are applied below; a resignation or timeout ends the battle here.
-    const logged = snapshot.turns.length > session.applied;
-    if (!logged && state.phase !== 'game-over') {
-      const winner = statusWinner(status) ?? session.seat;
-      state = { ...state, phase: 'game-over', winner };
-      session.phase = 'over';
-      lastEvent = null; clearSelection(); computeSquarePreviews();
-      showOnlineDialog(status === 'abandoned' ? 'Battle abandoned' : winner === session.seat ? 'Your opponent conceded' : 'Battle lost',
-        status === 'abandoned' ? 'This battle was idle for too long and has ended.' : `${armyName(winner)} wins.`);
-      draw(); return;
-    }
-  }
+  if (session.busy) return; // playOnlineTurns re-checks the latest snapshot when it finishes
+  if (applyMatchStatus(session, snapshot)) return;
 
   if (session.phase !== 'battle' && session.phase !== 'over') { void syncDeployment(snapshot); return; }
   if (session.pending) { flushOnlineTurn(); return; }
   if (snapshot.turns.length > session.applied) void playOnlineTurns();
+}
+
+/** End the battle when the server says it is over but the turn log doesn't: a resignation or a
+ *  timeout. Results reached by a logged turn are left to the replay. */
+function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): boolean {
+  const status = snapshot.match.status;
+  if (status !== 'abandoned' && !statusWinner(status)) return false;
+  if (snapshot.turns.length > session.applied || state.phase === 'game-over') return false;
+  const winner = statusWinner(status); // an abandoned battle has no winner
+  state = { ...state, phase: 'game-over', winner };
+  session.phase = 'over';
+  lastEvent = null; clearSelection(); computeSquarePreviews();
+  if (!winner) showOnlineDialog('Battle abandoned', 'This battle was idle for too long and has ended.');
+  else showOnlineDialog(winner === session.seat ? 'Your opponent conceded' : 'Battle lost', `${armyName(winner)} wins.`);
+  draw();
+  return true;
+}
+
+/** Replace local play with the logged battle after its first `turnCount` turns. Throws on a
+ *  tampered log; returns false if the snapshot predates both reveals. */
+function rebuildFromLog(session: OnlineSession, snapshot: MatchSnapshot, turnCount: number): boolean {
+  const { match, deployments, turns } = snapshot;
+  const blue = deployments.find(d => d.seat === 1)?.formation, red = deployments.find(d => d.seat === 2)?.formation;
+  if (!blue || !red) return false;
+  startBattle(reconstructBattle(match.initialState, blue, red, turns.slice(0, turnCount)));
+  session.applied = turnCount;
+  session.turnStart = recording.commandCount;
+  return true;
+}
+
+/** Results are written only by the side they go against (see ib_matches_guard): a winner's
+ *  claim would be indistinguishable from a concession on the other screen. */
+function confirmResult(session: OnlineSession) {
+  if (state.phase !== 'game-over' || !state.winner) return;
+  session.phase = 'over';
+  if (state.winner !== session.seat) void settleMatch(session, winnerStatus(state.winner));
+}
+
+/** Keep trying through an outage until the server has the result or this session is left. */
+async function settleMatch(session: OnlineSession, status: MatchStatus) {
+  while (online === session && !await finishMatch(session.id, status)) {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+}
+
+/** After a reload the sealed formation lives only in this device's storage; put it back on the board. */
+function showSealedFormation(session: OnlineSession) {
+  const secret = storedFormation(session.id);
+  if (!secret) return; // sealed on another device: the board stays empty until both reveal
+  try { state = placeFormation(state, session.seat, secret.formation); }
+  catch (error) { console.warn('Stored formation does not fit this battle', error); }
 }
 
 async function syncDeployment(snapshot: MatchSnapshot) {
@@ -764,8 +816,9 @@ async function syncDeployment(snapshot: MatchSnapshot) {
   const theirs = snapshot.deployments.find(d => d.seat !== session.seat);
   const previous = session.phase;
   if (!snapshot.match.guestPlayer) session.phase = 'waiting';
-  else if (!mine) session.phase = 'deploying';
+  else if (!mine) { if (!session.sealing) session.phase = 'deploying'; }
   else session.phase = 'committed';
+  if (previous === 'connecting' && session.phase === 'committed') showSealedFormation(session);
   if (previous === 'waiting' && session.phase !== 'waiting') {
     battleSound.cue('turn');
     if (onlineDialog.open) onlineDialog.close();
@@ -796,6 +849,7 @@ async function syncDeployment(snapshot: MatchSnapshot) {
     session.turnStart = recording.commandCount;
     if (state.phase === 'game-over') session.phase = 'over';
     battleSound.cue('turn');
+    if (applyMatchStatus(session, snapshot)) return;
   }
   if (session.phase !== previous || session.phase === 'battle') { clearSelection(); computeSquarePreviews(); draw(); }
 }
@@ -809,8 +863,11 @@ async function sealFormation() {
   battleSound.cue('ready');
   clearSelection();
   session.phase = 'committed';
+  session.sealing = true;
   computeSquarePreviews(); draw();
-  if (!await commitDeployment(session.id, session.seat, extractFormation(state, session.seat))) {
+  const sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat));
+  session.sealing = false;
+  if (!sealed) {
     session.phase = 'deploying';
     computeSquarePreviews();
     setFeedback({ title: 'Could not seal your formation', summary: 'Check your connection and press Ready again.', reasons: [], tags: ['Online'] });
@@ -835,14 +892,24 @@ async function flushOnlineTurn() {
   if (!session?.pending || flushing) return;
   flushing = true;
   const { index, turn } = session.pending;
-  const ok = await submitTurn(session.id, index, turn);
+  const result = await submitTurn(session.id, index, turn);
   flushing = false;
   if (online !== session) return;
-  if (!ok) { setOnlineError('Could not send your orders. Retrying…'); setTimeout(() => void flushOnlineTurn(), 5000); return; }
+  if (result === 'retry') { setOnlineError('Could not send your orders. Retrying…'); setTimeout(() => void flushOnlineTurn(), 5000); return; }
   session.pending = null;
+  if (result === 'rejected') {
+    // Another tab took this turn, or the battle ended meanwhile: fall back to the durable log.
+    const latest = session.latest;
+    try {
+      if (!latest || session.busy || !rebuildFromLog(session, latest, Math.min(index, latest.turns.length))) return;
+    } catch (error) { setOnlineError(`This battle’s record is inconsistent (${String(error)}).`); return; }
+    setOnlineError('The server did not accept your turn, so the battle was reloaded from its record.');
+    onSnapshot(latest);
+    return;
+  }
   session.applied = index + 1;
   session.turnStart = recording.commandCount;
-  if (state.phase === 'game-over' && state.winner) { session.phase = 'over'; void finishMatch(session.id, winnerStatus(state.winner)); }
+  confirmResult(session);
   setOnlineError(null);
   if (session.latest && session.latest.turns.length > session.applied) { void playOnlineTurns(); return; }
   if (!activeAnimation) computeSquarePreviews();
@@ -854,15 +921,12 @@ async function playOnlineTurns() {
   const session = online!;
   session.busy = true;
   try {
-    while (online === session && session.latest && session.applied < session.latest.turns.length) {
+    // Nothing is replayed onto a finished battle (e.g. we resigned while their turn was in flight).
+    while (online === session && session.latest && session.applied < session.latest.turns.length && state.phase !== 'game-over') {
       const turn = session.latest.turns[session.applied]!;
       if (turn.seat === session.seat) {
         // Our own turn from another device or tab: rebuild without animation.
-        const { match, deployments, turns } = session.latest;
-        const blue = deployments.find(d => d.seat === 1)!.formation, red = deployments.find(d => d.seat === 2)!.formation;
-        startBattle(reconstructBattle(match.initialState, blue, red, turns.slice(0, session.applied + 1)));
-        session.applied++;
-        session.turnStart = recording.commandCount;
+        rebuildFromLog(session, session.latest, session.applied + 1);
         continue;
       }
       const { steps } = applyTurn(state, turn); // validates the whole turn before showing any of it
@@ -879,8 +943,9 @@ async function playOnlineTurns() {
       if (stateFingerprint(state) !== turn.fingerprint) throw new Error('Replayed turn diverged');
       session.applied++;
       session.turnStart = recording.commandCount;
-      if (state.phase === 'game-over' && state.winner) { session.phase = 'over'; void finishMatch(session.id, winnerStatus(state.winner)); }
+      confirmResult(session);
     }
+    if (online === session && session.latest) applyMatchStatus(session, session.latest);
     setOnlineError(null);
   } catch (error) {
     setOnlineError(`Your opponent’s orders could not be verified (${String(error)}).`);
@@ -947,7 +1012,26 @@ async function runComputer() {
   } finally { computerRunning = false; computeSquarePreviews(); draw(); }
 }
 
+/** Concede an online battle. Allowed on the opponent's turn too, so a stalled or unverifiable match
+ *  can always be left; not mid-replay or while our turn is sending, which would race the log. */
+function resignOnline(session: OnlineSession) {
+  if (session.busy || activeAnimation) return;
+  if (session.pending) {
+    setFeedback({ title: 'Orders still sending', summary: 'Concede once your last turn has been saved.', reasons: [], tags: ['Online'] });
+    return;
+  }
+  if (!window.confirm('Concede this battle?')) return;
+  state = { ...state, phase: 'game-over', winner: session.seat === 1 ? 2 : 1 };
+  session.phase = 'over';
+  void settleMatch(session, resignStatus(session.seat));
+  clearSelection();
+  draw();
+}
+
 function handleAction(action: GameAction) {
+  if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !hordeCamp.open) {
+    resignOnline(online); return;
+  }
   if (inputLocked() || activeAnimation || hordeCamp.open) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
@@ -968,6 +1052,9 @@ function handleAction(action: GameAction) {
   }
 
   if (state.phase === 'game-over') {
+    // Leaving drops the session, so a winning turn still being sent would never reach the opponent.
+    // Once sending has failed, let the player go if they insist: a reload resumes from the log.
+    if (online?.pending && (!online.error || !window.confirm('Your last orders have not reached the server yet. Leave anyway?'))) { draw(); return; }
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
       horde = null;
       leaveOnline();
@@ -1205,8 +1292,7 @@ function handleAction(action: GameAction) {
       if (!window.confirm('Concede this battle?')) break;
       const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
       state = { ...state, phase: 'game-over', winner };
-      if (online) { void finishMatch(online.id, resignStatus(online.seat)); online.phase = 'over'; }
-      else recordTransition(beforeAction, state);
+      recordTransition(beforeAction, state);
       clearSelection();
       break;
     }
