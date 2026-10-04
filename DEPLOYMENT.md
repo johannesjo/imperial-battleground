@@ -34,6 +34,26 @@ bun test
 bun run build
 ```
 
+## itch.io
+
+- Game: https://johannesjo.itch.io/imperial-battleground
+- Editor: https://itch.io/game/edit/5114545
+
+The browser release uses a separate build with relative asset paths:
+
+```sh
+bun run typecheck
+bun test
+bun run build --base=./ --outDir=/tmp/imperial-battleground-itch
+(cd /tmp/imperial-battleground-itch && zip -r /tmp/imperial-battleground-html5.zip . -x '*.md')
+```
+
+Upload the ZIP in the itch.io editor and mark it **This file will be played in
+the browser**. Use HTML, Released, $0 or donate, click to launch in fullscreen,
+mobile friendly, and portrait orientation. The listing uses the existing store
+icon and four screenshots, Strategy genre, and comments. Disclose AI-generated
+graphics and code. This build does not change the GitHub Pages base path.
+
 ## Android builds
 
 Install Node.js 22+, Bun 1.3.9, JDK 21, and Android Studio with Android SDK 36.
@@ -118,10 +138,54 @@ graphic, and four 540×960 gameplay screenshots. Source assets and copy are in
 `store-assets/`. Category is Strategy; the support email matches `7-seconds`, with
 this game's GitHub repository as its website.
 
-The review submission button is disabled pending the remaining app setup:
-privacy policy, app access, ads, content rating, target audience, data safety,
-government apps, financial features, and health declarations.
-Before public publication, complete these requirements, test the Android app
-on a device, and deploy the matching web version.
+Production preparation on 2026-10-07 uses version **1.0.1 / code 3**, signed with
+the existing upload key. Typecheck, all 222 game tests, release AAB/APK builds,
+and Android release lint passed (0 errors, 10 existing warnings). The APK
+signature was verified. Four app instrumentation tests passed on the API 36
+emulator: replay save, cancel/retry, invalid filename, and render/insets after
+background/resume. Run them with `cd android && ./gradlew :app:connectedDebugAndroidTest`.
+These use the debug shell against the deployed game and exercise the native
+bridge directly; the new web export handler still needs a check after deployment.
+No physical-device test has been performed. Headless emulator screenshots were
+black, so the programmatic inset checks do not replace a visual device check.
+
+Android replay export now uses the system document picker, without storage
+permissions or new dependencies. Web downloads retain their browser flow.
+Deploy the web changes together with the native release: old Android shells
+show an update message when asked to export instead of silently failing.
+
+App access (unrestricted), no ads, non-government status, no financial or health
+features, target ages 13–15, 16–17 and 18+, and no Advertising ID use are saved
+in Play Console. The refreshed publishing overview reports two blockers:
+privacy policy and Data safety.
+Data safety is saved as a draft pending the public privacy-policy URL. It declares
+required collection and sharing of app interactions and device/other IDs for
+delivery and security, encrypted in transit. The sharing disclosure covers
+provider network requests without relying on an unverified service-provider
+exception. GitHub Pages logs IP addresses; Google Fonts also receives network
+requests. This does not mean gameplay moves or replays are uploaded. The policy
+includes the store support email as a private contact channel.
+
+The policy source is `public/privacy-policy.html`, linked from How to play.
+Its intended public URL is
+https://johannesjo.github.io/imperial-battleground/privacy-policy.html.
+The policy and in-app link must be deployed before submitting for review.
+The IARC terms were accepted with explicit user authorization, and the completed
+questionnaire is saved. Ratings include PEGI 7, USK 12, and ESRB Everyone 10+
+(mild violence). Answers cover frequent distant combat against human regiments
+and mounted horses, stylized casualty reactions, no blood/gore, and a historical
+war setting. Update the questionnaire if the game's content changes.
+The [production draft](https://play.google.com/console/u/0/developers/8411617741142453287/app/4972430070398225754/tracks/4698068379671897541/releases/1/review)
+is saved as **1.0.1 — First production release**, with bundle code 2 accepted
+by Play and English release notes saved. Code 3 is built locally and must replace
+that unsubmitted release before submission. Automatic approval review blocked
+discarding the old release, so explicit approval is required to replace it.
+The country settings contain pending additions for 177 countries/regions plus
+Rest of world (178 targets), not published availability. Confirm that scope
+before submission. The reviewed changes are authorized for a local commit;
+publishing the policy and web fix still awaits explicit authorization to push
+to `main`.
+No production release has been submitted for review or rolled out.
+
 The screenshots depict the local source used to prepare this release, while the
 Android shell loads the deployed GitHub Pages website.

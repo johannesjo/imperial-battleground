@@ -1,4 +1,5 @@
 // src/main.ts
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
@@ -384,15 +385,23 @@ reserveButton.onclick = () => {
   if (activeAnimation || state.phase !== 'deployment' || !selectedUnitIds[0]) return;
   state = returnToReserve(state, selectedUnitIds[0]); clearSelection(); computeSquarePreviews(); draw();
 };
-document.getElementById('export-replay')!.onclick = () => {
+const replayExport = registerPlugin<{ save(options: { data: string; filename: string }): Promise<{ cancelled: boolean }> }>('ReplayExport');
+document.getElementById('export-replay')!.onclick = async () => {
   const replay = recording.export();
   if (!replay || recordingFailed) return;
   try {
     replayBattle(replay);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(replay, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = `imperial-battle-turn-${state.turnNumber}.json`;
+    const data = JSON.stringify(replay, null, 2);
+    const filename = `imperial-battle-turn-${state.turnNumber}.json`;
+    if (Capacitor.getPlatform() === 'android') {
+      if (!Capacitor.isPluginAvailable('ReplayExport')) throw new Error('Update the Android app to save replays.');
+      await replayExport.save({ data, filename });
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = filename;
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  } catch (error) { showInfo({ title: 'Replay could not be verified', summary: String(error), reasons: [], tags: [] }); }
+  } catch (error) { showInfo({ title: 'Replay could not be saved', summary: String(error), reasons: [], tags: [] }); }
 };
 document.getElementById('inspect')!.onclick = () => showInfo(currentFeedback);
 document.getElementById('close-info')!.onclick = () => info.close();

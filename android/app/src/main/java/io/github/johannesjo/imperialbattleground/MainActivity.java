@@ -1,5 +1,12 @@
 package io.github.johannesjo.imperialbattleground;
 
 import com.getcapacitor.BridgeActivity;
+import android.os.Bundle;
 
-public class MainActivity extends BridgeActivity {}
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ReplayExportPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}
