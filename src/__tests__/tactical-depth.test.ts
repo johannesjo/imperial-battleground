@@ -26,14 +26,14 @@ describe('terrain and exact forecasts', () => {
     const units: Array<[number, number, Unit]> = [[0, 0, createUnit('artillery', 1, 2)], [0, 2, createUnit('infantry', 2, 5)]];
     const hill = field(units, [[0, 0, 'hill']]);
     const woods = field(units, [[0, 0, 'hill'], [0, 2, 'woods']]);
-    expect(previewAttack(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.power).toBe(24);
-    expect(previewAttack(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.power).toBe(20);
-    expect(attackSquare(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(48);
-    expect(attackSquare(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(40);
+    expect(previewAttack(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.power).toBe(28);
+    expect(previewAttack(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.power).toBe(22);
+    expect(attackSquare(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(56);
+    expect(attackSquare(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(44);
   });
   test('woods reduce musketeer damage while hills do not boost musketeers', () => {
     const state = field([[0, 1, createUnit('infantry', 1, 3)], [0, 2, createUnit('infantry', 2, 3)]], [[0, 1, 'hill'], [0, 2, 'woods']]);
-    expect(previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).power).toBe(12);
+    expect(previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).power).toBe(10);
   });
   test('forecasts exactly match resolution including wounds and blocked retreats', () => {
     const defender = { ...createUnit('infantry', 2, 3), wounds: 8 };
@@ -140,7 +140,7 @@ describe('distinct battlefield roles', () => {
       const state = field([[1, 1, rider], [1, 2, createUnit('cavalry', 2, 3)]], [[1, row, 'woods']]);
       const plan = previewAttack(state, [{ col: 1, row: 1 }], { col: 1, row: 2 });
       expect(plan.bonuses).not.toContain('cavalry-charge');
-      expect(plan.pools[0]!.power).toBe(row === 2 ? 12 : 16);
+      expect(plan.pools[0]!.power).toBe(row === 2 ? 10 : 16);
       expect(plan.roleNotes.join(' ')).toContain('Woods at either end');
     }
   });

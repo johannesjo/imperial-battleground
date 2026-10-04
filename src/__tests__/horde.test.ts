@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
 import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, forcedMarchRegiments, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
-import type { GameState, GridRow } from '../types';
-import { confirmHandoff, endTurn } from '../actions';
+import type { GameState, GridRow, Unit } from '../types';
+import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
+import { createInitialState, createUnit } from '../game-state';
 import { BattleRecording, replayBattle } from '../commands';
 
 function victory(state: GameState): GameState {
@@ -89,7 +90,7 @@ describe('horde campaign', () => {
     expect(chooseHordeCards({ ...run, buffs: { ...run.buffs, figures: 2 } }, () => 0)
       .some(card => card.id === 'figures')).toBe(true);
     const full = { ...run, army: Array.from({ length: 24 }, () => run.army[0]!),
-      buffs: { ...run.buffs, figures: 3, orders: 2 } };
+      buffs: { ...run.buffs, figures: 3, orders: 2, barrage: true, canister: true } };
     expect(chooseHordeCards(full).map(card => card.id).sort()).toEqual(['artillery-power', 'cavalry-power', 'infantry-power']);
     expect(applyHordeCard(full, 'figures')).toBe(full);
     expect(applyHordeCard(full, 'infantry-reinforcements')).toBe(full);
@@ -218,6 +219,57 @@ describe('staff officers', () => {
     const next = completeHordeWave(run, lost);
     expect(next.army.some(isGuard)).toBe(false);
     expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0 });
+  });
+});
+
+describe('doctrine and conscript cards', () => {
+  test('Conscription recruits three one-figure infantry regardless of Expanded Regiments', () => {
+    const run = { ...startHorde(), buffs: { ...startHorde().buffs, figures: 2, power: { infantry: 3, cavalry: 0, artillery: 0 } } };
+    const next = applyHordeCard(run, 'conscript-reinforcements');
+    expect(next.army.slice(run.army.length)).toHaveLength(3);
+    for (const unit of next.army.slice(run.army.length)) expect(unit).toMatchObject({ type: 'infantry', level: 1, maxLevel: 1, powerBonus: 3 });
+    // A later figure card still reaches them.
+    expect(applyHordeCard(next, 'figures').army.at(-1)).toMatchObject({ level: 2, maxLevel: 2 });
+    const crowded = { ...run, army: Array.from({ length: 22 }, () => run.army[0]!) };
+    expect(applyHordeCard(crowded, 'conscript-reinforcements').army).toHaveLength(24);
+  });
+
+  test('Opening Barrage adds two orders to the first turn of every battle only', () => {
+    let run = applyHordeCard(startHorde(), 'barrage');
+    expect(run.buffs.barrage).toBe(true);
+    expect(chooseHordeCards(run, () => 0).some(card => card.id === 'barrage')).toBe(false);
+    expect(applyHordeCard(run, 'barrage')).toBe(run);
+    run = applyHordeCard(run, 'orders');
+    const battle = { ...createHordeBattle(run), phase: 'playing' as const, currentPlayer: 1 as const };
+    expect([battle.actionPoints, battle.maxActionPoints]).toEqual([5, 5]);
+    const red = confirmHandoff(endTurn(battle));
+    expect(red.maxActionPoints).toBe(2);
+    expect(confirmHandoff(endTurn(red)).maxActionPoints).toBe(3);
+    // The first turn's extra orders survive replay verification.
+    const recording = new BattleRecording();
+    const handoff = endTurn(battle);
+    recording.capture(battle, handoff);
+    recording.capture(handoff, red);
+    const blue = endTurn(red);
+    recording.capture(red, blue);
+    expect(replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!.maxActionPoints).toBe(3);
+  });
+
+  test('Canister Shot makes point-blank guns deadly, for blue only', () => {
+    const run = applyHordeCard(startHorde(), 'canister');
+    expect(createHordeBattle(run).canister).toEqual([1]);
+    expect(createHordeBattle(startHorde()).canister).toBeUndefined();
+    const placements: Array<[number, number, Unit]> = [[0, 1, createUnit('artillery', 1, 2)], [0, 2, createUnit('cavalry', 2, 5)], [1, 2, createUnit('artillery', 2, 2)], [1, 1, createUnit('infantry', 1, 3)]];
+    const base = createInitialState();
+    const state = { ...base, phase: 'playing' as const, canister: [1] as const, grid: base.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
+      units: placements.filter(([col, rr]) => col === c && rr === r).map(([, , u]) => u) }))) as unknown as GridRow[] };
+    const plan = previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
+    expect(plan.pools[0]).toMatchObject({ power: 16, modifiers: ['canister 16'] });
+    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(32);
+    expect(previewAttack({ ...state, canister: undefined }, [{ col: 0, row: 1 }], { col: 0, row: 2 }).pools[0]!.power).toBe(6);
+    // Red guns gain nothing from blue's doctrine.
+    const red = { ...state, currentPlayer: 2 as const };
+    expect(previewAttack(red, [{ col: 1, row: 2 }], { col: 1, row: 1 }).pools[0]!.power).toBe(6);
   });
 });
 

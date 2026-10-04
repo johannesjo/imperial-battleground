@@ -40,6 +40,10 @@ export interface GameState {
   readonly maxActionPoints: number;
   /** Attack orders an army gains on top of DEFAULT_AP each turn (Horde Staff Officers card). */
   readonly extraOrders?: Partial<Record<Player, number>>;
+  /** Attack orders an army gains on its first turn only (Horde Opening Barrage card). */
+  readonly openingOrders?: Partial<Record<Player, number>>;
+  /** Armies whose guns fire canister at point-blank range (Horde Canister Shot card). */
+  readonly canister?: readonly Player[];
   readonly selectedSquare: Position | null;
   readonly phase: GamePhase;
   readonly turnNumber: number;
@@ -135,6 +139,7 @@ export const MAX_STACK_SLOTS = 6;
 export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
 export const MAX_EXTRA_ORDERS = 2;
+export const OPENING_BARRAGE_ORDERS = 2;
 export const BASE_POWER = 16;
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
@@ -167,6 +172,13 @@ export const BONUS_VALUES: Record<BonusType, number> = {
   'flanking-3': 20,
   'cavalry-charge': 6,
 };
+
+/** Terrain: woods cover per incoming shot, and extra damage per shot for field guns on a hill. */
+export const WOODS_COVER = 6;
+export const HILL_GUN_POWER = 8;
+
+/** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
+export const CANISTER_POWER = 16;
 
 // Exposed artillery takes extra damage from line troops.
 export const ARTILLERY_VULNERABILITY_POWER = 4; // +4 damage per attacking line figure
