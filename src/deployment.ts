@@ -37,18 +37,22 @@ export function returnToReserve(state: GameState, id: string): GameState {
   const unit = state.grid.flat().flatMap(sq => sq.units).find(u => u.id === id && u.owner === state.currentPlayer);
   return unit ? updateFormation(state, [...getReserve(state, state.currentPlayer), unit], units => units.filter(u => u.id !== id)) : state;
 }
-/** Only own troops and fixed terrain influence this formation; never inspect the opponent. */
+/** Only own troops and the terrain influence this formation; never inspect the opponent. */
 export function quickDeployment(state: GameState): GameState {
   if (!editable(state)) return state;
   let next = resetDeployment(state);
   const troops = army(next), queues = ['infantry', 'cavalry', 'artillery'].map(type => troops.filter(u => u.type === type));
+  const row = getHomeRow(state.currentPlayer);
+  const hill = (col: number) => getSquare(state, { col, row })?.terrain === 'hill';
   for (let rank = 0; rank < 3; rank++) for (const [type, queue] of queues.entries()) {
     const unit = queue[rank];
     if (!unit) continue;
-    const preferred = type === 0 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0];
+    const preferred = (type === 0 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map(col => state.currentPlayer === 1 ? col : 2 - col);
+    // Guns take the home-row hills first.
+    if (type === 2) preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
     for (let offset = 0; offset < 3; offset++) {
       const col = preferred[(rank + offset) % 3]!;
-      const placed = placeDeployment(next, unit.id, { col: state.currentPlayer === 1 ? col : 2 - col, row: getHomeRow(state.currentPlayer) });
+      const placed = placeDeployment(next, unit.id, { col, row });
       if (placed !== next) { next = placed; break; }
     }
   }
