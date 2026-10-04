@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+<defs><radialGradient id="field"><stop stop-color="#344a35"/><stop offset="1" stop-color="#0c1717"/></radialGradient></defs>
+<path fill="url(#field)" d="M0 0H1024V500H0Z"/>
+<g fill="none" stroke="#cfb377" opacity=".12"><circle cx="800" cy="250" r="140"/><circle cx="800" cy="250" r="190"/><circle cx="800" cy="250" r="240"/><path d="M550 250H1024M800 0V500"/></g>
+<path fill="none" stroke="#cfb377" opacity=".5" d="M20 55V20H55M969 20H1004V55M20 445V480H55M969 480H1004V445"/>
+<text x="64" y="115" fill="#b8c2a6" font-family="DejaVu Sans" font-size="14" letter-spacing="4">A BATTLE OF WITS &amp; WILL</text>
+<text x="60" y="213" fill="#f3e5bd" font-family="DejaVu Serif" font-weight="bold" font-size="66">IMPERIAL</text>
+<text x="63" y="269" fill="#d7bd82" font-family="DejaVu Serif" font-size="39">BATTLEGROUND</text>
+<path stroke="#cfb377" d="M64 302H530"/>
+<text x="64" y="349" fill="#d5dcc5" font-family="DejaVu Sans" font-size="20">Hold the line. Take their standard.</text>
+<text x="64" y="404" fill="#aebca3" font-family="DejaVu Sans" font-size="13" letter-spacing="2">TURN-BASED TACTICS · SOLO · PASS &amp; PLAY</text>
+<g transform="translate(635 75) scale(3.2)"><path fill="#CFB377" d="M30,29L54,23L78,29V53Q78,71 54,85Q30,71 30,53Z"/><path fill="#24382A" d="M34,32L54,27L74,32V53Q74,68 54,80Q34,68 34,53Z"/><path fill="#F0DBA6" d="M42,39H48V45H51V36H57V45H60V39H66V52H61V66H65V71H43V66H47V52H42Z"/></g>
+</svg>

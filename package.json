@@ -4,16 +4,26 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "bunx --bun vite --port=3000",
-    "build": "bunx --bun vite build",
+    "dev": "vite --port=3000",
+    "build": "vite build",
     "test": "bun test",
-    "typecheck": "bunx tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "bun run build && cap sync android",
+    "cap:open": "cap open android",
+    "cap:build": "bun run cap:sync && cd android && ./gradlew bundleRelease",
+    "cap:apk": "bun run cap:sync && cd android && ./gradlew assembleDebug"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.1.0",
     "@types/bun": "latest",
     "vite": "^7.3.1"
   },
   "peerDependencies": {
     "typescript": "^5"
-  }
+  },
+  "dependencies": {
+    "@capacitor/android": "8.1.0",
+    "@capacitor/core": "8.1.0"
+  },
+  "version": "1.0.0"
 }

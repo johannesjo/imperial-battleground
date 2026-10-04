@@ -1,0 +1,28 @@
+TITLE
+Imperial Battleground
+
+SHORT DESCRIPTION
+Command muskets, cavalry and cannons in tactical battles. Hold the line and win.
+
+FULL DESCRIPTION
+Hold the line. Take their standard.
+
+Imperial Battleground is a turn-based strategy game of musketeers, cavalry and field guns. Deploy your regiments, protect your flag and find the opening that breaks the enemy line.
+
+PLAN EVERY ASSAULT
+See the outcome before you commit. Combat is deterministic: positioning, terrain and combined arms decide the battle. Move your regiments, coordinate attacks from multiple squares and keep your artillery screened.
+
+THREE WAYS TO PLAY
+• Solo: face a computer opponent with Recruit and Veteran difficulty levels.
+• Pass and play: challenge another player on the same device.
+• Horde: survive increasingly difficult waves, choose permanent upgrades and build a veteran army.
+
+COMMAND THE FIELD
+• Musketeers hold ground and resist cavalry.
+• Cavalry charges across open ground and exploits gaps.
+• Field guns pressure distant targets and force enemies to fall back.
+• Woods, hills, flanking and morale shape your decisions.
+
+Choose from three battle scenarios, arrange your formation and keep reserves ready. Capture the enemy standard or eliminate their army to win.
+
+No account, ads or in-app purchases. An internet connection is required to load the game. Battles and Horde runs last for the current session.
