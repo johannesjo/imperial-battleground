@@ -1,4 +1,5 @@
 import { createBattleState, getHomeRow, getReserve, getSquare } from './game-state';
+import { RULES_VERSION } from './types';
 import type { GameState, GridRow, Player, Position, Scenario, Unit } from './types';
 
 function editable(state: GameState): boolean {
@@ -18,7 +19,7 @@ export function resetDeployment(state: GameState): GameState {
   return updateFormation(state, army(state), units => units.filter(u => u.owner !== state.currentPlayer));
 }
 export function createDeploymentState(scenario: Scenario): GameState {
-  let state: GameState = { ...createBattleState(scenario), phase: 'deployment', deploymentReady: [] };
+  let state: GameState = { ...createBattleState(scenario), phase: 'deployment', deploymentReady: [], rules: RULES_VERSION };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };

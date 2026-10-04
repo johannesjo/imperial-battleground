@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
 
 export type BattleCommand =
@@ -17,7 +17,16 @@ export interface CommandEnvelope {
   before: string;
   command: BattleCommand;
 }
-export interface BattleReplay { version: 1; initial: GameState; commands: CommandEnvelope[]; final: string }
+/** Version 2 records the RULES_VERSION it was played under; version 1 files predate it (rules 1). */
+export interface BattleReplay { version: 2; rules: number; initial: GameState; commands: CommandEnvelope[]; final: string }
+
+/** Why a battle recorded under `rules` can't be continued or replayed here, or null if it can. */
+export function rulesMismatch(rules: unknown, what = 'battle'): string | null {
+  if (rules === RULES_VERSION) return null;
+  return Number.isInteger(rules) && Number(rules) > RULES_VERSION
+    ? `This ${what} was made with a newer version of the game. Reload the page or update the app to open it.`
+    : `This ${what} was made with an older version of the game and can't be ${what === 'replay' ? 'played back' : 'continued'}.`;
+}
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const integer = (value: unknown, min: number, max: number): value is number => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
@@ -143,7 +152,11 @@ function validSnapshot(value: unknown): value is GameState {
 
 /** Replays are validated from the initial snapshot; no client-supplied outcome is trusted. */
 export function replayBattle(value: unknown): GameState[] {
-  if (!object(value) || value.version !== 1 || !validSnapshot(value.initial) || !Array.isArray(value.commands)
+  // Version 1 files predate the rules field and were made under rules 1.
+  const mismatch = object(value) && (value.version === 1 || (value.version === 2 && Number.isInteger(value.rules)))
+    && rulesMismatch(value.version === 1 ? 1 : value.rules, 'replay');
+  if (mismatch) throw new Error(mismatch);
+  if (!object(value) || (value.version !== 1 && !(value.version === 2 && Number.isInteger(value.rules))) || !validSnapshot(value.initial) || !Array.isArray(value.commands)
       || value.commands.length > 10000 || typeof value.final !== 'string') throw new Error('Invalid replay');
   const initial = structuredClone({ ...value.initial, selectedSquare: null, combatLog: [] });
   if (checkWinCondition(initial)) throw new Error('Replay starts after the battle ended');
@@ -212,6 +225,6 @@ export class BattleRecording {
   }
   export(): BattleReplay | null {
     if (!this.initial) return null;
-    return structuredClone({ version: 1, initial: this.initial, commands: this.commands, final: this.fingerprints.at(-1)! });
+    return structuredClone({ version: 2, rules: RULES_VERSION, initial: this.initial, commands: this.commands, final: this.fingerprints.at(-1)! });
   }
 }

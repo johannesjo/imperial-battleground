@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.2';
-import { rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
+import { RULES_VERSION, rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
 
 const required = (key: string) => {
   const value = Deno.env.get(key);
@@ -45,6 +45,14 @@ async function verifyProfile(code: unknown) {
       || typeof player.displayName !== 'string' || !player.displayName.trim()) throw new Error('Play Games player verification failed');
   return { id: verified.player_id, name: player.displayName.trim().slice(0, 100) };
 }
+// Matches keep the RULES_VERSION they were set up under in initial_state.rules (absent: 1). Clients
+// send theirs; moves from another version would desync, so they must reload or update.
+const UPDATE_APP = 'This version of Imperial Battleground doesn\'t match the ranked server. Reload or update the app to keep playing ranked battles.';
+const VOIDED = (m: { initial_state?: { rules?: number } }) => `This battle was started on ${rulesOf(m) > RULES_VERSION ? 'a newer' : 'an older'} version of the game and can't be continued. It was cancelled with no rating change.`;
+const rulesOf = (m: { initial_state?: { rules?: number } }) => m.initial_state?.rules ?? 1;
+/** A match on other rules can never be finished here: abandon it, with no rating change. */
+const voidMatch = (id: string) => checked(db.from('ib_matches').update({ status: 'abandoned' }).eq('id', id).eq('ranked', true)
+  .in('status', ['open', 'active']).select().maybeSingle());
 const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
 function matchId() {
   // Rejection sampling: the alphabet contains 30 characters, not 32.
@@ -69,6 +77,8 @@ Deno.serve(async req => {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request');
     const uid = user.id;
+    // Reads, profile changes and resigning work on any version. Clients that predate versioning send none: rules 1.
+    if (['create', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
       const p = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
@@ -98,6 +108,8 @@ Deno.serve(async req => {
         try { result = await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario: body.scenario, initial } }); }
         catch { throw new RequestError('Backend unavailable; retry', 503); }
         const { data, error } = result;
+        // An unjoined room reused from older rules is voided; the next attempt opens a fresh one.
+        if (!error && rulesOf(data) !== RULES_VERSION) { await voidMatch(data.id); continue; }
         if (!error) return response({ match: data });
         if (error.code !== '23505') await checked(Promise.resolve({ data, error }));
       }
@@ -105,14 +117,21 @@ Deno.serve(async req => {
     }
     if (!['join', 'commit', 'reveal', 'turn', 'resign'].includes(body.action)) throw new Error('Unknown action');
     if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
+    const m = await checked(db.from('ib_matches').select('*').eq('id', body.id).eq('ranked', true).maybeSingle());
+    if (!m) throw new Error('Ranked match not found');
+    const seat = m.host_player === uid ? 1 : m.guest_player === uid ? 2 : null;
+    if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && (seat || (body.action === 'join' && m.status === 'open'))) {
+      const voided = await voidMatch(body.id);
+      // Nothing updated: the match finished meanwhile, so report its actual state.
+      if (body.action === 'resign') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
+      throw new RequestError(VOIDED(m), 409);
+    }
     let payload: Record<string, unknown> = {};
     if (body.action === 'commit') {
       if (![1, 2].includes(body.seat) || typeof body.commitHash !== 'string' || !/^[0-9a-f]{64}$/.test(body.commitHash)) throw new Error('Invalid commitment');
       payload = { seat: body.seat, commitHash: body.commitHash };
     }
     if (body.action === 'reveal' || body.action === 'turn') {
-      const m = await checked(db.from('ib_matches').select('*').eq('id', body.id).eq('ranked', true).single());
-      const seat = m.host_player === uid ? 1 : m.guest_player === uid ? 2 : null;
       if (!seat) throw new Error('Not your match');
       const deployments = await checked(db.from('ib_deployments').select('*').eq('match_id', body.id).order('seat'));
       if (body.action === 'reveal') {
