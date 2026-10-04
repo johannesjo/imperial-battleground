@@ -1,5 +1,27 @@
 # Painted battlefield assets — October 2026
 
+## Directional views and walking frames
+
+Generated with the built-in image_gen tool. Files in this directory:
+
+- `troops-painted-directions-v1.png`: north/rear and south/front battle-ready views for all three unit types and both armies.
+- `troops-painted-directions-march-v1.png`: first walking frame, same views.
+- `troops-painted-directions-passing-v1.png`: opposite walking step, same views.
+
+All three are transparent 1086×1448 atlases. Runtime packed crops preserve body scale and foot placement; side views continue using the existing atlases. Facing is cosmetic and does not modify combat rules. Infantry, cavalry and guns face nearby enemies at rest, planned/actual targets during assaults, and each leg of movement during maneuvers or fallback. Shadows and muzzle positions follow the selected view; changing direction does not mirror formation slots.
+
+Directional idle prompt:
+
+Use case: stylized-concept. Asset type: transparent tactical game sprite atlas. Reference image 1 establishes the exact painted miniature style, uniforms and proportions. Create additional directional views of these same units. Strict 3 columns by 4 rows, 1536x2048 portrait, twelve isolated sprites on genuinely transparent background, one sprite per equal 512x512 cell, padding all edges, all feet at 90% height of each cell. Column 1: single musketeer with aimed musket. Column 2: single cavalry rider on brown horse with sabre. Column 3: brass field cannon with one crewman. Row 1: BLUE army rear view, facing NORTH directly away from viewer. Row 2: BLUE army front view, facing SOUTH directly toward viewer. Row 3: RED army rear view NORTH. Row 4: RED army front view SOUTH. Camera elevated only 20 degrees looking down, consistent with reference miniatures. Show actual backs on north sprites and actual faces on south sprites, weapon barrels point in travel direction, strongly foreshortened. Idle battle-ready stances. Blue navy coats or red coats, cream breeches, dark boots and tricorn hats. Fixed matched body scale across all rows. No side views, no diagonal views, no text, no labels, no ground, no shadows, no background, no oval base, no cropping. Keep the exact grid layout.
+
+First walking frame prompt:
+
+Use case: precise-object-edit. Transparent marching animation atlas for a painted tactical game. Edit the supplied reference atlas to marching poses, keep the same twelve characters and layout: three columns (musketeer, mounted rider, cannon and one crewman), four rows (blue rear facing away NORTH, blue front facing toward viewer SOUTH, red rear NORTH, red front SOUTH). Each character stays within its own equal rectangular cell with generous transparent margins, no overlap or clipping. Infantry walking with left leg forward right leg back and musket carried; horses walking with visibly staggered legs; gun crew walking alongside rolling cannon. Actual rear views on rows 1 and 3, actual front views on rows 2 and 4. Keep camera, realistic miniature painting style, body scale, uniform colors, character identities. Keep north-facing cannons pointing away from viewer and south-facing cannons pointing at viewer. 3 columns x 4 rows, transparent background, no text, no ground, no shadows. Put every sprite foot line at 90% of its cell height.
+
+Second walking frame prompt:
+
+Use case: precise-object-edit. Create the second walking animation frame for the supplied transparent game sprite atlas. Keep all twelve sprites IDENTICAL in placement, scale, view direction, camera, body and equipment, colors and style. Change ONLY gait: swap which leg is forward for each infantryman and cannon crewman; swap forward and rear positions of the horses' walking legs. Keep heads, torsos, hats, weapons, cannons at exactly the same positions as reference to avoid wobble. Twelve sprites in 3 columns (musketeer, mounted rider, cannon and one crewman) and 4 rows (blue rear, blue front, red rear, red front). Rear views face directly away north; front views directly toward viewer south. Same transparent background. Do not add anything. No text, no shadows, no ground, no outlines. Do not crop any sprite.
+
 Generated with the built-in image_gen tool. Existing pixel-art assets are retained.
 
 - `troops-painted-v1.png`: 1536×1024, 3×2 transparent atlas; blue/red musketeer, rider, cannon and crew. Runtime extracts each cell at 256×256.
@@ -32,4 +54,3 @@ Use case: precise-object-edit. Reference: the provided historical troop sprite a
 Refinement prompt:
 
 Edit the provided marching atlas to repair its layout and make the walk cycle genuinely alternate. Keep the transparent 3-column by 4-row atlas, matching painted style, exact unit identities, row order BLUE stride / RED stride / BLUE passing / RED passing, same left-facing camera. CRITICAL: each sprite must fit entirely within its own exact one-third-width by one-quarter-height cell, with at least 15% transparent padding on BOTH left and right sides. Current cavalry muzzles and cannon barrels cross their left cell boundary: MOVE AND SHRINK these sprites to be fully contained in their cell. All cells must have identical dimensions and centered sprites. No sprite may touch a cell boundary. In rows 3 and 4, give infantry and gunner a clearly DIFFERENT mid-step passing pose: legs close together under hips, rear foot lifted, compared with the wide-stride legs in rows 1 and 2. Likewise make horses in rows 3 and 4 have hooves gathered under their torso in a passing step, compared with stretched walking stride in rows 1 and 2. Preserve identical body size and foot baseline between the paired frames, avoid resizing only one row. Muskets stay shouldered. Cannon wheels rotate their spokes between stride and passing frames, gunner hand stays on carriage. Genuine clean transparent background, no scenery, no lines, no labels. Avoid touching/cropping any rider, musket, horse or cannon at cell edges.
-

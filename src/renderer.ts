@@ -1,11 +1,11 @@
 // src/renderer.ts
 import type { GameState, Player, Position, Scenario, SquarePreview, UnitType } from './types';
-import { animatedTroops, troopPoses, IMPACT_TIME } from './battle-animation';
+import { animatedTroops, troopPoses, troopFacing, IMPACT_TIME } from './battle-animation';
 import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { defenceOrder } from './combat';
 import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentLayout, FIGURE_SLOTS, volleyTime } from './art';
+import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime } from './art';
 import { GRID_COLS, GRID_ROWS, FIGURE_HP } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
@@ -95,6 +95,13 @@ export function render(
   renderReserve(rc, state, flipped ? 1 : 2, topReserveY, selectedUnitIds);
   renderReserve(rc, state, flipped ? 2 : 1, bottomReserveY, selectedUnitIds);
   const poses = animation ? animatedTroops(animation, animationProgress, flipped) : [...troopPoses(state, flipped).values()];
+  if (!animation && plannedTarget) {
+    const tx = (flipped ? 2 - plannedTarget.col : plannedTarget.col) + 0.5;
+    const ty = (flipped ? plannedTarget.row : 3 - plannedTarget.row) + 0.5;
+    for (const pose of poses) if (selectedUnitIds.includes(pose.unit.id)) {
+      pose.facing = troopFacing(tx - pose.x, ty - pose.y, pose.facing);
+    }
+  }
   const targetPreview = plannedTarget ? squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`) : undefined;
   const frontId = plannedTarget ? defenceOrder(state.grid[plannedTarget.row]![plannedTarget.col]!.units)[0]?.id : undefined;
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId);
@@ -227,7 +234,7 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
       ctx.restore();
     }
 
-    drawRegiment(ctx, unit.type, player, cx, iconCenterY, iconSize, player === 2, unit.level);
+    drawRegiment(ctx, unit.type, player, cx, iconCenterY, iconSize, y < rc.height / 2 ? 'south' : 'north', unit.level);
   });
 }
 
@@ -453,18 +460,6 @@ function renderGrid(
 
       }
 
-      // Selected square glow
-      if (selectedSquares.some(s => s.col === c && s.row === r)) {
-        const pulse = 0.7 + 0.3 * Math.sin(animTime * 4);
-        ctx.strokeStyle = COLORS.selected;
-        ctx.lineWidth = 3;
-        ctx.shadowColor = COLORS.selectedGlow;
-        ctx.shadowBlur = 8 * pulse;
-        ctx.strokeRect(x + 2, y + 2, cellSize - 4, cellSize - 4);
-        ctx.shadowBlur = 0;
-        ctx.lineWidth = 1;
-      }
-
       // Grid lines
       ctx.strokeStyle = '#25362490';
       ctx.lineWidth = 1;
@@ -550,19 +545,23 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity;
     if (selected) {
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 3;
-      const left = cx - size * 0.45, top = cy - size * 0.45, span = size * 0.9;
-      for (const [dx, dy, sx, sy] of [[0, 0, 1, 1], [span, 0, -1, 1], [0, span, 1, -1], [span, span, -1, -1]]) {
-        ctx.beginPath(); ctx.moveTo(left + dx!, top + dy! + sy! * 7); ctx.lineTo(left + dx!, top + dy!); ctx.lineTo(left + dx! + sx! * 7, top + dy!); ctx.stroke();
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      const left = Math.round(cx) + bounds.left - 3, top = Math.round(cy) + bounds.top - 3;
+      const width = bounds.right - bounds.left + 6, height = bounds.bottom - bounds.top + 6;
+      const corner = Math.min(7, width / 3, height / 3);
+      for (const [dx, dy, sx, sy] of [[0, 0, 1, 1], [width, 0, -1, 1], [0, height, 1, -1], [width, height, -1, -1]]) {
+        ctx.beginPath(); ctx.moveTo(left + dx!, top + dy! + sy! * corner); ctx.lineTo(left + dx!, top + dy!); ctx.lineTo(left + dx! + sx! * corner, top + dy!); ctx.stroke();
       }
       // A solid pointer is readable even over pale terrain and in crowded squares.
-      ctx.beginPath(); ctx.moveTo(cx - 5, cy - size * 0.45 - 8);
-      ctx.lineTo(cx + 5, cy - size * 0.45 - 8); ctx.lineTo(cx, cy - size * 0.45 - 1); ctx.closePath();
+      const center = left + width / 2;
+      ctx.beginPath(); ctx.moveTo(center - 5, top - 8);
+      ctx.lineTo(center + 5, top - 8); ctx.lineTo(center, top - 1); ctx.closePath();
       ctx.strokeStyle = '#07131d'; ctx.lineWidth = 3; ctx.stroke();
       ctx.fillStyle = '#78f3ff'; ctx.fill();
     }
     ctx.globalAlpha = pose.opacity * (selected ? 1 : spent ? 0.65 : selectedUnitIds.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
-    drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facingRight ?? ((unit.owner === 2) !== flipped), unit.level, pose.casualties, pose.motion,
+    drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
       outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
     if (unit.id === frontId) {
       ctx.fillStyle = '#17241deb'; ctx.strokeStyle = '#f8d58b'; ctx.lineWidth = 1.5;
@@ -683,15 +682,18 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
   for (const [index, id] of result.attackerIds.entries()) {
     const pose = moving.get(id) ?? before.get(id);
     if (!pose) continue;
-    const facesRight = (pose.unit.owner === 2) !== flipped;
+    const facesRight = pose.facing === 'east';
+    const vertical = pose.facing === 'north' || pose.facing === 'south';
     for (let figure = 0; figure < pose.unit.level; figure++) {
       const slot = FIGURE_SLOTS[figure]!;
       const center = boardToScreen(rc, pose.x, pose.y);
-      const x = center.x + slot[0] * pose.size * (facesRight ? -1 : 1) * cellSize;
+      const x = center.x + slot[0] * pose.size * cellSize;
       const y = center.y + slot[1] * pose.size * cellSize;
       const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
-      const muzzleX = x + (facesRight ? 1 : -1) * pose.size * cellSize * 0.55 * 0.34;
-      const muzzleY = y - pose.size * cellSize * 0.55 * (pose.unit.type === 'artillery' ? 0.1 : 0.18);
+      const muzzleScale = pose.size * cellSize * 0.55;
+      const north = pose.facing === 'north', gun = pose.unit.type === 'artillery';
+      const muzzleX = x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34));
+      const muzzleY = y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18);
       const shotAt = volleyTime(index, figure);
       // Musket balls cross the field in about 100 ms at normal playback speed.
       const travelTime = pose.unit.type === 'infantry' ? 0.045 : IMPACT_TIME - shotAt;

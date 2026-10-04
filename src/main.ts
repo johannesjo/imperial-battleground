@@ -173,7 +173,28 @@ function setFeedback(feedback: Feedback) {
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
   updateArmyPanel();
 }
+function regimentEntries() {
+  return state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
+    .filter(entry => entry.unit.owner === state.currentPlayer)
+    .concat(getReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
+}
+function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): string[] {
+  const { unit, position, reserve } = entry;
+  if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
+  return [getValidMoves(state, unit, position).length ? 'move' : '',
+    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : ''].filter(Boolean);
+}
+function selectNextReady() {
+  if (activeAnimation || computerRunning || state.phase !== 'playing') return;
+  const ready = regimentEntries().filter(entry => availableOrders(entry).length);
+  if (!ready.length) return;
+  const next = ready[(ready.findIndex(entry => selectedUnitIds.includes(entry.unit.id)) + 1) % ready.length]!;
+  clearSelection();
+  handleAction(next.reserve ? { type: 'selectReserve', player: next.unit.owner, unitIndex: next.index }
+    : { type: 'selectGrid', ...next.position, unitIndex: next.index });
+}
 function updateArmyPanel() {
+  nextButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !regimentEntries().some(entry => availableOrders(entry).length);
   const blue = armyTotals(state, 1), red = armyTotals(state, 2);
   const flagOwner = solo ? 1 : state.currentPlayer;
   const warning = state.phase === 'playing' && flagExposed(state, flagOwner);
@@ -183,15 +204,20 @@ function updateArmyPanel() {
   document.getElementById('army-overview')!.style.color = warning ? '#ffc090' : '';
   const picker = document.getElementById('regiment-list')!;
   if (state.phase !== 'playing' || activeAnimation || computerRunning) { picker.replaceChildren(); return; }
-  const entries = state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
-    .filter(entry => entry.unit.owner === state.currentPlayer);
-  entries.push(...getReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
-  picker.replaceChildren(...entries.map(({ unit, position, index, reserve }) => {
+  const entries = regimentEntries();
+  picker.replaceChildren(...entries.map(entry => {
+    const { unit, position, index, reserve } = entry;
+    const orders = availableOrders(entry);
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : ''}`;
+    button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    button.dataset.ready = String(orders.length > 0);
+    button.title = selectionFeedback(state, [unit], [position], reserve).summary;
     button.setAttribute('aria-pressed', String(selected));
+    if (unit.id === selectedUnitIds.at(-1)) requestAnimationFrame(() => {
+      if (button.isConnected) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
     button.onclick = () => {
       if (deployMode) clearSelection();
       handleAction(reserve ? { type: 'selectReserve', player: unit.owner, unitIndex: index }
@@ -221,6 +247,8 @@ cancelButton.onclick = () => { if (!activeAnimation && !computerRunning) { clear
 const modeButton = document.getElementById('mode') as HTMLButtonElement;
 const speedButton = document.getElementById('speed') as HTMLButtonElement;
 const undoButton = document.getElementById('undo') as HTMLButtonElement;
+const nextButton = document.getElementById('next-ready') as HTMLButtonElement;
+nextButton.onclick = selectNextReady;
 speedButton.onclick = () => {
   if (activeAnimation) return;
   playbackSpeed = playbackSpeed === 1 ? 2 : playbackSpeed === 2 ? 3 : 1;
@@ -235,17 +263,12 @@ undoButton.onclick = () => {
 };
 window.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]') || activeAnimation || computerRunning || state.phase !== 'playing') return;
-  if (event.target instanceof HTMLButtonElement && event.key !== 'Escape') return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+  if (event.target instanceof HTMLButtonElement && ['Enter', ' '].includes(event.key)) return;
   if (event.key === 'Escape') { clearSelection(); computeSquarePreviews(); draw(); }
   else if (event.key.toLowerCase() === 'e') { event.preventDefault(); handleAction({ type: 'endTurn' }); }
   else if (event.key === 'Enter' && plannedTarget) { event.preventDefault(); launchButton.click(); }
-  else if (event.key.toLowerCase() === 'n') {
-    const ready = state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, index, position: sq.position })))
-      .filter(({ unit, position }) => unit.owner === state.currentPlayer && (getValidMoves(state, unit, position).length || (state.actionPoints && getValidAttacks(state, position, unit.id).length)));
-    if (!ready.length) return;
-    const next = ready[(ready.findIndex(e => selectedUnitIds.includes(e.unit.id)) + 1) % ready.length]!;
-    clearSelection(); handleAction({ type: 'selectGrid', ...next.position, unitIndex: next.index });
-  }
+  else if (event.key.toLowerCase() === 'n') { event.preventDefault(); selectNextReady(); }
 });
 modeButton.onclick = () => {
   solo = !solo;

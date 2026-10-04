@@ -32,7 +32,7 @@ describe('readable battle timeline', () => {
       for (const flipped of [false, true]) {
         const moving = animatedTroops(animation, 0.4, flipped).find(p => p.unit.id === unit.id)!;
         expect(moving.motion?.kind).toBe('march');
-        expect(moving.facingRight).toBe(!flipped);
+        expect(moving.facing).toBe(flipped ? 'west' : 'east');
         expect(animatedTroops(animation, 1, flipped).find(p => p.unit.id === unit.id)!.motion).toBeUndefined();
       }
       const reserve = { ...field([]), p1Reserve: [unit] };
@@ -43,12 +43,49 @@ describe('readable battle timeline', () => {
       expect(figureFrame(type, { kind: 'march', progress: 1, volleyIndex: 0 }, 0)).toBe(0);
     }
   });
+  test('idle troops face the nearest enemy and attack poses face the actual target in either orientation', () => {
+    for (const type of ['infantry', 'cavalry', 'artillery'] as UnitType[]) {
+      for (const owner of [1, 2] as const) {
+        const attacker = createUnit(type, owner, 3);
+        const before = { ...field([[0, 1, attacker], [0, 2, createUnit('infantry', owner === 1 ? 2 : 1, 5)]]), currentPlayer: owner };
+        const animation = resolve(before);
+        expect(animation.attack).toBeDefined();
+        for (const flipped of [false, true]) {
+          expect(troopPoses(before, flipped).get(attacker.id)!.facing).toBe(flipped ? 'south' : 'north');
+          expect(animatedTroops(animation, 0.3, flipped).find(p => p.unit.id === attacker.id)!.facing).toBe(flipped ? 'south' : 'north');
+          if (type === 'cavalry') {
+            expect(animatedTroops(animation, 0.5, flipped).find(p => p.unit.id === attacker.id)!.facing).toBe(flipped ? 'north' : 'south');
+            expect(figureFrame(type, { kind: 'attack', progress: 0.3, volleyIndex: 0 }, 0, flipped ? 'south' : 'north')).toBeGreaterThanOrEqual(2);
+          }
+        }
+      }
+    }
+    const attacker = createUnit('infantry', 1, 3);
+    const before = field([[1, 1, attacker], [0, 1, createUnit('infantry', 2, 5)]]);
+    const attack = attackSquare(before, [{ col: 1, row: 1 }], { col: 0, row: 1 });
+    for (const flipped of [false, true]) {
+      const pose = animatedTroops({ before, after: attack.state, attack: attack.attackResult, startedAt: 0, duration: 2400 }, 0.3, flipped).find(p => p.unit.id === attacker.id)!;
+      expect(pose.facing).toBe(flipped ? 'east' : 'west');
+    }
+  });
+  test('cavalry faces each leg of its route and rearranging stationary troops does not trigger marching', () => {
+    const horse = createUnit('cavalry', 1, 3), infantry = createUnit('infantry', 1, 3);
+    const before = field([[0, 0, horse], [0, 0, infantry]]);
+    const after = moveUnit(before, horse.id, { col: 0, row: 0 }, { col: 1, row: 1 });
+    const animation = { before, after, startedAt: 0, duration: 650 };
+    for (const flipped of [false, true]) {
+      expect(animatedTroops(animation, 0.2, flipped).find(p => p.unit.id === horse.id)!.facing).toBe(flipped ? 'west' : 'east');
+      expect(animatedTroops(animation, 0.8, flipped).find(p => p.unit.id === horse.id)!.facing).toBe(flipped ? 'south' : 'north');
+      expect(animatedTroops(animation, 0.4, flipped).find(p => p.unit.id === infantry.id)!.motion).toBeUndefined();
+    }
+  });
   test('fallback survivors march only during their retreat, not while awaiting impact', () => {
     const victim = createUnit('infantry', 2, 3);
     const animation = resolve(field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, victim]]));
     const pose = (t: number) => animatedTroops(animation, t, false).find(p => p.unit.id === victim.id)!;
     expect(pose(0.5).motion).toBeUndefined();
     expect(pose(0.75).motion?.kind).toBe('march');
+    expect(pose(0.75).facing).toBe('north');
     expect(pose(0.95).motion).toBeUndefined();
   });
   test('destroyed defenders survive visually until the volley lands', () => {
