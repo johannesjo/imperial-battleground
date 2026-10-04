@@ -142,14 +142,14 @@ describe('perspective formation input', () => {
 
 // Capture actual painted card rectangles, then exercise their pointer boundaries.
 test('scenario cards remain visible and hit-test correctly at phone and desktop sizes', () => {
-  for (const [width, height] of [[320, 440], [390, 804], [900, 552], [1536, 958]]) {
+  for (const [width, height] of [[320, 440], [390, 804], [900, 552], [900, 600], [1536, 958]]) {
     const cards: { x: number; y: number; width: number; height: number }[] = [];
     const noop = () => {};
     const ctx = new Proxy({}, { get: (_target, key) => {
       if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => ({ addColorStop: noop });
       if (key === 'strokeRect') return (x: number, y: number, w: number, h: number) => {
         // Each scenario has one inset rectangular border; the outer frame is taller.
-        if (h < 100) cards.push({ x: x - 5.5, y: y - 5.5, width: w + 11, height: h + 11 });
+        if (h < 300) cards.push({ x: x - 5.5, y: y - 5.5, width: w + 11, height: h + 11 });
       };
       return noop;
     } }) as CanvasRenderingContext2D;

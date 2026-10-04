@@ -161,6 +161,7 @@
     header { background: linear-gradient(180deg, #202b28, #101b19); border-bottom-color: var(--edge); box-shadow: 0 2px 18px #0005; }
     button, #difficulty { border-radius: 4px; border-color: var(--edge); background: linear-gradient(180deg, #2c3931, #1b2924); box-shadow: inset 0 1px #ffffff08, 0 2px 4px #0002; }
     button { transition: background .16s, border-color .16s, box-shadow .16s; }
+    select:focus-visible { outline: 2px solid #eed08b; outline-offset: 3px; }
     button:hover:not(:disabled) { background: #3a493b; border-color: #d9bd7f9c; box-shadow: inset 0 1px #ffffff12, 0 2px 10px #0004; }
     button:active:not(:disabled) { box-shadow: inset 0 2px 5px #0005; }
     #difficulty-label { color: #aeb7a6; }
@@ -177,7 +178,10 @@
     #regiment-list button[aria-pressed="true"] { border: 1px solid #ddc38a; border-left: 3px solid #f1d699; background: linear-gradient(110deg, #66593b80, #29362b); color: #fff0cb; box-shadow: inset 0 0 20px #d5b8780b; }
     dialog { background: radial-gradient(ellipse at top, #354335, #17241f 70%); border-color: #bfa36a; border-radius: 8px; box-shadow: 0 24px 100px #0009, inset 0 0 0 4px #c9b17a0b; }
     dialog::backdrop { background: #050c0bba; backdrop-filter: blur(5px); }
-    dialog h2 { color: #eed6a1; }
+    dialog h2 { color: #eed6a1; line-height: 1.3; padding-bottom: 14px; border-bottom: 1px solid var(--edge); }
+    dialog p { color: #cbd0be; }
+    dialog strong { color: #f1dfb9; }
+    #close-info, #close-help { width: 100%; min-height: 42px; margin-top: 12px; border-color: #cfb37770; }
     #horde-cards button { background: linear-gradient(145deg, #394936, #202e25); border-color: #bfa97470; box-shadow: inset 0 1px #e8d29b22, 0 5px 15px #0003; }
     #horde-cards strong { color: #efdaa8; }
     #horde-cards button.guard-card { background: linear-gradient(145deg, #6b1a1f, #3a1014 60%, #2a0d10); border-color: #ffd36e; box-shadow: inset 0 1px #ffe6a055, 0 0 18px #ffcf5a55, 0 5px 15px #0005; }
@@ -189,13 +193,15 @@
     @media (min-width: 900px) and (min-height: 600px) {
       header { justify-content: flex-end; padding: 0 20px; gap: 10px; }
       header::before { content: '♜  IMPERIAL BATTLEGROUND'; margin-right: auto; color: var(--brass); font: 700 12px Cinzel, serif; letter-spacing: 1px; }
-      #command-panel { padding: 24px 20px; gap: 16px; box-shadow: -8px 0 30px #0002; }
-      #command-panel::before { content: 'FIELD COMMAND'; color: #b6a274; font-size: 10px; font-weight: 600; letter-spacing: 3px; padding-bottom: 16px; border-bottom: 1px solid var(--edge); }
+      #command-panel { padding: 24px 20px; gap: 16px; box-shadow: -8px 0 30px #0002; overflow-y: auto; }
+      #command-panel::before { flex-shrink: 0; content: '◆  FIELD COMMAND'; color: #b6a274; font-size: 10px; font-weight: 600; letter-spacing: 3px; padding-bottom: 16px; border-bottom: 1px solid var(--edge); }
       #army-overview { padding: 10px 12px; border: 1px solid #b7bd9120; border-radius: 4px; background: #080f0d30; }
       #command-title { font-size: 20px; line-height: 1.4; }
       #tactical-tags { flex-shrink: 0; }
       #regiment-list { gap: 7px; }
-      #regiment-list button { padding: 12px 10px; }
+      #regiment-list button { padding: 12px 10px; line-height: 1.5; }
+      #command-actions button { flex: 1 0 auto; min-height: 38px; }
+      #battle-hint { padding-bottom: 16px; border-bottom: 1px solid var(--edge); flex-shrink: 0; }
       #command-actions { padding-top: 16px; border-top: 1px solid var(--edge); flex-shrink: 0; }
     }
     @media (min-width: 900px) and (max-width: 1150px) { header::before { font-size: 10px; letter-spacing: 0; } header { gap: 6px; padding: 0 12px; } }
