@@ -205,18 +205,41 @@
     }
     @media (min-width: 900px) and (max-width: 1150px) { header::before { font-size: 10px; letter-spacing: 0; } header { gap: 6px; padding: 0 12px; } }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
-    #play-menu { flex-shrink: 0; width: min(100%, 680px); margin: auto; padding: 36px 18px; text-align: center; }
-    #play-menu h1 { font: 700 clamp(28px, 6vw, 44px) Cinzel, serif; color: #eed6a1; margin-bottom: 12px; }
-    #play-menu > p { color: #cbd0be; margin-bottom: 28px; font-size: 13px; }
-    body.choosing-modes { background: radial-gradient(ellipse at center, #2c4134, #0c1414 75%); }
-    .featured-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .featured-modes button { min-height: 80px; padding: 14px 10px; }
-    .featured-modes strong { display: block; font: 700 21px Cinzel, serif; margin-bottom: 5px; }
-    .featured-modes span { display: block; font-size: 12px; }
-    #play-online { border-color: #cfb377; background: linear-gradient(135deg, #435745, #233b30); }
-    #play-online:hover { background: #435745; }
-    .battle-modes { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
-    .battle-modes button { min-height: 40px; }
+    #play-menu { flex-shrink: 0; width: min(100%, 640px); margin: auto; padding: 28px 18px 24px; text-align: center; }
+    #play-menu > * { animation: menu-rise .5s cubic-bezier(.2, .7, .2, 1) both; }
+    #play-menu > :nth-child(2) { animation-delay: .05s; } #play-menu > :nth-child(3) { animation-delay: .1s; }
+    #play-menu > :nth-child(4) { animation-delay: .15s; } #play-menu > :nth-child(5) { animation-delay: .2s; } #play-menu > :nth-child(6) { animation-delay: .25s; }
+    @keyframes menu-rise { from { opacity: 0; transform: translateY(10px); } }
+    .menu-hero { display: flex; justify-content: center; align-items: flex-end; gap: 4px; height: 150px; margin-bottom: 4px; }
+    /* Cavalry officers cropped from the painted troop atlas (3×2 grid); radial masks blend its dark backdrop into the menu. */
+    .hero-rider { width: 170px; height: 150px; background: url(/art/troops-painted-v1.png) no-repeat; background-size: 300% 200%;
+      -webkit-mask-image: radial-gradient(ellipse 48% 50% at 50% 52%, #000 55%, transparent 100%); mask-image: radial-gradient(ellipse 48% 50% at 50% 52%, #000 55%, transparent 100%); }
+    .hero-rider.blue { background-position: 50% 0; transform: scaleX(-1); }
+    .hero-rider.red { background-position: 50% 100%; }
+    .hero-crest { align-self: center; flex-shrink: 0; width: 28px; height: 28px; fill: none; stroke: var(--brass); stroke-width: 1.6; stroke-linecap: round; opacity: .85; filter: drop-shadow(0 0 8px #cfb37799); }
+    #play-menu h1 { font: 700 clamp(28px, 6vw, 44px) Cinzel, serif; color: #eed6a1; letter-spacing: .5px; text-shadow: 0 2px 24px #0009; margin-bottom: 8px; }
+    .menu-tagline { color: #aeb7a6; margin: 0 auto 26px; font-size: 13px; }
+    .menu-tagline::before, .menu-tagline::after { content: '◆'; color: #cfb37766; font-size: 8px; vertical-align: middle; margin: 0 10px; }
+    .mode-card { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; text-align: left; border-radius: 6px; }
+    .mode-icon { flex-shrink: 0; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: #d9c28c; }
+    .mode-text { min-width: 0; flex: 1; }
+    .mode-text strong { display: block; font: 700 17px Cinzel, serif; color: #f0deb2; }
+    .mode-text span { display: block; font-size: 12px; color: #b9c0ad; margin-top: 2px; }
+    .mode-card:hover:not(:disabled) { transform: translateY(-1px); }
+    .mode-card.featured { min-height: 84px; padding: 16px 20px; margin-bottom: 12px; border-color: #edd6a0; }
+    .mode-card.featured .mode-icon { width: 34px; height: 34px; color: #2a2c1f; }
+    .mode-card.featured .mode-text strong { font-size: 22px; color: #20271e; }
+    .mode-card.featured .mode-text span { color: #3a3a28; font-weight: 600; }
+    .mode-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; color: #f3dfae; background: #20271ecc; }
+    .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    @media (min-width: 561px) { .mode-grid:has(#play-ranked:not([hidden])) { grid-template-columns: repeat(2, 1fr); } }
+    .menu-footer { display: flex; justify-content: center; align-items: center; gap: 18px; margin-top: 22px; font-size: 12px; }
+    .menu-footer button { background: none; border: 0; box-shadow: none; padding: 6px 4px; color: #aeb7a6; text-decoration: underline; text-underline-offset: 3px; }
+    .menu-footer button:hover:not(:disabled) { background: none; box-shadow: none; color: #eed6a1; }
+    .menu-footer a { color: #aeb7a6; text-underline-offset: 3px; padding: 6px 4px; }
+    .menu-footer a:hover { color: #eed6a1; }
+    body.choosing-modes { background: radial-gradient(ellipse at 50% 30%, #2c4134, #0c1414 75%); }
+    body.choosing-modes :is(#export-replay, #rules) { display: none; }
     #map-menu { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; flex-shrink: 0; }
     #back-to-modes { min-height: 40px; }
     #mode-hint { font-size: 12px; color: #cbd0be; }
@@ -228,13 +251,27 @@
       body.choosing-modes { grid-template-rows: 48px minmax(0, 1fr); }
     }
     @media (max-width: 560px) {
-      #play-menu { padding: 28px 18px; }
-      .featured-modes { gap: 10px; }
-      .featured-modes strong { font-size: 17px; }
-      .featured-modes span { font-size: 11px; line-height: 1.5; }
-      .battle-modes { gap: 8px; }
+      #play-menu { padding: 16px 16px 20px; }
+      .menu-hero { height: 110px; }
+      .hero-rider { width: 124px; height: 110px; }
+      .menu-tagline { margin-bottom: 20px; }
+      .menu-tagline::before, .menu-tagline::after { display: none; }
+      .mode-card.featured { padding: 14px 16px; }
+      .mode-card.featured .mode-text strong { font-size: 19px; }
+      .mode-badge { position: absolute; top: -9px; right: 10px; font-size: 10px; padding: 3px 8px; border: 1px solid #edd6a0; }
+      .mode-grid { grid-template-columns: 1fr; gap: 8px; }
+      .mode-card { min-height: 58px; }
       #map-menu { gap: 8px; }
     }
+    @media (max-height: 520px) {
+      .menu-hero { display: none; }
+      #play-menu { padding-top: 14px; }
+      .menu-tagline { margin-bottom: 14px; }
+      .mode-card.featured { min-height: 64px; margin-bottom: 8px; }
+      .mode-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .menu-footer { margin-top: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) { #play-menu > * { animation: none; } .mode-card:hover:not(:disabled) { transform: none; } }
     #ranked-dialog { width: min(440px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; }
     #ranked-dialog button { margin: 4px 4px 4px 0; min-height: 40px; }
     #ranked-dialog input { width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0; }
@@ -259,18 +296,37 @@
     <button id="toggle-options" class="mobile-only" aria-label="Options" title="Options" aria-expanded="false" aria-controls="options-menu"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></svg></button>
     <button id="undo" aria-label="Undo last maneuver" title="Undo last maneuver" hidden disabled><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -2)"/></svg><span class="button-label">Undo</span></button>
   </header>
-  <section id="play-menu" aria-label="Choose how to play">
-    <h1>Imperial Battleground</h1>
-    <p>Choose how to play</p>
-    <div class="featured-modes">
-      <button id="play-online" data-mode="online"><strong>Multiplayer</strong><span>Invite a friend · online duel</span></button>
-      <button id="start-horde"><strong>Play Horde</strong><span>Survive waves · upgrade your army</span></button>
+  <section id="play-menu" aria-labelledby="menu-title">
+    <div class="menu-hero" aria-hidden="true"><span class="hero-rider blue"></span><svg class="hero-crest" viewBox="0 0 24 24"><path d="M4 4l11 11M15 15l-2 2M15 15l2-2M16 16l4 4M20 4 9 15M9 15l2 2M9 15l-2-2M8 16l-4 4"/></svg><span class="hero-rider red"></span></div>
+    <h1 id="menu-title">Imperial Battleground</h1>
+    <p class="menu-tagline">Muskets, sabres and field guns. Capture the enemy standard.</p>
+    <button id="start-horde" class="mode-card featured">
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 3.5L16 11H5"/></svg>
+      <span class="mode-text"><strong>Play Horde</strong><span>Survive escalating waves · upgrade your army after every victory</span></span>
+      <span id="horde-best-badge" class="mode-badge" hidden></span>
+    </button>
+    <div class="mode-grid" role="group" aria-label="Battle mode">
+      <button data-mode="solo" class="mode-card">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
+        <span class="mode-text"><strong>Solo</strong><span>Battle the computer</span></span>
+      </button>
+      <button id="play-online" data-mode="online" class="mode-card">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <span class="mode-text"><strong>Multiplayer</strong><span>Invite a friend online</span></span>
+      </button>
+      <button data-mode="local" class="mode-card">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20v-1a6 6 0 0 1 10-4.5A6 6 0 0 1 22 19v1"/></svg>
+        <span class="mode-text"><strong>Pass &amp; Play</strong><span>Share one device</span></span>
+      </button>
+      <button id="play-ranked" class="mode-card" hidden>
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a4 4 0 0 0 4 4M16 6h4a4 4 0 0 1-4 4M12 13v4M8 21h8M9 17h6"/></svg>
+        <span class="mode-text"><strong>Ranked</strong><span>Elo leaderboard</span></span>
+      </button>
     </div>
-    <div class="battle-modes"><button id="play-ranked" hidden>Ranked · Elo leaderboard</button></div>
-    <div class="battle-modes" role="group" aria-label="Battle mode">
-      <button data-mode="solo">Solo · vs computer</button>
-      <button data-mode="local">Pass &amp; Play · 2 players</button>
-    </div>
+    <nav class="menu-footer" aria-label="More">
+      <button id="menu-rules">How to play</button>
+      <a href="./privacy-policy.html" id="menu-privacy" target="_blank" rel="noopener">Privacy</a>
+    </nav>
   </section>
   <section id="map-menu" aria-label="Choose a map" hidden>
     <button id="back-to-modes">← Game modes</button>
@@ -310,7 +366,7 @@
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
     <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders (more in Horde with Staff Officers). Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
-    <p><strong>Online:</strong> switch the mode to Online · invite a friend, choose a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
+    <p><strong>Online:</strong> choose Multiplayer from the main menu, pick a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
     <p><strong>Solo opponent:</strong> choose Recruit or Veteran under Options before starting. Both use the same deterministic combat rules; Veteran considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
     <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
     <p><strong>Musketeers hold ground:</strong> move one square or fire adjacent. Steady front musketeers reduce incoming cavalry damage by 6 per rider; attacks from multiple squares bypass this held line. <strong>Cavalry exploit openings:</strong> move one and charge, or move two. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range two is strongest. A volley contributing 40+ gun damage forces survivors back after one figure lost.</p>
