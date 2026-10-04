@@ -20,21 +20,20 @@ export interface HordeArmy {
   readonly description: string;
   /** Regiment types repeat in this order as the enemy army grows. */
   readonly pattern: readonly UnitType[];
-  /** What victory over this army brings, shown before the battle is chosen. */
-  readonly spoils: string;
+  /** Extra spoils of victory over this army, on top of the usual recruit and XP. */
   readonly captured?: UnitType;
   readonly experience?: number;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
-  line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of foot, horse and guns.',
-    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'None: a straight fight' },
+  line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of musketeers, cavalry and guns.',
+    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'] },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders that hunt exposed guns and flanks.',
-    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'A captured cavalry regiment joins', captured: 'cavalry' },
-  battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin infantry screen.',
-    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'A captured field gun joins', captured: 'artillery' },
-  columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns, little support.',
-    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: '+1 extra XP for deployed survivors', experience: 1 },
+    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], captured: 'cavalry' },
+  battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin musketeer screen.',
+    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
+  columns: { id: 'columns', title: 'Massed Columns', description: 'Deep musketeer columns, little support.',
+    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
 };
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
@@ -55,6 +54,9 @@ const FORCED_MARCH_REGIMENTS = 2;
 const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0)
   + (wave >= HORDE_FINAL_WAVE ? FINAL_WAVE_REGIMENTS : 0));
 
+/** Enemy regiments in the plan's battle. */
+export const hordeEnemyRegiments = (run: HordeRun, plan: HordePlan) => enemyRegiments(run.wave, plan.forced);
+
 export const hordeWaveName = (wave: number) => wave >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${wave}`;
 
 /** Extra enemy regiments a forced march would bring this wave; none once the enemy is at full strength. */
@@ -65,6 +67,21 @@ export function forcedMarchRegiments(wave: number): number {
 /** Experience for each deployed survivor of the plan's battle. */
 export function hordeExperience(plan: HordePlan | undefined): number {
   return 1 + (plan?.forced ? 1 : 0) + (plan ? HORDE_ARMIES[plan.army].experience ?? 0 : 0);
+}
+
+/** Replacements joining after a victory, matching the first regiments lost; a forced march brings a second. */
+const hordeRecruits = (plan: HordePlan | undefined) => plan?.forced ? 2 : 1;
+
+const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+export const regimentCount = (type: UnitType, count: number) => `${count} ${REGIMENT_NAMES[type]}${count === 1 ? '' : 's'}`;
+
+/** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance.
+ *  A full army gains new regiments only to refill its losses. */
+export function hordeSpoils(run: HordeRun, plan: HordePlan): string[] {
+  const recruits = hordeRecruits(plan), captured = HORDE_ARMIES[plan.army].captured;
+  const xp = `+${hordeExperience(plan)} XP per deployed survivor`;
+  if (run.army.length >= 24) return ['New regiments only to refill losses (24-regiment limit)', xp];
+  return [recruits === 1 ? '+1 replacement (your first loss, else musketeers)' : `+${recruits} replacements (your first losses, else musketeers)`, ...captured ? [`+1 captured ${REGIMENT_NAMES[captured]}`] : [], xp];
 }
 
 export interface HordeCard {
@@ -78,18 +95,18 @@ const CARD_POWER = 3;
 
 const CARDS: readonly HordeCard[] = [
 // Lead with the effect; recruits always arrive with the army's upgrades, up to 24 regiments.
-  { id: 'infantry-power', title: 'Drilled Infantry', description: '+3 damage per figure for all infantry, new recruits too.' },
+  { id: 'infantry-power', title: 'Drilled Musketeers', description: '+3 damage per figure for all musketeers, new recruits too.' },
   { id: 'cavalry-power', title: 'Heavy Cavalry', description: '+3 damage per figure for all cavalry, new recruits too.' },
   { id: 'artillery-power', title: 'Improved Guns', description: '+3 damage per figure for all guns, new recruits too.' },
-  { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5.' },
-  { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: '2 infantry regiments join.' },
+  { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5 figures.' },
+  { id: 'infantry-reinforcements', title: 'Fresh Musketeers', description: '2 musketeer regiments join.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
   { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
   { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'An Elite heavy cavalry regiment joins. Once per run.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
-  { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure infantry regiments join. Numbers, not quality.' },
+  { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure musketeer regiments join. Numbers, not quality.' },
   { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
-  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at point-blank range, up from 6.` },
+  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` },
 ];
 
 /** Doctrine cards are taken once per run and recorded as a buff flag of the same name. */
@@ -139,7 +156,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
   const size = enemyRegiments(run.wave, plan.forced);
   const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
-    description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Survive the enemy army.',
+    description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Capture the enemy flag or destroy its army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   return { ...state, p1Reserve: run.army.map(rested),
@@ -170,7 +187,7 @@ export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRu
   });
   const lost = run.army.filter(original => !surviving.has(original.id));
   const captured = run.plan && HORDE_ARMIES[run.plan.army].captured;
-  const joining = [...Array.from({ length: run.plan?.forced ? 2 : 1 }, (_, i) => lost[i]?.type ?? 'infantry'), ...captured ? [captured] : []];
+  const joining = [...Array.from({ length: hordeRecruits(run.plan) }, (_, i) => lost[i]?.type ?? 'infantry'), ...captured ? [captured] : []];
   return { ...run, army: [...army, ...joining.slice(0, Math.max(0, 24 - army.length)).map(type => recruit(run, type))] };
 }
 

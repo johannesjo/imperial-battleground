@@ -23,7 +23,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, FINAL_WAVE_REGIMENTS } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -248,7 +248,7 @@ function excludedFromAssault(target: Position, plan: AssaultPlan | null): string
     if (!pos || !unit) return [];
     // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
     const reason = chargeApproach(state, [id], pos, target)
-      ? plan?.rides.length ? 'its ride adds no damage, or its approach square is taken' : 'riding in adds no damage to this attack'
+      ? plan?.rides.length ? 'its ride adds no damage, or its approach tile is taken' : 'riding in adds no damage to this attack'
       : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
     return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
   });
@@ -277,7 +277,7 @@ function computeSquarePreviews(): void {
     setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
       summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
         : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.` : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
-      reasons: ['Place at least one regiment; each home tile holds three. Setup costs no actions.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
+      reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
       tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
     return;
@@ -308,12 +308,12 @@ function computeSquarePreviews(): void {
           + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
           : 'No other ready regiment can reach this target.'),
         reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
-          'Cavalry one ride away can join: they ride one square and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
+          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
       const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
-      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 order`,
-        reasons: [`Cavalry ride one square to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 attack order`,
+        reasons: [`Cavalry ride one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
       setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
     }
   } else if (selectedUnitIds.length) {
@@ -321,7 +321,7 @@ function computeSquarePreviews(): void {
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Move troops for free. ${state.maxActionPoints} attack orders per turn. Capture the enemy flag.`, reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. Capture the enemy flag.`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -412,7 +412,10 @@ function updateArmyPanel() {
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
     button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
-    if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
+    if (horde) {
+      const bonus = troopPowerBonus(unit);
+      button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP)${bonus ? ` · +${bonus} damage` : ''}`;
+    }
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
     button.setAttribute('aria-pressed', String(selected));
@@ -627,7 +630,8 @@ function showHordeCamp() {
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
-  const recruited = reinforcements.map(unit => `+1 ${UNIT_NAMES[unit.type].toLowerCase()}`).join(' · ');
+  const recruited = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
+    .filter(([, count]) => count).map(([type, count]) => `+${regimentCount(type, count)}`).join(' · ');
   document.getElementById('horde-summary')!.textContent = `Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
@@ -636,7 +640,8 @@ function showHordeCamp() {
   const report = document.getElementById('horde-report')!;
   report.hidden = !promotions.length;
   report.textContent = promotions.length
-    ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
+    ? `Promoted: ${(['Veteran', 'Elite'] as const).map(rank => [rank, promotions.filter(u => troopRank(u) === rank).length] as const)
+      .filter(([, count]) => count).map(([rank, count]) => `${count} ${rank}`).join(' · ')}`
     : '';
   document.getElementById('horde-choice')!.textContent = `Choose an upgrade → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
   const cards = document.getElementById('horde-cards')!;
@@ -703,13 +708,11 @@ function showHordeRoutes() {
       facts.append(term, detail);
     };
     fact('Ground', terrainSummary(plan));
-    if (!isFinalWave(run)) fact('Spoils', army.spoils);
-    if (plan.forced) {
-      const regiments = forcedMarchRegiments(run.wave) + (isFinalWave(run) ? FINAL_WAVE_REGIMENTS : 0);
-      fact(isFinalWave(run) ? 'Final wave' : 'Forced march', isFinalWave(run)
-        ? `+${regiments} enemy regiments, every regiment a Veteran`
-        : `+${regiments} enemy regiment${regiments === 1 ? '' : 's'}, but +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`, 'forced');
-    }
+    // Each row states its numbers outright; the orange edge alone marks the forced march.
+    const enemies = hordeEnemyRegiments(run, plan), extra = forcedMarchRegiments(run.wave);
+    fact('Enemy', isFinalWave(run) ? `${enemies} regiments, all Veterans`
+      : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);
+    fact('You gain', isFinalWave(run) ? 'Victory: the run is won' : hordeSpoils(run, plan).join('\n'));
     button.append(visuals, title, description, facts);
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
@@ -737,7 +740,7 @@ function showHordeFinal(cleared: number) {
     ? `Best this session: ${bestHordeScore} · Horde conquered`
     : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
-  document.getElementById('horde-leave')!.textContent = 'Back to battles';
+  document.getElementById('horde-leave')!.textContent = 'Main menu';
   if (!hordeCamp.open) hordeCamp.showModal();
   document.getElementById('horde-retry')!.focus();
 }
@@ -1483,13 +1486,13 @@ function handleAction(action: GameAction) {
         computeSquarePreviews();
         state = { ...state, selectedSquare: selectedSquares[0] ?? null };
       } else if (enemy && state.actionPoints === 0) {
-        feedbackOverride = { title: 'No attack orders left', summary: `End your turn to get ${state.maxActionPoints} new orders. Unused troops can still move.`, reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
+        feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to refill your attack orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
       } else if (selectedUnitIds.length && selectedSquares.length) {
         const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
         if (selectedSquares.length > 1) {
-          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments in the same square can move together.', reasons: ['Deselect the other squares, or cancel and select a single formation. Multi-square selection is for coordinated assaults.'], tags: [] };
+          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments on the same tile can move together.', reasons: ['Deselect the other tiles, or cancel and select a single formation. Selecting several tiles is for coordinated assaults.'], tags: [] };
         } else if (units.length > 1 && (units.some(u => u.type === 'artillery') || (getSquare(state, pos)?.units.length ?? 0) + units.length > 3)) {
-          const reason = units.some(u => u.type === 'artillery') ? 'Field guns move individually, along the home row.' : 'The formation will not fit: at most three regiments per square.';
+          const reason = units.some(u => u.type === 'artillery') ? 'Field guns move individually, along the home row.' : 'The formation will not fit: at most three regiments per tile.';
           feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
         } else if (units[0]) feedbackOverride = blockedMoveFeedback(state, units[0], selectedSquares[0]!, pos);
       } else {
@@ -1674,7 +1677,7 @@ function draw(syncControls = true) {
     return;
   }
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
-    renderGameOver(rc, state.winner, victoryReason(state));
+    renderGameOver(rc, state.winner, victoryReason(state), localArmy() !== null && state.winner !== localArmy());
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }

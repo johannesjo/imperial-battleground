@@ -21,7 +21,7 @@ test('movement previews leave state untouched and explain lost fire and a broken
   expect(preview.notes.join(' ')).not.toContain('square');
   expect(state).toEqual(snapshot);
   const formed = field([[0, 0, { ...unit, square: true }], [2, 3, createUnit('infantry', 2, 3)]]);
-  expect(forecastMove(formed, [unit.id], { col: 0, row: 0 }, { col: 0, row: 1 })!.notes).toContain('Marching off breaks the infantry square.');
+  expect(forecastMove(formed, [unit.id], { col: 0, row: 0 }, { col: 0, row: 1 })!.notes).toContain('Marching off breaks the square formation.');
   expect(forecastMove(state, [unit.id], { col: 0, row: 0 }, { col: 0, row: 2 })).toBeNull();
 });
 
@@ -31,7 +31,7 @@ test('cavalry route follows the same legal corner as its march and reports charg
   const from = { col: 0, row: 0 }, to = { col: 1, row: 1 };
   const preview = forecastMove(state, [unit.id], from, to)!;
   expect(preview.route).toEqual([from, { col: 0, row: 1 }, to]);
-  expect(preview.notes.join(' ')).toContain('cannot charge');
+  expect(preview.notes.join(' ')).toContain('cannot attack');
   const midpoint = animatedTroops({ before: state, after: moveUnit(state, unit.id, from, to), startedAt: 0, duration: 650 }, 0.5, false).find(p => p.unit.id === unit.id)!;
   expect(midpoint.x).toBeCloseTo(0.5); expect(midpoint.y).toBeCloseTo(2.5);
   const short = forecastMove(state, [unit.id], from, { col: 0, row: 1 })!;

@@ -1,6 +1,7 @@
 import { confirmHandoff, endTurn } from './actions';
 import { getReserve, getHomeRow, getSquare } from './game-state';
 import { getValidMoves } from './rules';
+import { armyName } from './feedback';
 import type { GameState, Player } from './types';
 
 export function armyTotals(state: GameState, player: Player) {
@@ -20,8 +21,8 @@ export function flagExposed(state: GameState, player: Player): boolean {
 export function victoryReason(state: GameState): string {
   if (!state.winner) return '';
   const enemy = state.winner === 1 ? 2 : 1;
-  if (getSquare(state, { col: 1, row: getHomeRow(enemy) })?.units.some(u => u.owner === state.winner)) return 'The enemy standard was captured.';
-  return armyTotals(state, enemy).regiments ? 'The opposing army conceded.' : 'The opposing army was eliminated.';
+  if (getSquare(state, { col: 1, row: getHomeRow(enemy) })?.units.some(u => u.owner === state.winner)) return `${armyName(state.winner)} captured the enemy flag.`;
+  return armyTotals(state, enemy).regiments ? `${armyName(enemy)} conceded.` : `${armyName(enemy)} was eliminated.`;
 }
 
 export function battleReport(initial: GameState, final: GameState): string[] {
