@@ -79,7 +79,7 @@ function paint(picture: CardPicture): HTMLCanvasElement {
   return canvas;
 }
 
-/** A small painted scene of regiments, such as a tutorial briefing's illustration. */
+/** A small painted scene of regiments, such as the tutorial's closing illustration. */
 export const regimentArt = (picture: CardPicture): HTMLCanvasElement => paint(picture);
 
 /** The regiments an upgrade card grants or strengthens. */

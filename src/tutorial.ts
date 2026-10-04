@@ -3,7 +3,6 @@ import type { AttackResult, GameState, GridRow, Player, Position, Square, Unit, 
 import { createInitialState, createUnit, getSquare } from './game-state';
 import { confirmHandoff, endTurn } from './actions';
 import { getValidAttacks, getValidMoves } from './rules';
-import type { CardPicture } from './card-art';
 
 /** What the player has done so far in a drill: the battle itself plus their current selection and plans. */
 export interface TutorialView {
@@ -31,16 +30,13 @@ export interface Guidance {
   readonly hold?: string;
 }
 
-/** One drill of the guided tutorial: a small battlefield, what to do on it, and how to tell it is done. */
+/** One drill of the guided tutorial: a small battlefield, the rule it shows, and how to tell it is done. */
 export interface TutorialLesson {
   readonly title: string;
-  /** The briefing: what the drill teaches. */
-  readonly text: string;
-  /** The order to give, in a single line. */
-  readonly task: string;
+  /** The rule the drill teaches, in a line short enough to read beside the board. */
+  readonly tip: string;
   /** Shown once the task is done. */
   readonly success: string;
-  readonly picture: CardPicture;
   readonly setup: () => GameState;
   readonly done: (view: TutorialView) => boolean;
   /** The next step towards the task, given what the player has done so far. */
@@ -128,64 +124,21 @@ function marchSteps(view: TutorialView, mover: Entry, to: Position, verb = 'marc
   return { text: `Tap ${name(to)} again, or press MOVE HERE, to ${verb}.`, tiles: [to], control: 'move' };
 }
 
-/** Walks the player through placing each reserve regiment on the home row, then Ready. */
-function deploySteps({ state, selected }: TutorialView): Guidance {
-  const open = [0, 1, 2].map(col => ({ col, row: 0 })).filter(p => (getSquare(state, p)?.units.length ?? 3) < 3);
-  if (selected.length) {
-    const guns = state.p1Reserve.concat(blue(state).map(e => e.unit)).some(u => u.type === 'artillery' && selected.includes(u.id));
-    return { text: guns ? 'Tap a highlighted home tile to place your guns. The hill on C1 adds +8 per gun.' : 'Tap a highlighted home tile to place this regiment.', tiles: open };
-  }
-  if (!state.p1Reserve.length) return { text: 'Formation set. Press READY to begin the battle.', control: 'end' };
-  const placed = blue(state).length;
-  return { text: placed ? 'Now place the rest of your reserve.' : 'Tap a regiment in your reserve, below the field.', reserve: true };
-}
-
 const A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');
 
 export const TUTORIAL: readonly TutorialLesson[] = [
   {
-    title: 'Your command',
-    text: 'You lead the Blue army at the bottom of the field; Red holds the top. Tiles are named by column and row, A1 to C4. You win by moving any regiment onto the enemy flag on Red\'s middle home tile, B4, or by destroying the whole enemy army. Guard your own flag on B1 just as closely. In these drills Red holds still, so take your time.',
-    task: 'Select your musketeers on B1.',
-    success: 'Selected. Cyan brackets mark your choice, and the command panel says what it can do.',
-    picture: { regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }] },
-    setup: () => drillField([
-      ['infantry', 1, 3, 'B1'], ['cavalry', 1, 2, 'A1'], ['artillery', 1, 2, 'C1'],
-      ['infantry', 2, 3, 'B4'], ['cavalry', 2, 2, 'C4'], ['artillery', 2, 2, 'A4'],
-    ]),
-    done: view => blue(view.state, 'infantry').some(e => view.selected.includes(e.unit.id)),
-    guide: view => ({ text: 'Tap your musketeers on B1 to select them.', units: blue(view.state, 'infantry').map(e => e.unit.id) }),
-  },
-  {
-    title: 'March',
-    text: 'Each turn, every regiment may act once. Musketeers march one tile up, down or sideways. Green tiles show where a selected regiment can go: tap one to preview the route, then tap it again to march. Moving never costs attack orders, and Undo takes a move back until you attack or end your turn.',
-    task: 'March your musketeers from B1 to B2.',
-    success: 'Well marched. Musketeers and guns cannot move and fire in the same turn: choose one.',
-    picture: { regiments: [{ type: 'infantry' }], badge: '1 tile' },
-    setup: () => drillField([['infantry', 1, 3, 'B1'], ['infantry', 2, 2, 'B4']]),
-    done: view => blue(view.state, 'infantry').some(e => e.at.row > 0),
-    guide: view => {
-      const mover = blue(view.state, 'infantry')[0]!;
-      if (mover.unit.hasMoved) return { text: 'Those musketeers have marched this turn. Press Undo, then march forward.', control: 'undo' };
-      return marchSteps(view, mover, { col: mover.at.col, row: mover.at.row + 1 });
-    },
-  },
-  {
-    title: 'Musketeers fire',
-    text: 'Every figure you see fires one shot. Musketeers fire at an adjacent tile for 16 damage per figure, and every figure has 40 health. There are no dice: the label on the target shows exactly what will happen. You have 2 attack orders each turn, and each assault uses one. A regiment that loses two figures at once breaks and falls back.',
-    task: 'Fire your musketeers on B2 at the enemy on B3.',
-    success: '3 × 16 = 48 damage: one figure fell and the next is wounded.',
-    picture: { regiments: [{ type: 'infantry' }], badge: '16 ⚔' },
+    title: 'Fire',
+    tip: 'Musketeers hit a neighbouring tile for 16 per figure. No dice: the label on the target shows the exact result.',
+    success: '48 damage: one figure down, the next wounded.',
     setup: () => drillField([['infantry', 1, 3, 'B2'], ['infantry', 2, 2, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasMelee),
     guide: view => assaultSteps(view, B3, blue(view.state, 'infantry')),
   },
   {
     title: 'Cavalry charge',
-    text: 'Cavalry are fast: they ride up to two tiles and may turn on the way. Ride exactly one tile and attack in the same turn to charge for +6 damage per rider; ride two and they cannot attack. Target an enemy one ride away and your cavalry ride and charge in a single order. Guns with no musketeers or cavalry on their tile take +4 damage per attacking musketeer or rider: hunt them with your horse.',
-    task: 'Charge the Red guns on A3 with your cavalry.',
-    success: 'Charge! 16 + 6 per rider, and unscreened guns take +4 more per figure.',
-    picture: { regiments: [{ type: 'cavalry' }], badge: '+6 ⚔' },
+    tip: 'Cavalry ride up to two tiles. Ride one and attack in the same order to charge for +6 per rider.',
+    success: 'Charge! +6 per rider, and guns without cover take +4 more.',
     setup: () => drillField([['cavalry', 1, 2, 'A1'], ['artillery', 2, 2, 'A3'], ['infantry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.bonuses.includes('cavalry-charge')),
     guide: view => {
@@ -196,62 +149,16 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   },
   {
     title: 'Field guns',
-    text: 'Field guns fire straight up their own column, over anything in between. Range matters: 20 damage per gun at 2 tiles, but only 6 at 1 or 3 tiles. Guns only move sideways along your home row, so keep your line in front of them. When guns deal 40 or more damage in one assault, survivors fall back after losing just one figure, shaken and unable to attack next turn.',
-    task: 'Bombard the musketeers on B3 with your guns.',
-    success: '2 × 20 = 40 damage: the target fell back, shaken for a turn.',
-    picture: { regiments: [{ type: 'artillery' }], badge: '20 ⚔' },
+    tip: 'Guns fire straight up their column, over anything in between. Best two tiles away: 20 per gun.',
+    success: '40 damage in one blow: the enemy falls back, shaken.',
     setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasArtillery && a.targetSquare.row === 2),
     guide: view => assaultSteps(view, B3, blue(view.state, 'artillery'), 'Range 2: 20 damage per gun. '),
   },
   {
-    title: 'Flanking',
-    text: 'Attack one target from several tiles at once to overwhelm it. From two tiles every shot deals +10 damage; from three tiles, +20. A coordinated assault still costs just one order, so gather your regiments before you strike. When an assault empties a tile, attackers next to it may advance into it.',
-    task: 'Assault B3 from A3, B2 and C3 at once.',
-    success: 'Surrounded! Three tiles gave +20 per shot, all for a single order.',
-    picture: { regiments: [{ type: 'infantry' }, { type: 'infantry' }, { type: 'infantry' }], badge: '+20' },
-    setup: () => drillField([
-      ['infantry', 1, 2, 'A3'], ['infantry', 1, 2, 'B2'], ['infantry', 1, 2, 'C3'],
-      ['infantry', 2, 3, 'B3'], ['artillery', 2, 1, 'C4'],
-    ]),
-    done: view => view.attacks.some(a => a.bonuses.includes('flanking-3')),
-    guide: view => assaultSteps(view, B3, blue(view.state, 'infantry')),
-  },
-  {
-    title: 'Combined arms',
-    text: 'Different troops strengthen each other. An assault with two troop types adds +6 to every shot; with musketeers, cavalry and guns together, +10. Mixing also protects: on a shared tile musketeers take hits first, screening the cavalry, and both screen the guns. Guns firing from another tile add flanking too, so the best assaults stack both bonuses.',
-    task: 'Assault B3 with your musketeers and cavalry together.',
-    success: 'Combined arms! Add guns from another tile to stack flanking too.',
-    picture: { regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '+10' },
-    setup: () => drillField([
-      ['infantry', 1, 2, 'B2'], ['cavalry', 1, 2, 'B2'], ['artillery', 1, 2, 'B1'],
-      ['infantry', 2, 3, 'B3'], ['infantry', 2, 2, 'B4'],
-    ]),
-    done: view => view.attacks.some(a => a.bonuses.some(b => b.startsWith('combined-arms'))),
-    guide: view => assaultSteps(view, B3, blue(view.state, 'infantry', 'cavalry')),
-  },
-  {
-    title: 'Deploy',
-    text: 'Every battle begins with deployment. Place your regiments on your home row, up to three per tile; neither side sees the other\'s formation until both are ready. Ground matters: guns on a hill deal +8 damage per gun, and troops in woods take 6 less damage from every shot. Quick formation sets everyone up for you, and Reset starts over.',
-    task: 'Deploy your three regiments, then press READY.',
-    success: 'Battle stations! Both formations are now revealed.',
-    picture: { regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: 'Ready' },
-    setup: () => drillField([['infantry', 2, 3, 'B4'], ['cavalry', 2, 2, 'A4'], ['artillery', 2, 2, 'C4']], {
-      reserve: [['infantry', 3], ['cavalry', 2], ['artillery', 2]],
-      terrain: { C1: 'hill', A2: 'woods', A4: 'hill', C3: 'woods' },
-    }),
-    done: view => view.state.phase !== 'deployment' && !view.state.p1Reserve.length,
-    guide: view => {
-      const step = deploySteps(view);
-      return view.state.p1Reserve.length ? { ...step, hold: 'Deploy all three regiments before pressing READY.' } : step;
-    },
-  },
-  {
     title: 'Take the flag',
-    text: 'Put it all together. Red guards its flag with musketeers on B3. Your guns on B1 are in range, your musketeers on A3 are in contact, and your cavalry on C2 can ride to C3 and charge. Break the line in one combined assault from three tiles, advance into the gap, then end your turn and march onto the flag at B4.',
-    task: 'Capture the Red flag on B4.',
-    success: 'Victory! You know the ropes. Time for a real battle.',
-    picture: { regiments: [{ type: 'artillery' }, { type: 'infantry' }, { type: 'cavalry' }], badge: '⚑' },
+    tip: 'Strike one target from several tiles with mixed troops: the bonuses stack, for a single order. Then march onto the enemy flag.',
+    success: 'Victory! The flag is yours.',
     setup: () => drillField([
       ['artillery', 1, 2, 'B1'], ['infantry', 1, 3, 'A3'], ['cavalry', 1, 2, 'C2'],
       ['infantry', 2, 3, 'B3'], ['artillery', 2, 1, 'C4'],
