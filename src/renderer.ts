@@ -132,12 +132,24 @@ export function render(
   if (!animation && plannedTarget) {
     const tx = (flipped ? 2 - plannedTarget.col : plannedTarget.col) + 0.5;
     const ty = (flipped ? plannedTarget.row : 3 - plannedTarget.row) + 0.5;
-    for (const pose of poses) if (selectedUnitIds.includes(pose.unit.id)) {
+    for (const pose of poses) if (squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`)?.pools?.some(p => p.unitId === pose.unit.id)) {
       pose.facing = troopFacing(tx - pose.x, ty - pose.y, pose.facing);
     }
   }
   const targetPreview = plannedTarget ? squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`) : undefined;
+  if (targetPreview && !animation) for (const ghost of targetPreview.retreatGhosts ?? []) {
+    // Make room in the forecast formation so incoming ghosts do not overlap its occupants.
+    const layout = regimentLayout(ghost.formationSize);
+    state.grid[ghost.to.row]![ghost.to.col]!.units.forEach((unit, index) => {
+      const pose = poses.find(p => p.unit.id === unit.id), slot = layout[index];
+      if (pose && slot) {
+        pose.x = (flipped ? 2 - ghost.to.col : ghost.to.col) + slot.x;
+        pose.y = (flipped ? ghost.to.row : 3 - ghost.to.row) + slot.y;
+      }
+    });
+  }
   const frontId = plannedTarget ? defenceOrder(state.grid[plannedTarget.row]![plannedTarget.col]!.units)[0]?.id : undefined;
+  if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   for (const [key, preview] of squarePreviews) {
@@ -149,26 +161,6 @@ export function render(
 
 
 
-  if (plannedTarget && validAttacks.some(p => p.col === plannedTarget.col && p.row === plannedTarget.row)) {
-    const to = gridCellScreen(rc, plannedTarget, gridTop, flipped);
-    ctx.save(); ctx.strokeStyle = '#ffe2a0'; ctx.fillStyle = '#ffe2a0'; ctx.lineWidth = 2;
-    const sources = squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`)?.attackerSquares ?? [];
-    for (const source of sources) {
-      const from = gridCellScreen(rc, source, gridTop, flipped);
-      const dx = to.x - from.x, dy = to.y - from.y;
-      const length = Math.hypot(dx, dy);
-      if (!length) continue;
-      const inset = rc.cellSize * 0.35;
-      const tx = to.x + rc.cellSize / 2 - dx / length * inset;
-      const ty = to.y + rc.cellSize * rc.groundScale / 2 - dy / length * inset;
-      ctx.setLineDash([5, 5]); ctx.beginPath();
-      ctx.moveTo(from.x + rc.cellSize / 2 + dx / length * inset, from.y + rc.cellSize * rc.groundScale / 2 + dy / length * inset);
-      ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
-      ctx.save(); ctx.translate(tx, ty); ctx.rotate(Math.atan2(dy, dx));
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-8, -4); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill(); ctx.restore();
-    }
-    ctx.restore();
-  }
 
   if (animation?.attack) renderBattleEffects(rc, animation, animationProgress, gridTop, flipped);
 
@@ -313,14 +305,8 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const lines = [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, `${preview.retreatCount ? `${preview.retreatCount} fall back` : 'No fallback'}`];
-    if (planned && preview.pools?.length) {
-      const groups = new Map<number, number>();
-      for (const pool of preview.pools) groups.set(pool.power, (groups.get(pool.power) ?? 0) + pool.shots);
-      const terms = [...groups].map(([power, shots]) => `${shots}×${power}`);
-      lines.pop();
-      lines.unshift(`${terms.join(' + ')} = ${preview.damagePoints}`);
-    }
+    const lines = planned ? [`${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : 'HOLD'}`]
+      : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, `${preview.retreatCount ? `${preview.retreatCount} fall back` : 'No fallback'}`];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −4 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +4 dmg'
@@ -456,11 +442,15 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
       const y = gridTop + (GRID_ROWS - 1 - displayRow) * cellSize;
       const terrain = state.grid[r]![c]!.terrain;
       if (terrain === 'woods') {
-        ctx.fillStyle = '#3e604b60'; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-        // Low groves frame each tile while keeping the center readable.
-        for (const side of [0, 1]) for (let tree = 0; tree < 3; tree++) {
-          const tx = x + cellSize * (side ? 0.95 : 0.05), ty = y + cellSize * (0.25 + tree * 0.23);
-          const radius = cellSize * 0.048;
+        const shade = ctx.createRadialGradient(x + cellSize / 2, y + cellSize / 2, 0, x + cellSize / 2, y + cellSize / 2, cellSize * 0.65);
+        shade.addColorStop(0, '#334f3230'); shade.addColorStop(1, '#334f3200');
+        ctx.fillStyle = shade; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+        // Irregular groves share a canopy and leave the formation's middle unobstructed.
+        const trees = [[0.12, 0.21], [0.22, 0.27], [0.08, 0.36], [0.16, 0.43], [0.09, 0.65], [0.19, 0.76],
+          [0.83, 0.24], [0.93, 0.34], [0.84, 0.43], [0.94, 0.57], [0.85, 0.68], [0.92, 0.8]];
+        for (const [tree, position] of trees.entries()) {
+          const tx = x + cellSize * position[0]!, ty = y + cellSize * position[1]!;
+          const radius = cellSize * (0.045 + (tree % 3) * 0.009);
           ctx.fillStyle = '#1c2a2340'; ctx.beginPath(); ctx.ellipse(tx + radius, ty + radius, radius * 1.4, radius * 0.6, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#5d4c37'; ctx.fillRect(tx - 1, ty, 3, radius * 1.4);
           const crown = ctx.createRadialGradient(tx - radius * 0.35, ty - radius * 0.6, 1, tx, ty, radius * 1.35);
@@ -472,7 +462,7 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
           }
           for (let leaf = 0; leaf < 17; leaf++) {
             const angle = leaf * 2.4, spread = radius * (0.35 + (leaf % 4) * 0.21);
-            ctx.fillStyle = ['#516440', '#798159', '#3c5639', '#899064'][leaf % 4]!;
+            ctx.fillStyle = ['#50613f99', '#79815966', '#3c563970', '#89906466'][leaf % 4]!;
             ctx.beginPath(); ctx.arc(tx + Math.cos(angle) * spread, ty + Math.sin(angle) * spread * 0.8,
               radius * (0.16 + (leaf % 3) * 0.07), 0, Math.PI * 2); ctx.fill();
           }
@@ -495,25 +485,19 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
         ctx.fillStyle = slope; ctx.fill();
         ctx.save(); ctx.clip(); ctx.globalAlpha = 0.44;
         drawTerrain(ctx, 0, 0, 1, 1); ctx.restore();
-        // Broken ridges describe the slope without a circular outline or tile tint.
-        ctx.lineCap = 'round'; ctx.lineWidth = 0.007;
-        ctx.strokeStyle = '#d1cd9638';
-        ctx.beginPath(); ctx.moveTo(0.19, 0.49);
-        ctx.bezierCurveTo(0.3, 0.32, 0.43, 0.25, 0.59, 0.32); ctx.stroke();
-        ctx.strokeStyle = '#d4cd8c38'; ctx.lineWidth = 0.009;
-        ctx.beginPath(); ctx.moveTo(0.13, 0.64);
-        ctx.bezierCurveTo(0.22, 0.53, 0.3, 0.44, 0.4, 0.4); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(0.63, 0.4);
-        ctx.bezierCurveTo(0.73, 0.5, 0.75, 0.61, 0.82, 0.68); ctx.stroke();
-        // Small rough grass edges break up the near slope's silhouette.
-        for (let tuft = 0; tuft < 24; tuft++) {
-          const tx = 0.18 + tuft * 0.029;
-          const ty = 0.74 + Math.sin(tuft * 2.4) * 0.028 + Math.sin(tuft * 0.13) * 0.07;
-          ctx.strokeStyle = tuft % 3 ? '#66734470' : '#b5ad7160'; ctx.lineWidth = 0.006;
-          ctx.beginPath(); ctx.moveTo(tx, ty);
-          ctx.lineTo(tx - 0.009, ty - 0.018); ctx.moveTo(tx, ty);
-          ctx.lineTo(tx + 0.007, ty - 0.027); ctx.stroke();
+        // Broad translucent light follows the ridge; fine grass blends its foot into the field.
+        ctx.save(); ctx.clip();
+        const crest = ctx.createRadialGradient(0.35, 0.34, 0.01, 0.39, 0.42, 0.36);
+        crest.addColorStop(0, '#ded8a43d'); crest.addColorStop(1, '#ded8a400');
+        ctx.fillStyle = crest; ctx.fillRect(0, 0, 1, 1);
+        ctx.lineWidth = 0.004;
+        for (let tuft = 0; tuft < 70; tuft++) {
+          const tx = 0.08 + ((tuft * 37) % 87) / 100;
+          const ty = 0.32 + ((tuft * 19) % 52) / 100;
+          ctx.strokeStyle = tuft % 3 ? '#66734455' : '#b5ad7155';
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + 0.005, ty - 0.012); ctx.stroke();
         }
+        ctx.restore();
         ctx.restore();
       }
 
@@ -635,6 +619,16 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
       outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
+    if (preview && selected) {
+      const pool = preview.pools?.find(p => p.unitId === unit.id);
+      const label = pool ? `${pool.shots}×${pool.power}` : 'OUT';
+      ctx.font = monoFont(Math.max(7, Math.min(10, cellSize / 15)), 'bold');
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(label).width + 6;
+      const ly = cy - size * 0.52 - 10;
+      ctx.fillStyle = pool ? '#342c18ee' : '#202924ee'; ctx.fillRect(cx - w / 2, ly - 6, w, 12);
+      ctx.fillStyle = pool ? '#ffe1a0' : '#a5afa7'; ctx.fillText(label, cx, ly);
+    }
     if (unit.id === frontId) {
       ctx.fillStyle = '#17241deb'; ctx.strokeStyle = '#f8d58b'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(cx - size * 0.38, cy - size * 0.32, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -656,25 +650,59 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
   }
 }
 
+/** Each line begins at a participating regiment, never at an entire selected tile. */
+function renderFiringPreview(rc: RenderContext, poses: TroopPose[], preview: SquarePreview, target: Position, flipped: boolean): void {
+  const { ctx, cellSize } = rc;
+  const to = boardToScreen(rc, (flipped ? 2 - target.col : target.col) + 0.5, (flipped ? target.row : 3 - target.row) + 0.5);
+  ctx.save();
+  for (const pool of preview.pools ?? []) {
+    const pose = poses.find(p => p.unit.id === pool.unitId);
+    if (!pose) continue;
+    const from = boardToScreen(rc, pose.x, pose.y);
+    const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const start = cellSize * 0.15, end = Math.min(cellSize * 0.24, length * 0.35);
+    const tx = to.x - dx / length * end, ty = to.y - dy / length * end;
+    ctx.strokeStyle = pool.type === 'artillery' ? '#f4c76e' : pool.type === 'cavalry' ? '#d0e9ff' : '#fff0be';
+    ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = pool.type === 'artillery' ? 2.5 : 1.5;
+    ctx.setLineDash(pool.type === 'cavalry' ? [] : [4, 5]); ctx.beginPath();
+    ctx.moveTo(from.x + dx / length * start, from.y + dy / length * start); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.setLineDash([]); ctx.save(); ctx.translate(tx, ty); ctx.rotate(Math.atan2(dy, dx));
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-7, -3); ctx.lineTo(-7, 3); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  ctx.restore();
+}
+
 /** The resolver supplies destinations, including blocked/full rear squares. */
 function renderRetreatPreview(rc: RenderContext, poses: TroopPose[], preview: SquarePreview, flipped: boolean): void {
   const { ctx, cellSize } = rc;
   ctx.save();
+  const labeled = new Set<string>();
   for (const retreat of preview.retreatMoves ?? []) {
     const pose = poses.find(p => p.unit.id === retreat.unitId);
     if (!pose) continue;
     const from = boardToScreen(rc, pose.x, pose.y);
-    const to = boardToScreen(rc, (flipped ? 2 - retreat.to.col : retreat.to.col) + 0.5,
-      (flipped ? retreat.to.row : 3 - retreat.to.row) + 0.7);
+    const ghost = preview.retreatGhosts?.find(g => g.unit.id === retreat.unitId);
+    const slot = ghost ? regimentLayout(ghost.formationSize)[ghost.slotIndex]! : { x: 0.5, y: 0.52, size: 0.46 };
+    const to = boardToScreen(rc, (flipped ? 2 - retreat.to.col : retreat.to.col) + slot.x,
+      (flipped ? retreat.to.row : 3 - retreat.to.row) + slot.y);
     ctx.strokeStyle = '#b1eddf'; ctx.fillStyle = '#b1eddf'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.save(); ctx.translate(to.x, to.y); ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-9, -5); ctx.lineTo(-9, 5); ctx.closePath(); ctx.fill(); ctx.restore();
-    ctx.beginPath(); ctx.ellipse(to.x, to.y, cellSize * 0.25, cellSize * 0.12, 0, 0, Math.PI * 2); ctx.stroke();
+    if (ghost) {
+      ctx.save(); ctx.globalAlpha = 0.4;
+      drawRegiment(ctx, ghost.unit.type, ghost.unit.owner, to.x, to.y, slot.size * cellSize, pose.facing, ghost.unit.level);
+      ctx.restore();
+    }
     ctx.font = monoFont(Math.max(8, Math.min(11, cellSize / 12)), 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const text = `FALL BACK ${coordinate(retreat.to)}`, w = ctx.measureText(text).width + 10;
-    ctx.fillStyle = '#142b27ed'; ctx.fillRect(to.x - w / 2, to.y + 9, w, 17);
-    ctx.fillStyle = '#cbfff1'; ctx.fillText(text, to.x, to.y + 18);
+    const destination = coordinate(retreat.to);
+    if (labeled.has(destination)) continue;
+    labeled.add(destination);
+    const label = boardToScreen(rc, (flipped ? 2 - retreat.to.col : retreat.to.col) + 0.5, (flipped ? retreat.to.row : 3 - retreat.to.row) + 0.9);
+    const text = `FALL BACK ${destination}`, w = ctx.measureText(text).width + 10;
+    ctx.fillStyle = '#142b27ed'; ctx.fillRect(label.x - w / 2, label.y - 8, w, 15);
+    ctx.fillStyle = '#cbfff1'; ctx.fillText(text, label.x, label.y);
   }
   ctx.restore();
 }

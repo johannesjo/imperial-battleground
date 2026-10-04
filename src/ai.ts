@@ -38,8 +38,34 @@ function replyRisk(state: GameState): number {
   return risk;
 }
 
+export type AIDifficulty = 'recruit' | 'veteran';
+
+/** Reward useful screens and distinct assault directions, rather than bunching on the flag. */
+function coordinationValue(state: GameState): number {
+  const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
+  const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
+  const distance = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+  let value = 0;
+  for (const sq of own) {
+    if (sq.units.some(u => u.type === 'artillery')) {
+      const screened = own.some(guard => guard.units.some(u => u.type === 'infantry') && guard.position.col === sq.position.col
+        && (guard.position.row === sq.position.row || guard.position.row === sq.position.row + (state.currentPlayer === 1 ? 1 : -1)));
+      const threatened = enemy.some(target => target.units.some(u => u.type !== 'artillery') && distance(target.position, sq.position) <= 2);
+      value += screened ? (threatened ? 2 : 0.6) : threatened ? -1 : 0;
+    }
+    if (sq.units.some(u => u.type === 'cavalry')) for (const target of enemy) {
+      if (distance(sq.position, target.position) !== 1) continue;
+      const otherDirection = own.some(ally => ally !== sq && distance(ally.position, target.position) === 1
+        && ally.units.some(u => u.type !== 'artillery'));
+      if (otherDirection) value += 1.4;
+      if (target.units.every(u => u.type === 'artillery')) value += 0.8;
+    }
+  }
+  return value;
+}
+
 /** Short beam search using exact combat outcomes and opponent replies. */
-export function computerStep(state: GameState): { state: GameState; attackResult?: AttackResult } | null {
+export function computerStep(state: GameState, difficulty: AIDifficulty = 'veteran'): { state: GameState; attackResult?: AttackResult } | null {
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
@@ -51,20 +77,27 @@ export function computerStep(state: GameState): { state: GameState; attackResult
   };
   const bestAttack = strongestAttack;
   const previousAttack = bestAttack(state);
+  const previousCoordination = coordinationValue(state);
 
   for (const target of enemy) {
     // Consider smaller volleys too, preserving regiments for the second order.
-    const groups = [sources, ...sources.map(source => [source])];
+    const groups = [{ sources, ids: undefined as string[] | undefined }, ...sources.map(source => ({ sources: [source], ids: undefined as string[] | undefined })),
+      ...own.flatMap(sq => sq.units.map(unit => ({ sources: [sq.position], ids: [unit.id] })))];
+    const considered = new Set<string>();
     for (const group of groups) {
-      const plan = previewAttack(state, group, target.position);
+      const plan = previewAttack(state, group.sources, target.position, group.ids);
+      const key = plan.pools.map(p => p.unitId).sort().join(',');
+      if (considered.has(key)) continue;
+      considered.add(key);
       if (state.actionPoints > 0 && plan.totalShots > 0) {
         const hp = target.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
         const flagThreat = target.position.row === getHomeRow(state.currentPlayer) + (state.currentPlayer === 1 ? 1 : -1);
         offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08,
-          () => attackSquare(state, group, target.position));
+          () => attackSquare(state, group.sources, target.position, group.ids));
       }
     }
   }
+
   for (const square of own) {
     for (const unit of square.units) {
       const artillery = unit.type === 'artillery';
@@ -85,7 +118,7 @@ export function computerStep(state: GameState): { state: GameState; attackResult
         const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) &&
           square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
-        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + terrainValue(to) - terrainValue(square.position)
+        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (difficulty === 'veteran' ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position)
           - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0), () => ({ state: moved }));
       }
     }
@@ -100,13 +133,14 @@ export function computerStep(state: GameState): { state: GameState; attackResult
       }
     }
   }
-  let bestScore = -replyRisk(state) * 1.2 + strongestAttack(state) * 0.7;
+  const risk = (next: GameState) => difficulty === 'veteran' ? replyRisk(next) * 1.2 : 0;
+  let bestScore = -risk(state) + strongestAttack(state) * 0.7;
   let chosen: Action | null = null;
-  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, 8)) {
+  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, difficulty === 'veteran' ? 12 : 3)) {
     let score = candidate.score;
     const projected = candidate.action().state;
     score += checkWinCondition(projected) === state.currentPlayer ? 1000
-      : strongestAttack(projected) * 0.7 - replyRisk(projected) * 1.2;
+      : strongestAttack(projected) * 0.7 - risk(projected);
     if (score > bestScore + 0.01) { bestScore = score; chosen = candidate.action; }
   }
   return chosen?.() ?? null;

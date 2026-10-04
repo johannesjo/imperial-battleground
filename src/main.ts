@@ -9,12 +9,15 @@ import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, s
 import type { Feedback } from './feedback';
 import { loadArt } from './art';
 import { BattleSound } from './sound';
+import { BattleRecording, replayBattle } from './commands';
 import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
+import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
 import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
+import { boardToScreen } from './battlefield-view';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
@@ -50,6 +53,19 @@ let openingState: GameState | null = null;
 let plannedTarget: Position | null = null;
 let plannedMove: Position | null = null;
 let movePreview: ReturnType<typeof forecastMove> = null;
+const recording = new BattleRecording();
+let recordingFailed = false;
+function recordTransition(before: GameState, after: GameState, attack?: AttackResult) {
+  if (recordingFailed) return;
+  try { recording.capture(before, after, attack); }
+  catch (error) { recordingFailed = true; console.error('Battle recording failed', error); }
+}
+function recordedEndTurn(before: GameState) {
+  const after = endTurn(before); recordTransition(before, after); return after;
+}
+function recordedHandoff(before: GameState) {
+  const after = confirmHandoff(before); recordTransition(before, after); return after;
+}
 let squarePreviews = new Map<string, SquarePreview>();
 
 let rc = createRenderContext(canvas, state.phase === 'deployment');
@@ -70,6 +86,7 @@ function samePos(a: Position, b: Position): boolean {
 }
 
 function clearSelection() {
+  document.getElementById('nearby-regiments')!.hidden = true;
   plannedMove = null; movePreview = null;
   plannedTarget = null;
   selectedUnitIds = [];
@@ -278,6 +295,16 @@ reserveButton.onclick = () => {
   if (activeAnimation || state.phase !== 'deployment' || !selectedUnitIds[0]) return;
   state = returnToReserve(state, selectedUnitIds[0]); clearSelection(); computeSquarePreviews(); draw();
 };
+document.getElementById('export-replay')!.onclick = () => {
+  const replay = recording.export();
+  if (!replay || recordingFailed) return;
+  try {
+    replayBattle(replay);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(replay, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = `imperial-battle-turn-${state.turnNumber}.json`;
+    link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) { showInfo({ title: 'Replay could not be verified', summary: String(error), reasons: [], tags: [] }); }
+};
 document.getElementById('inspect')!.onclick = () => showInfo(currentFeedback);
 document.getElementById('close-info')!.onclick = () => info.close();
 document.getElementById('battle-log')!.onclick = () => showInfo({ title: 'Battle log', summary: 'Last 40 actions, most recent first.', reasons: state.combatLog.length ? [...state.combatLog].reverse().map(e => `Turn ${e.turn} — ${e.action}. ${e.details}`) : ['No actions yet.'], tags: [] });
@@ -315,6 +342,7 @@ undoButton.onclick = () => {
   if (activeAnimation || computerRunning || state.phase !== 'playing') return;
   const previous = maneuverHistory.pop();
   if (!previous) return;
+  recording.rewind(previous);
   state = previous; lastEvent = null;
   clearSelection(); computeSquarePreviews(); draw();
 };
@@ -331,6 +359,7 @@ window.addEventListener('keydown', event => {
 modeButton.onclick = () => {
   solo = !solo;
   modeButton.textContent = solo ? 'Solo · vs computer' : 'Two players · pass & play';
+  draw();
 };
 const help = document.getElementById('help') as HTMLDialogElement;
 document.getElementById('rules')!.onclick = () => help.showModal();
@@ -384,6 +413,7 @@ function beginAnimation(before: GameState, after: GameState, attack?: AttackResu
   clearSelection();
   battleSound.battle(activeAnimation, isFlipped());
   finishAction();
+  recordTransition(before, state, attack);
   startAnimLoop();
 }
 async function runComputer() {
@@ -393,14 +423,14 @@ async function runComputer() {
       setFeedback({ title: 'Red army · planning', summary: 'The enemy commander is choosing an action.', reasons: [], tags: [] });
       await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
       const before = state;
-      const next = computerStep(state);
+      const next = computerStep(state, (document.getElementById('difficulty') as HTMLSelectElement).value as AIDifficulty);
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();
       await new Promise(resolve => setTimeout(resolve, activeAnimation!.duration + 60));
     }
     if (state.phase === 'playing') {
-      state = confirmHandoff(endTurn(state));
+      state = recordedHandoff(recordedEndTurn(state));
       battleSound.cue('turn');
       clearSelection();
       lastEvent = null;
@@ -409,7 +439,42 @@ async function runComputer() {
   } finally { computerRunning = false; computeSquarePreviews(); draw(); }
 }
 
+const nearbyPicker = document.getElementById('nearby-regiments')!;
+function battlefieldAction(action: GameAction) {
+  nearbyPicker.hidden = true;
+  if (rc.mobile && !activeAnimation && !computerRunning && action.type === 'selectGrid' && action.unitIndex >= 0
+      && ['playing', 'deployment'].includes(state.phase) && !deployMode) {
+    const pos = { col: action.col, row: action.row }, units = getSquare(state, pos)!.units;
+    if (units.length > 1 && units.every(u => u.owner === state.currentPlayer)) {
+      const title = document.createElement('strong'); title.textContent = `Regiments at ${coordinate(pos)}`;
+      nearbyPicker.replaceChildren(title, ...units.map((unit, index) => {
+        const button = document.createElement('button');
+        const orders = availableOrders({ unit, position: pos, index, reserve: false });
+        button.textContent = `${index + 1}. ${UNIT_NAMES[unit.type]} · ${unit.level} figures · ${orders.length ? orders.join(' / ') : 'spent'}`;
+        button.setAttribute('aria-pressed', String(selectedUnitIds.includes(unit.id)));
+        button.onclick = () => { nearbyPicker.hidden = true; handleAction({ ...action, unitIndex: index }); };
+        return button;
+      }));
+      const close = document.createElement('button'); close.textContent = 'Close'; close.onclick = () => { nearbyPicker.hidden = true; };
+      nearbyPicker.append(close); nearbyPicker.hidden = false;
+      const point = boardToScreen(rc, (isFlipped() ? 2 - pos.col : pos.col) + 0.5, (isFlipped() ? pos.row : 3 - pos.row) + 0.5);
+      const canvasBox = canvas.getBoundingClientRect(), box = nearbyPicker.getBoundingClientRect();
+      nearbyPicker.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, canvasBox.left + point.x - box.width / 2))}px`;
+      nearbyPicker.style.top = `${Math.max(canvasBox.top, Math.min(window.innerHeight - box.height - 8, canvasBox.top + point.y - box.height - 16))}px`;
+      nearbyPicker.querySelector('button')?.focus({ preventScroll: true });
+      return;
+    }
+  }
+  handleAction(action);
+}
+document.addEventListener('pointerdown', event => {
+  if (!nearbyPicker.contains(event.target as Node) && event.target !== canvas) nearbyPicker.hidden = true;
+});
+window.addEventListener('resize', () => { nearbyPicker.hidden = true; });
+window.addEventListener('keydown', event => { if (event.key === 'Escape') nearbyPicker.hidden = true; });
+
 function handleAction(action: GameAction) {
+  nearbyPicker.hidden = true;
   if (computerRunning || activeAnimation) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
@@ -420,6 +485,7 @@ function handleAction(action: GameAction) {
     if (action.type === 'tap') {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null) {
+        recording.reset(); recordingFailed = false;
         announcedWinner = null; battleSound.cue('ready');
         state = createDeploymentState(SCENARIOS[idx]!);
         if (solo) {
@@ -452,7 +518,7 @@ function handleAction(action: GameAction) {
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
       battleSound.cue('turn');
-      state = state.phase === 'deployment-handoff' ? { ...state, phase: 'deployment' } : confirmHandoff(state);
+      state = state.phase === 'deployment-handoff' ? { ...state, phase: 'deployment' } : recordedHandoff(state);
       clearSelection();
       lastEvent = null;
       computeSquarePreviews();
@@ -472,7 +538,7 @@ function handleAction(action: GameAction) {
       state = readyDeployment(state);
       document.body.classList.remove('commands-open');
       commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
-      if (solo && state.phase === 'handoff') state = confirmHandoff(state);
+      if (solo && state.phase === 'handoff') state = recordedHandoff(state);
       clearSelection(); lastEvent = null;
     } else if (action.type === 'quickFormation') {
       animateDeployment(quickDeployment(state));
@@ -650,9 +716,9 @@ function handleAction(action: GameAction) {
     case 'endTurn': {
       battleSound.cue('turn');
       maneuverHistory = [];
-      state = endTurn(state);
+      state = recordedEndTurn(state);
       clearSelection();
-      if (solo) { state = confirmHandoff(state); void runComputer(); }
+      if (solo) { state = recordedHandoff(state); void runComputer(); }
       break;
     }
 
@@ -660,6 +726,7 @@ function handleAction(action: GameAction) {
       if (!window.confirm('Concede this battle?')) break;
       const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
       state = { ...state, phase: 'game-over', winner };
+      recordTransition(beforeAction, state);
       clearSelection();
       break;
     }
@@ -730,6 +797,8 @@ function draw() {
   document.body.classList.toggle('deploying', state.phase === 'deployment');
   document.body.classList.toggle('choosing', state.phase === 'scenario-select');
   modeButton.hidden = state.phase !== 'scenario-select';
+  (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed;
+  document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
   speedButton.hidden = undoButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
   speedButton.disabled = !!activeAnimation;
   undoButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !maneuverHistory.length;
@@ -760,7 +829,7 @@ function draw() {
   render(rc, deploymentView(state), validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
 }
 
-setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
+setupInput(canvas, () => rc, isFlipped, battlefieldAction, () => ({
   p1: state.p1Reserve.length,
   p2: state.p2Reserve.length,
 }), () => state.phase === 'scenario-select', () => deploymentView(state));

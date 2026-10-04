@@ -1,0 +1,162 @@
+import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, moveUnit, moveUnits, previewAttack } from './actions';
+import { getSquare } from './game-state';
+import type { AttackResult, GameState, Player, Position, Unit } from './types';
+
+export type BattleCommand =
+  | { type: 'move'; ids: string[]; from: Position; to: Position }
+  | { type: 'deploy'; id: string; to: Position }
+  | { type: 'attack'; ids: string[]; target: Position }
+  | { type: 'endTurn' | 'continue' | 'concede' };
+export interface CommandEnvelope {
+  sequence: number;
+  player: Player;
+  turn: number;
+  before: string;
+  command: BattleCommand;
+}
+export interface BattleReplay { version: 1; initial: GameState; commands: CommandEnvelope[]; final: string }
+
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const integer = (value: unknown, min: number, max: number): value is number => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
+const position = (value: unknown): value is Position => object(value) && integer(value.col, 0, 2) && integer(value.row, 0, 3);
+const ids = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.length <= 36
+  && value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 100) && new Set(value).size === value.length;
+function validCommand(value: unknown): value is BattleCommand {
+  if (!object(value)) return false;
+  switch (value.type) {
+    case 'move': return ids(value.ids) && position(value.from) && position(value.to);
+    case 'deploy': return typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100 && position(value.to);
+    case 'attack': return ids(value.ids) && position(value.target);
+    case 'endTurn': case 'continue': case 'concede': return true;
+    default: return false;
+  }
+}
+
+/** Canonical rules state: selections and presentation logs cannot desynchronize a match. */
+export function stateFingerprint(state: GameState): string {
+  const unit = (u: Unit) => [u.id, u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares];
+  const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner,
+    state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
+    state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
+  let hash = 2166136261;
+  for (let i = 0; i < data.length; i++) hash = Math.imul(hash ^ data.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function commandEnvelope(state: GameState, sequence: number, command: BattleCommand): CommandEnvelope {
+  return { sequence, player: state.currentPlayer, turn: state.turnNumber, before: stateFingerprint(state), command };
+}
+
+/** Transport-independent authority boundary. A server must bind player to its authenticated session. */
+export function applyBattleCommand(state: GameState, value: unknown, expectedSequence: number): { state: GameState; attackResult?: AttackResult } {
+  if (!object(value) || !integer(value.sequence, 0, Number.MAX_SAFE_INTEGER) || value.sequence !== expectedSequence
+      || value.player !== state.currentPlayer || value.turn !== state.turnNumber || value.before !== stateFingerprint(state)
+      || !validCommand(value.command)) throw new Error('Invalid, stale, or out-of-turn command');
+  const command = value.command;
+  if (command.type === 'continue') {
+    if (state.phase !== 'handoff') throw new Error('No turn handoff pending');
+    return { state: confirmHandoff(state) };
+  }
+  if (state.phase !== 'playing' || state.winner) throw new Error('Battle is not accepting orders');
+  let next = state, attackResult: AttackResult | undefined;
+  switch (command.type) {
+    case 'move': {
+      const units = getSquare(state, command.from)!.units;
+      if (!command.ids.every(id => units.some(u => u.id === id && u.owner === state.currentPlayer))) throw new Error('Not your formation');
+      next = command.ids.length === 1 ? moveUnit(state, command.ids[0]!, command.from, command.to)
+        : moveUnits(state, command.ids, command.from, command.to);
+      break;
+    }
+    case 'deploy': next = deployUnit(state, command.id, command.to); break;
+    case 'attack': {
+      const sources = state.grid.flat().filter(sq => sq.units.some(u => command.ids.includes(u.id))).map(sq => sq.position);
+      const plan = previewAttack(state, sources, command.target, command.ids);
+      if (state.actionPoints <= 0 || plan.pools.length !== command.ids.length) throw new Error('Attack includes unavailable regiments');
+      const result = attackSquare(state, sources, command.target, command.ids);
+      next = result.state; attackResult = result.attackResult;
+      break;
+    }
+    case 'endTurn': next = endTurn(state); break;
+    case 'concede': next = { ...state, phase: 'game-over', winner: state.currentPlayer === 1 ? 2 : 1 }; break;
+  }
+  if (next === state) throw new Error('Illegal order');
+  const winner = next.winner ?? checkWinCondition(next);
+  if (winner) next = { ...next, phase: 'game-over', winner };
+  return { state: next, attackResult };
+}
+
+function validSnapshot(value: unknown): value is GameState {
+  if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
+      || value.maxActionPoints !== 2 || !integer(value.actionPoints, 0, 2) || value.phase !== 'playing' || value.winner !== null
+      || !Array.isArray(value.grid) || value.grid.length !== 4 || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
+  const seen = new Set<string>();
+  const units = (list: unknown, owner?: number): boolean => Array.isArray(list) && list.length <= 36 && list.every(u => {
+    if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || seen.has(u.id)
+        || (typeof u.type !== 'string' || !['infantry', 'cavalry', 'artillery'].includes(u.type)) || (u.owner !== 1 && u.owner !== 2)
+        || (owner && u.owner !== owner) || !integer(u.level, 1, 5) || !integer(u.wounds ?? 0, 0, 39)
+        || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)) return false;
+    seen.add(u.id); return true;
+  });
+  return value.grid.every((row, r) => Array.isArray(row) && row.length === 3 && row.every((sq, c) => object(sq)
+    && position(sq.position) && sq.position.row === r && sq.position.col === c
+    && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill'].includes(sq.terrain)))
+    && Array.isArray(sq.units) && sq.units.length <= 3 && units(sq.units)
+    && new Set(sq.units.map(u => u.owner)).size <= 1)) && units(value.p1Reserve, 1) && units(value.p2Reserve, 2);
+}
+
+/** Replays are validated from the initial snapshot; no client-supplied outcome is trusted. */
+export function replayBattle(value: unknown): GameState[] {
+  if (!object(value) || value.version !== 1 || !validSnapshot(value.initial) || !Array.isArray(value.commands)
+      || value.commands.length > 10000 || typeof value.final !== 'string') throw new Error('Invalid replay');
+  const initial = structuredClone({ ...value.initial, selectedSquare: null, combatLog: [] });
+  if (checkWinCondition(initial)) throw new Error('Replay starts after the battle ended');
+  const frames: GameState[] = [initial];
+  for (const [sequence, command] of value.commands.entries()) frames.push(applyBattleCommand(frames.at(-1)!, command, sequence).state);
+  if (stateFingerprint(frames.at(-1)!) !== value.final) throw new Error('Replay outcome does not match');
+  return frames;
+}
+
+/** Record actual play and verify every transition through the same command authority. */
+export class BattleRecording {
+  private initial: GameState | null = null;
+  private commands: CommandEnvelope[] = [];
+  private fingerprints: string[] = [];
+  get hasCommands(): boolean { return this.commands.length > 0; }
+  reset(): void { this.initial = null; this.commands = []; this.fingerprints = []; }
+  rewind(state: GameState): void {
+    const index = this.fingerprints.lastIndexOf(stateFingerprint(state));
+    if (index < 0) { this.reset(); return; }
+    this.commands.length = index; this.fingerprints.length = index + 1;
+  }
+  capture(before: GameState, after: GameState, attack?: AttackResult): void {
+    if (!['playing', 'handoff'].includes(before.phase) || stateFingerprint(before) === stateFingerprint(after)) return;
+    if (!this.initial) {
+      if (before.phase !== 'playing') return;
+      this.initial = structuredClone({ ...before, selectedSquare: null, combatLog: [] });
+      this.fingerprints = [stateFingerprint(before)];
+    }
+    let command: BattleCommand;
+    if (attack) command = { type: 'attack', ids: attack.attackerIds, target: attack.targetSquare };
+    else if (before.phase === 'handoff') command = { type: 'continue' };
+    else if (before.currentPlayer !== after.currentPlayer) command = { type: 'endTurn' };
+    else {
+      const moved = after.grid.flat().flatMap(sq => sq.units.map(unit => ({ unit, to: sq.position,
+        from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
+        .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
+      const first = moved[0];
+      if (first) command = first.from ? { type: 'move', ids: moved.map(p => p.unit.id), from: first.from, to: first.to }
+        : { type: 'deploy', id: first.unit.id, to: first.to };
+      else if (after.phase === 'game-over') command = { type: 'concede' };
+      else throw new Error('Unrecognized battle transition');
+    }
+    const envelope = commandEnvelope(before, this.commands.length, command);
+    if (this.fingerprints.at(-1) !== envelope.before) throw new Error('Unrecorded battle transition');
+    const resolved = applyBattleCommand(before, envelope, this.commands.length).state;
+    if (stateFingerprint(resolved) !== stateFingerprint(after)) throw new Error('Command outcome differs from live battle');
+    this.commands.push(envelope); this.fingerprints.push(stateFingerprint(after));
+  }
+  export(): BattleReplay | null {
+    if (!this.initial) return null;
+    return structuredClone({ version: 1, initial: this.initial, commands: this.commands, final: this.fingerprints.at(-1)! });
+  }
+}

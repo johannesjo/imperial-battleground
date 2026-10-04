@@ -176,6 +176,7 @@ export interface SquarePreview {
   readonly roleNotes?: string[];
   readonly unitDamage?: AttackResult['unitDamage'];
   readonly retreatMoves?: Array<{ unitId: string; to: Position }>;
+  readonly retreatGhosts?: Array<{ unit: Unit; to: Position; slotIndex: number; formationSize: number }>;
   readonly pools?: Array<{ unitId: string; type: UnitType; shots: number; power: number; modifiers: string[] }>;
   readonly damagePoints?: number;
 }
