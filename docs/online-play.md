@@ -1,0 +1,104 @@
+# Online play
+
+> Status: **phase 1: friend matches by invite link.** Built on Supabase like 7 seconds:
+> anonymous auth, Postgres row-level security, Realtime for live updates.
+
+## Why this is cheap to build
+
+The rules are already a deterministic, transport-independent authority:
+`applyBattleCommand` (`src/commands.ts`) validates every order against a
+`stateFingerprint` of the board, and combat has no dice. A whole battle can be
+rebuilt from **the starting state plus the ordered commands**. Online play only
+has to store those commands durably and share them.
+
+Unlike 7 seconds, which resolves simultaneous rounds, Imperial Battleground has
+**alternating turns**. Only deployment is simultaneous and hidden.
+
+## Model
+
+1. **Create.** The host picks a scenario. The deployment-phase `GameState`
+   (unit ids included) becomes the match's `initial_state`, and the host gets a
+   `?match=<id>` link. The host plays Blue and moves first.
+2. **Join.** The guest opens the link and takes the free seat (Red). They
+   accept the match only if `initial_state` is exactly the scenario's fresh
+   armies (`isFairInitialState`), so a host can't hand themselves veterans.
+3. **Deploy (commit–reveal).** Each side arranges its home row privately and
+   presses Ready. That commits `SHA-256(salt | formation)`. Once both
+   commitments exist, each client reveals `formation + salt`, and the other side
+   verifies it. The salt is needed because a formation has only a few thousand
+   possibilities. SHA-256 is used rather than a 32-bit hash, so a committer
+   can't grind a second formation with the same hash. The salt is kept in
+   `localStorage` until the reveal.
+4. **Battle (turn log).** Each turn is one row in `ib_turns`: every
+   `BattleCommand` the player gave that turn, and the fingerprint after the
+   handoff. The player moves locally with full undo and submits on End turn
+   (or when a move wins the battle mid-turn). The opponent replays the row
+   through the command authority, checks the fingerprint, and animates it the
+   same way as the computer's turns.
+5. **End.** A battle-ending turn sets `host_won` or `guest_won`. Resigning
+   sets the status directly. Idle matches become `abandoned` after
+   `abandon_after` (14 days).
+
+`continue` (the pass-and-play handoff screen) is never logged: online
+handoffs are confirmed automatically. The log is append-only, and a match can
+always be rebuilt with `reconstructBattle(initial, blue, red, turns)`.
+
+## Trust model
+
+Clients verify each other: every turn is replayed through the rules, and a
+forged or desynced turn is rejected with a visible error. The database enforces
+everything that doesn't need the rules engine:
+
+- seats are bound to `auth.uid()`
+- turns alternate and append strictly in order (`turn_index = turn_count`)
+- turns are only accepted once both formations are revealed, and only while
+  the match is active
+- commitments are write-once, and a reveal is allowed once, after both commits
+- identity, scenario and `initial_state` are immutable
+- finished results are final
+- `turn_count` and `fingerprint` are written only by the turn trigger
+
+A cheater can still write an illegal turn. Their opponent's client refuses it,
+but the match then stalls. A server referee is phase 3 below.
+
+## Schema
+
+`supabase/migrations/0001_online_matches.sql`. All tables are prefixed `ib_`,
+so the game can share the 7 seconds Supabase project.
+
+| table            | key                       | purpose                                              |
+| ---------------- | ------------------------- | ---------------------------------------------------- |
+| `ib_matches`     | `id`                      | seats, scenario, `initial_state`, status, turn count |
+| `ib_deployments` | `(match_id, seat)`        | formation commitment, then reveal                    |
+| `ib_turns`       | `(match_id, turn_index)`  | append-only turn log                                 |
+
+## Code map
+
+| file                     | responsibility                                                       |
+| ------------------------ | -------------------------------------------------------------------- |
+| `src/online-core.ts`     | **pure**: formations, commit hashing, battle start, turn replay and verification (tested in `src/__tests__/online-core.test.ts`) |
+| `src/online.ts`          | Supabase client, anonymous auth, match links, retry helper           |
+| `src/online-match.ts`    | create/join, commit/reveal, submit turns, live snapshot feed (Realtime with a 15 s poll fallback) |
+| `src/main.ts`            | "Online · invite a friend" mode, invite dialog, input locking, replaying opponent turns |
+
+## Deployment checklist
+
+The game uses the 7 seconds project by default. Set `VITE_SUPABASE_URL` /
+`VITE_SUPABASE_ANON_KEY` at build time to use another project.
+
+1. Apply `supabase/migrations/0001_online_matches.sql` in the dashboard SQL
+   editor (or with `supabase db push`). It is additive and doesn't touch the
+   7 seconds tables.
+2. Anonymous sign-ins must be enabled (they already are for 7 seconds).
+3. *(Optional)* Enable `pg_cron` so idle matches are abandoned hourly.
+4. Rebuild and redeploy the client (GitHub Pages / Android).
+
+## Next phases
+
+- **Phase 2:** a "My battles" list so a player can resume several matches;
+  "your turn" Web Push, reusing 7 seconds' `notify-turn` function; resign at
+  any time, not only on your own turn; restoring the sealed formation view
+  after a reload; lazy-loading the Supabase bundle so solo play starts faster.
+- **Phase 3:** quick match against random opponents; a server referee (an
+  Edge Function that replays each turn with the same rules bundle and rejects
+  illegal ones, like 7 seconds' `resolve-round`).

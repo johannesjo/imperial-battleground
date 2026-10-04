@@ -131,6 +131,9 @@
     #horde-cards strong { display: block; font: bold 16px Cinzel, serif; color: #ffe1a0; margin-bottom: 6px; }
     #horde-cards span { display: block; line-height: 1.4; }
     #horde-report { color: #d8c68a; }
+    #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
+    #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
+    #online-actions { display: flex; gap: 6px; flex-wrap: wrap; }
     #horde-leave, #horde-retry { min-height: 44px; }
     #horde-result { text-align: center; padding: 20px 0; }
     #horde-score { display: block; font: bold 72px Cinzel, serif; color: #ffe1a0; line-height: 1.1; }
@@ -228,6 +231,7 @@
       <button id="confirm-move" hidden>Move here</button>
       <button id="launch-attack" hidden>LAUNCH ASSAULT</button>
       <button id="cancel-selection" hidden>Cancel</button>
+      <button id="online-invite" hidden>Invite link</button>
       <button id="next-ready" title="Select the next regiment that can move, attack, or deploy (N)">Next ready</button>
       <button id="inspect">Why / details</button>
       <button id="battle-log">Battle log</button>
@@ -244,6 +248,7 @@
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
     <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders (more in Horde with Staff Officers). Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
+    <p><strong>Online:</strong> switch the mode to Online · invite a friend, choose a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
     <p><strong>Solo opponent:</strong> choose Recruit or Veteran under Options before starting. Both use the same deterministic combat rules; Veteran considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
     <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
     <p><strong>Musketeers hold ground:</strong> move one square or fire adjacent. Steady front musketeers reduce incoming cavalry damage by 6 per rider; attacks from multiple squares bypass this held line. <strong>Cavalry exploit openings:</strong> move one and charge, or move two. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range two is strongest. A volley contributing 40+ gun damage forces survivors back after one figure lost.</p>
@@ -262,6 +267,16 @@
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>
     <button id="close-privacy">Back to battle</button>
+  </dialog>
+  <dialog id="online-dialog" aria-labelledby="online-title">
+    <h2 id="online-title" tabindex="-1"></h2>
+    <p id="online-text"></p>
+    <div id="online-link-row" hidden>
+      <input id="online-link" readonly aria-label="Battle invite link">
+      <button id="online-copy">Copy</button>
+      <button id="online-share" hidden>Share</button>
+    </div>
+    <div id="online-actions"><button id="online-close">Back to battle</button></div>
   </dialog>
   <dialog id="horde-camp" aria-labelledby="horde-title">
     <h2 id="horde-title"></h2>
