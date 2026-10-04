@@ -529,7 +529,9 @@ function moveUnit(state, unitId, from, to) {
 function squareFormers(state, pos) {
   if (state.actionPoints <= 0)
     return [];
-  return getSquare(state, pos)?.units.filter((u) => u.owner === state.currentPlayer && u.type === "infantry" && !u.hasMoved && !u.hasAttacked && !u.square) ?? [];
+  const infantry = getSquare(state, pos)?.units.filter((u) => u.owner === state.currentPlayer && u.type === "infantry") ?? [];
+  const formers = infantry.filter((u) => !u.hasMoved && !u.hasAttacked && !u.square);
+  return infantry.every((u) => u.square || formers.includes(u)) ? formers : [];
 }
 function formSquare(state, pos) {
   const ids = squareFormers(state, pos).map((u) => u.id);

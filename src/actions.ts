@@ -91,11 +91,13 @@ export function moveUnit(
   return newState;
 }
 
-/** Musketeers here that could form square: the mover's infantry that have not acted this turn. */
+/** Musketeers here that could form square: the mover's infantry that have not acted this turn.
+ *  Every musketeer regiment there must join (or already stand in square), so the front one is covered. */
 export function squareFormers(state: GameState, pos: Position): Unit[] {
   if (state.actionPoints <= 0) return [];
-  return getSquare(state, pos)?.units.filter(u => u.owner === state.currentPlayer && u.type === 'infantry'
-    && !u.hasMoved && !u.hasAttacked && !u.square) ?? [];
+  const infantry = getSquare(state, pos)?.units.filter(u => u.owner === state.currentPlayer && u.type === 'infantry') ?? [];
+  const formers = infantry.filter(u => !u.hasMoved && !u.hasAttacked && !u.square);
+  return infantry.every(u => u.square || formers.includes(u)) ? formers : [];
 }
 
 /** Every eligible musketeer regiment in the square forms square for one attack order.

@@ -76,6 +76,13 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
     candidates.push({ score, action });
   };
   const bestAttack = strongestAttack;
+  // What a square at pos is worth: riders in reach it blunts, less the guns in its column it draws.
+  const squareValue = (pos: Position) => {
+    const riders = enemy.filter(sq => Math.abs(sq.position.col - pos.col) + Math.abs(sq.position.row - pos.row) <= 2)
+      .flatMap(sq => sq.units).filter(u => u.type === 'cavalry').reduce((n, u) => n + u.level, 0);
+    const guns = enemy.filter(sq => sq.position.col === pos.col).flatMap(sq => sq.units).filter(u => u.type === 'artillery').reduce((n, u) => n + u.level, 0);
+    return riders ? (riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 : 0;
+  };
   const previousAttack = bestAttack(state);
   const previousCoordination = coordinationValue(state);
 
@@ -119,18 +126,15 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
           square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
         offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (difficulty === 'veteran' ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position)
-          - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0), () => ({ state: moved }));
+          - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
       }
     }
   }
   // Form square where enemy riders can reach the musketeers next turn and few guns bear on them.
   for (const square of own) {
-    if (!squareFormers(state, square.position).length || getSquare(state, square.position)!.units.some(u => u.square)) continue;
-    const reach = (sq: typeof enemy[number]) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
-    const riders = enemy.filter(sq => reach(sq) <= 2).flatMap(sq => sq.units).filter(u => u.type === 'cavalry').reduce((n, u) => n + u.level, 0);
-    const guns = enemy.filter(sq => sq.position.col === square.position.col).flatMap(sq => sq.units).filter(u => u.type === 'artillery').reduce((n, u) => n + u.level, 0);
-    if (!riders) continue;
-    offer((riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 - 0.6, () => ({ state: formSquare(state, square.position) }));
+    const value = squareValue(square.position);
+    if (!value || !squareFormers(state, square.position).length) continue;
+    offer(value - 0.6, () => ({ state: formSquare(state, square.position) }));
   }
   const reserve = getReserve(state, state.currentPlayer);
   for (const unit of reserve) {

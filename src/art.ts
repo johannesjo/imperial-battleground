@@ -35,8 +35,8 @@ const SQUARE_SLOTS = [[0, -0.2], [-0.25, 0.03], [0.25, 0.03], [0, 0.25], [0, 0.0
 const SQUARE_FACING: readonly TroopFacing[] = ['north', 'west', 'east', 'south', 'south'];
 const SQUARE_DRAW_ORDER = [0, 1, 2, 4, 3];
 const DRAW_ORDER = [4, 1, 0, 2, 3];
-const figureSlot = (i: number, square?: boolean) => (square ? SQUARE_SLOTS : FIGURE_SLOTS)[i]!;
-const figureFacing = (i: number, facing: TroopFacing, square?: boolean) => square ? SQUARE_FACING[i]! : facing;
+export const figureSlot = (i: number, square?: boolean) => (square ? SQUARE_SLOTS : FIGURE_SLOTS)[i]!;
+export const figureFacing = (i: number, facing: TroopFacing, square?: boolean) => square ? SQUARE_FACING[i]! : facing;
 const viewOf = (facing: TroopFacing) => facing === 'north' || facing === 'south' ? `-${facing}` : '';
 
 /** The square's trampled ground and bristling bayonet hedge, drawn beneath the figures. */
@@ -281,6 +281,12 @@ export function regimentBounds(type: UnitType, owner: Player, size: number, faci
     left = Math.min(left, cx + (face === 'east' ? -x2 : x1));
     right = Math.max(right, cx + (face === 'east' ? -x1 : x2));
     top = Math.min(top, cy + y1); bottom = Math.max(bottom, cy + y2);
+  }
+  if (square && strength > 0) {
+    // The bayonet frame (see drawSquareGround) reaches beyond the figures.
+    const reach = size * 0.33, base = size * 0.245;
+    left = Math.min(left, -reach); right = Math.max(right, reach);
+    top = Math.min(top, base - size * 0.272); bottom = Math.max(bottom, base + size * 0.272);
   }
   return strength > 0 ? { left, top, right, bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
 }
