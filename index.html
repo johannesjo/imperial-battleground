@@ -609,7 +609,7 @@
     <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
     <p><strong>Your turn:</strong> move each regiment once (cavalry up to two tiles) and issue two attack orders (Horde upgrades can add more). Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
     <p><strong>Online:</strong> choose Multiplayer from the main menu, pick a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
-    <p><strong>Ranked (Android):</strong> sign in under Ranked to invite an opponent to a rated battle. Everyone starts at 1200 Elo as a Sergeant; beating stronger opponents earns more, and your first 10 rated battles move your rating faster. During a ranked battle, the note above the command panel shows your opponent and what a win or loss is worth. Titles rise from Recruit through Corporal, Sergeant, Lieutenant, Captain, Major, Colonel and General to Marshal at 1850.</p>
+    <p><strong>Ranked (Android):</strong> sign in under Ranked to find a random opponent or invite one to a rated battle. Everyone starts at 1200 Elo as a Sergeant; beating stronger opponents earns more, and your first 10 rated battles move your rating faster. During a ranked battle, the note above the command panel shows your opponent and what a win or loss is worth. Titles rise from Recruit through Corporal, Sergeant, Lieutenant, Captain, Major, Colonel and General to Marshal at 1850.</p>
     <p><strong>Solo opponent:</strong> set Opponent to Easy or Hard on the map screen before choosing a map. Both use the same deterministic combat rules; Hard considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
     <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers, deployments and squares formed until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone. Concede ends the battle as a loss; in Horde it ends the run.</p>
     <p><strong>Musketeers hold ground:</strong> move one tile or fire at an adjacent tile. <strong>Form square</strong> (1 attack order, musketeers that have not acted this turn): the musketeers face outward with bayonets. Cavalry deal 12 less damage per rider against a square formation, from any direction, but its packed ranks take +10 damage per gun. A square can still fire on later turns; marching off, advancing or breaking ends it. <strong>Cavalry exploit openings:</strong> move one tile and charge, or move two tiles without attacking. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end, or a farmhouse target, prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range 2 deals 20 damage per gun, range 1 or 3 deals 6. <strong>Bombardment:</strong> when guns deal 40 or more damage in one assault, survivors fall back after losing just one figure.</p>
@@ -672,10 +672,11 @@
       <ul id="ranked-intro" aria-label="About ranked">
         <li><strong>Rated battles</strong><span>Beat stronger commanders for bigger Elo gains</span></li>
         <li><strong>Nine ranks</strong><span>Everyone starts at 1200 as a Sergeant</span></li>
-        <li><strong>Take your time</strong><span>Turn-based by invite · up to 14 days per turn</span></li>
+        <li><strong>Take your time</strong><span>Random opponent or invite · up to 14 days per turn</span></li>
       </ul>
       <div id="ranked-account"></div>
       <button id="ranked-sign-in" class="ranked-primary">Sign in with Google</button>
+      <button id="ranked-matchmake" class="ranked-primary" hidden>Find random opponent</button>
       <button id="ranked-create" class="ranked-primary" hidden>Invite ranked opponent</button>
       <div id="ranked-join-row" hidden>
         <input id="ranked-invite" aria-label="Ranked invite link or code" placeholder="Invite link or 6-character code" autocomplete="off" spellcheck="false">
@@ -691,7 +692,7 @@
       </div>
       <details id="ranked-rules" open>
         <summary>How ranked works</summary>
-        <p>Android ranked invites use your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
+        <p>Find random opponent pairs you with another player who is searching; if nobody is, your battle waits in the list until someone is paired into it. Ranked play uses your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
         <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Conceding counts as a loss. Deleting your ranked profile concedes every battle you have joined.</p>
         <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
       </details>
@@ -710,7 +711,7 @@
       <button id="online-copy">Copy</button>
       <button id="online-share" hidden>Share</button>
     </div>
-    <div id="online-actions"><button id="online-close">Back to battle</button></div>
+    <div id="online-actions"><button id="online-cancel" hidden>Stop searching</button><button id="online-close">Back to battle</button></div>
   </dialog>
   <dialog id="horde-camp" aria-labelledby="horde-title">
     <h2 id="horde-title"></h2>
