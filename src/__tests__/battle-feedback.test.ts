@@ -100,7 +100,7 @@ describe('explanations use actual battle rules', () => {
     const feedback = assaultFeedback(state, [{ col: 0, row: 1 }, { col: 1, row: 2 }, { col: 0, row: 0 }], { col: 0, row: 2 }, [inf.id, cavalry.id, gun.id]);
     expect(feedback.reasons.join(' ')).toContain('2 attacking squares');
     expect(feedback.reasons.join(' ')).toContain('Excluded Field guns at A1: Already acted');
-    expect(feedback.reasons.join(' ')).toContain('Final line damage: 32 per figure');
+    expect(feedback.reasons.join(' ')).toContain('Line damage before cavalry modifiers: 32 per figure');
   });
   test('movement and attack restrictions explain spent units and enemy control', () => {
     const moved = { ...createUnit('infantry', 1, 3), hasMoved: true };

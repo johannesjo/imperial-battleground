@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { boardToScreen, screenToBoard } from '../battlefield-view';
 import { screenToGrid } from '../renderer';
 import type { RenderContext } from '../renderer';
 import { createInitialState, createUnit } from '../game-state';
@@ -17,12 +18,11 @@ function stateWithRegiments(count: number) {
 }
 
 function hit(count: number, x: number, y: number, flipped = false) {
-  const left = rc.gridOffsetX + (flipped ? 240 : 0);
-  const top = rc.gridOffsetY + rc.reserveHeight + (flipped ? 0 : 360);
-  return screenToGrid(rc, left + x * 120, top + y * 120, flipped, undefined, stateWithRegiments(count));
+  const point = boardToScreen(rc, (flipped ? 2 : 0) + x, (flipped ? 0 : 3) + y);
+  return screenToGrid(rc, point.x, point.y, flipped, undefined, stateWithRegiments(count));
 }
 
-describe('pixel-art formation input', () => {
+describe('perspective formation input', () => {
   test('each strength point renders one same-size figure, including zero survivors', () => {
     for (let strength = 0; strength <= 5; strength++) {
       const widths: number[] = [];
@@ -39,6 +39,21 @@ describe('pixel-art formation input', () => {
     for (const count of [2, 3]) {
       for (const slot of regimentLayout(count)) expect(slot.size).toBe(loneSize);
     }
+  });
+  test('projection round trips every cell and orientation without changing scale', () => {
+    for (let x = 0; x <= 3; x += 0.25) for (let y = 0; y <= 4; y += 0.25) {
+      const screen = boardToScreen(rc, x, y);
+      const board = screenToBoard(rc, screen.x, screen.y);
+      expect(board.x).toBeCloseTo(x); expect(board.y).toBeCloseTo(y);
+    }
+  });
+  test('the field stays centered, recedes at the far edge, and rejects outside ground', () => {
+    const near = boardToScreen(rc, 1.5, 4), far = boardToScreen(rc, 1.5, 0);
+    expect(near.x).toBe(far.x);
+    const width = (y: number) => boardToScreen(rc, 3, y).x - boardToScreen(rc, 0, y).x;
+    expect(width(0)).toBeCloseTo(width(4) * 0.9);
+    const outside = boardToScreen(rc, -0.05, 0.5);
+    expect(screenToGrid(rc, outside.x, outside.y, false)).toBeNull();
   });
   test('a lone centered regiment is selectable', () => {
     expect(hit(1, 0.5, 0.52)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 0 });
