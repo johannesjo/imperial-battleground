@@ -678,7 +678,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity;
     if (selected) {
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 3;
-      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level, unit.square);
       const left = Math.round(cx) + bounds.left - 3, top = Math.round(cy) + bounds.top - 3;
       const width = bounds.right - bounds.left + 6, height = bounds.bottom - bounds.top + 6;
       const corner = Math.min(7, width / 3, height / 3);
@@ -695,7 +695,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     const candidate = !selected && candidates.includes(unit.id);
     if (candidate) {
       // Regiments able to join the planned assault get a dashed marker; tapping adds them.
-      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level, unit.square);
       ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
       roundRect(ctx, Math.round(cx) + bounds.left - 3, Math.round(cy) + bounds.top - 3, bounds.right - bounds.left + 6, bounds.bottom - bounds.top + 6, 5);
       ctx.stroke(); ctx.setLineDash([]);
@@ -703,7 +703,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity * (selected || candidate ? 1 : spent ? 0.65 : selectedUnitIds.length || candidates.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
-      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined, flairOf(unit));
+      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined, flairOf(unit), unit.square);
     if (preview && selected) {
       const pool = preview.pools?.find(p => p.unitId === unit.id);
       const label = pool ? `${pool.shots}×${pool.power}` : 'OUT';

@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack } from './actions';
+import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -330,6 +330,13 @@ const tags = document.getElementById('tactical-tags')!;
 const launchButton = document.getElementById('launch-attack') as HTMLButtonElement;
 const moveButton = document.getElementById('confirm-move') as HTMLButtonElement;
 const cancelButton = document.getElementById('cancel-selection') as HTMLButtonElement;
+const squareButton = document.getElementById('form-square') as HTMLButtonElement;
+/** The selected square where musketeers could form square now, if any. */
+function squareOrderAt(): Position | null {
+  if (state.phase !== 'playing' || deployMode || plannedTarget || selectedSquares.length !== 1 || inputLocked()) return null;
+  const pos = selectedSquares[0]!;
+  return squareFormers(state, pos).some(u => selectedUnitIds.includes(u.id)) ? pos : null;
+}
 const quickButton = document.getElementById('quick-formation') as HTMLButtonElement;
 const reserveButton = document.getElementById('return-reserve') as HTMLButtonElement;
 const info = document.getElementById('battle-info') as HTMLDialogElement;
@@ -351,6 +358,7 @@ function setFeedback(feedback: Feedback) {
   launchButton.hidden = !plannedTarget || !!activeAnimation;
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget);
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
+  squareButton.hidden = !squareOrderAt() || !!activeAnimation;
   quickButton.hidden = state.phase !== 'deployment';
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();
   quickButton.hidden ||= inputLocked();
@@ -370,7 +378,8 @@ function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): str
   if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
   if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
   return [getValidMoves(state, unit, position).length ? 'move' : '',
-    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : ''].filter(Boolean);
+    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : '',
+    squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : ''].filter(Boolean);
 }
 function selectNextReady() {
   if (activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
@@ -400,7 +409,7 @@ function updateArmyPanel() {
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
@@ -463,6 +472,12 @@ launchButton.onclick = () => {
 };
 moveButton.onclick = () => {
   if (plannedMove) handleAction({ type: 'selectGrid', ...plannedMove, unitIndex: -1 });
+};
+squareButton.onclick = () => {
+  const pos = squareOrderAt();
+  if (!pos || activeAnimation) return;
+  beginAnimation(state, formSquare(state, pos));
+  computeSquarePreviews(); draw();
 };
 cancelButton.onclick = () => { if (!activeAnimation && !inputLocked()) { clearSelection(); computeSquarePreviews(); draw(); } };
 
