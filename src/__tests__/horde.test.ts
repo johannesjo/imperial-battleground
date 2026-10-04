@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, forcedMarchRegiments, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow, Unit } from '../types';
 import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
@@ -291,10 +291,29 @@ describe('horde battle plans', () => {
     expect(forced[0]!.army).not.toBe(forced[1]!.army);
     expect(forced.map(plan => !!plan.forced)).toEqual([false, true]);
     expect(chooseHordeRoutes(run, sequence(0.99)).some(plan => plan.forced)).toBe(false);
-    // Once the enemy is at full strength, a forced march would only be a free reward.
-    expect(forcedMarchRegiments(21)).toBe(1);
-    expect(forcedMarchRegiments(22)).toBe(0);
-    expect(chooseHordeRoutes({ ...run, wave: 22 }, sequence(0, 0, 0.1)).some(plan => plan.forced)).toBe(false);
+  });
+
+  test('the final wave is a forced march with extra Veteran regiments', () => {
+    const run = chooseHordeRoute({ ...startHorde(), wave: HORDE_FINAL_WAVE }, { army: 'line', terrain: startHorde().plan!.terrain, forced: true });
+    const battle = createHordeBattle(run);
+    expect(hordeWaveName(HORDE_FINAL_WAVE)).toBe('Final wave');
+    expect(hordeWaveName(9)).toBe('Wave 9');
+    expect(battle.p2Reserve).toHaveLength(HORDE_FINAL_WAVE + 2 + forcedMarchRegiments(HORDE_FINAL_WAVE) + FINAL_WAVE_REGIMENTS);
+    expect(battle.p2Reserve.every(unit => troopRank(unit) === 'Veteran' && unit.level === 5)).toBe(true);
+    const ninth = createHordeBattle({ ...run, wave: 9 });
+    expect(ninth.p2Reserve.some(unit => troopRank(unit) === 'Veteran')).toBe(false);
+  });
+
+  test('the run ends at wave ten, its strongest battle, fought only by forced march', () => {
+    expect(HORDE_FINAL_WAVE).toBe(10);
+    expect(isFinalWave({ ...startHorde(), wave: 9 })).toBe(false);
+    const run = { ...startHorde(), wave: HORDE_FINAL_WAVE };
+    expect(isFinalWave(run)).toBe(true);
+    const routes = chooseHordeRoutes(run, sequence(0, 0, 0.99));
+    expect(routes.every(plan => plan.forced)).toBe(true);
+    const strength = (wave: number) => createHordeBattle(chooseHordeRoute({ ...run, wave }, routes[0]!)).p2Reserve
+      .reduce((sum, unit) => sum + unit.level * (1 + (unit.powerBonus ?? 0)), 0);
+    for (let wave = 1; wave < HORDE_FINAL_WAVE; wave++) expect(strength(wave)).toBeLessThan(strength(HORDE_FINAL_WAVE));
   });
 
   test('a forced march brings more enemies, and double experience with an extra recruit', () => {
@@ -326,7 +345,6 @@ describe('horde battle plans', () => {
     expect(columns.next.army.find(unit => unit.id === columns.deployedId)?.experience).toBe(2);
     const line = won('line');
     expect(line.next.army.find(unit => unit.id === line.deployedId)?.experience).toBe(1);
-    expect(chooseHordeCards(line.next, () => 0)).toHaveLength(4);
-    expect(chooseHordeCards(won('cavalry').next, () => 0)).toHaveLength(3);
+    for (const army of ['line', 'cavalry', 'battery', 'columns'] as const) expect(chooseHordeCards(won(army).next, () => 0)).toHaveLength(3);
   });
 });
