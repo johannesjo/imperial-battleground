@@ -2,14 +2,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   calculateBonuses,
-  calculateThreshold,
-  getArtilleryThreshold,
-  rollD40Attack,
+  calculatePower,
+  getArtilleryPower,
   distributeDamage,
 } from '../combat';
 import { createUnit } from '../game-state';
-import type { Unit, Position } from '../types';
-import { BASE_THRESHOLD, MIN_THRESHOLD, MAX_THRESHOLD, ARTILLERY_THRESHOLDS, D40 } from '../types';
+import type { Unit } from '../types';
+import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP } from '../types';
 
 describe('calculateBonuses', () => {
   test('no bonuses for single infantry from one square', () => {
@@ -86,102 +85,44 @@ describe('calculateBonuses', () => {
   });
 });
 
-describe('calculateThreshold', () => {
-  test('base threshold with no bonuses', () => {
-    expect(calculateThreshold([])).toBe(BASE_THRESHOLD);
+describe('calculatePower', () => {
+  test('base power with no bonuses', () => {
+    expect(calculatePower([])).toBe(BASE_POWER);
   });
 
   test('adds bonus values correctly', () => {
-    expect(calculateThreshold(['combined-arms-2'])).toBe(BASE_THRESHOLD + 6);
-    expect(calculateThreshold(['cavalry-charge'])).toBe(BASE_THRESHOLD + 6);
+    expect(calculatePower(['combined-arms-2'])).toBe(BASE_POWER + 6);
+    expect(calculatePower(['cavalry-charge'])).toBe(BASE_POWER + 6);
   });
 
   test('stacks multiple bonuses (clamped to max)', () => {
-    expect(calculateThreshold(['combined-arms-3', 'flanking-3', 'cavalry-charge']))
-      .toBe(MAX_THRESHOLD); // 10+10+20+6 = 46, clamped to 36
+    expect(calculatePower(['combined-arms-3', 'flanking-3', 'cavalry-charge']))
+      .toBe(MAX_POWER); // 16+10+20+6 = 52, clamped to 36
   });
 
   test('clamps to minimum 2', () => {
-    expect(calculateThreshold([])).toBeGreaterThanOrEqual(MIN_THRESHOLD);
+    expect(calculatePower([])).toBeGreaterThanOrEqual(MIN_POWER);
   });
 
-  test('clamps to maximum 36 (90%)', () => {
-    expect(calculateThreshold([
+  test('clamps to maximum 36', () => {
+    expect(calculatePower([
       'combined-arms-3', 'flanking-3', 'cavalry-charge',
-    ])).toBeLessThanOrEqual(MAX_THRESHOLD);
+    ])).toBeLessThanOrEqual(MAX_POWER);
   });
 });
 
-describe('rollD40Attack', () => {
-  test('returns number of hits between 0 and totalDice', () => {
-    for (let i = 0; i < 100; i++) {
-      const hits = rollD40Attack(10, 20);
-      expect(hits).toBeGreaterThanOrEqual(0);
-      expect(hits).toBeLessThanOrEqual(10);
-    }
+describe('deterministic damage allocation', () => {
+  test('screens guns, preserves wounds and spills only after destruction', () => {
+    const gun = createUnit('artillery', 2, 3), infantry = createUnit('infantry', 2, 2);
+    const result = distributeDamage(88, [gun, infantry]);
+    expect(result.map(d => d.unitId)).toEqual([infantry.id, gun.id]);
+    expect(result[0]).toMatchObject({ damage: 2, healthDamage: 80, destroyed: true });
+    expect(result[1]).toMatchObject({ damage: 0, healthDamage: 8, wounds: 8, remainingHealth: 112 });
   });
-
-  test('threshold 40 always hits', () => {
-    const hits = rollD40Attack(5, 40);
-    expect(hits).toBe(5);
-  });
-
-  test('threshold 0 never hits', () => {
-    const hits = rollD40Attack(5, 0);
-    expect(hits).toBe(0);
-  });
-});
-
-describe('distributeDamage', () => {
-  test('total damage equals total hits', () => {
-    const attackers = [createUnit('infantry', 1, 3)];
-    const defenders = [
-      createUnit('infantry', 2, 3),
-      createUnit('cavalry', 2, 3),
-    ];
-    const result = distributeDamage(4, attackers, defenders);
-    const totalDmg = result.reduce((sum, r) => sum + r.damage, 0);
-    expect(totalDmg).toBe(4);
-  });
-
-  test('damage spreads across multiple defenders', () => {
-    const attackers = [createUnit('infantry', 1, 3)];
-    const defenders = [
-      createUnit('infantry', 2, 3),
-      createUnit('cavalry', 2, 3),
-    ];
-    // With 6 hits across 2 defenders, both should be hit most of the time
-    let bothHit = 0;
-    for (let i = 0; i < 50; i++) {
-      const result = distributeDamage(6, attackers, defenders);
-      if (result.length >= 2) bothHit++;
-    }
-    expect(bothHit).toBeGreaterThan(40); // almost always hits both
-  });
-
-  test('destroyed units stop taking damage', () => {
-    const attackers = [createUnit('infantry', 1, 3)];
-    const defenders = [
-      createUnit('infantry', 2, 1),
-      createUnit('cavalry', 2, 5),
-    ];
-    const result = distributeDamage(4, attackers, defenders);
-    const infDmg = result.find(r => r.unitId === defenders[0]!.id);
-    // Infantry has 1 HP, should take at most 1 damage
-    if (infDmg) {
-      expect(infDmg.damage).toBeLessThanOrEqual(1);
-      expect(infDmg.destroyed).toBe(true);
-    }
-    const totalDmg = result.reduce((sum, r) => sum + r.damage, 0);
-    expect(totalDmg).toBe(4);
-  });
-
-  test('excess damage beyond all defender HP is lost', () => {
-    const attackers = [createUnit('infantry', 1, 5)];
-    const defenders = [createUnit('infantry', 2, 2)];
-    const result = distributeDamage(5, attackers, defenders);
-    expect(result[0]!.damage).toBe(2);
-    expect(result[0]!.destroyed).toBe(true);
+  test('arrival order breaks same-type ties and excess damage is capped', () => {
+    const first = createUnit('infantry', 2, 1), second = createUnit('infantry', 2, 1);
+    expect(distributeDamage(16, [second, first])[0]!.unitId).toBe(second.id);
+    expect(distributeDamage(200, [first, second]).reduce((n, d) => n + d.healthDamage, 0)).toBe(80);
   });
 });
 
@@ -223,8 +164,8 @@ describe('combined arms with selective attackers', () => {
     expect(bonuses).toContain('flanking-2');
     expect(bonuses).toContain('cavalry-charge');
 
-    const threshold = calculateThreshold(bonuses);
-    expect(threshold).toBe(MAX_THRESHOLD); // 10+10+10+6 = 36 = MAX_THRESHOLD
+    const power = calculatePower(bonuses);
+    expect(power).toBe(MAX_POWER); // 16+10+10+6 = 42, capped at MAX_POWER
   });
 
   test('no cavalry charge when cavalry moved 2 squares', () => {
@@ -238,24 +179,24 @@ describe('combined arms with selective attackers', () => {
   });
 });
 
-describe('getArtilleryThreshold', () => {
-  test('distance 1 (adjacent): 15% hit rate', () => {
-    expect(getArtilleryThreshold(1)).toBe(6);
-    expect(getArtilleryThreshold(1) / D40).toBeCloseTo(0.15);
+describe('getArtilleryPower', () => {
+  test('distance 1 (adjacent): 6 damage per gun', () => {
+    expect(getArtilleryPower(1)).toBe(6);
+    expect(getArtilleryPower(1) / FIGURE_HP).toBeCloseTo(0.15);
   });
 
-  test('distance 2: 50% hit rate', () => {
-    expect(getArtilleryThreshold(2)).toBe(20);
-    expect(getArtilleryThreshold(2) / D40).toBeCloseTo(0.5);
+  test('distance 2: 20 damage per gun', () => {
+    expect(getArtilleryPower(2)).toBe(20);
+    expect(getArtilleryPower(2) / FIGURE_HP).toBeCloseTo(0.5);
   });
 
-  test('distance 3: 15% hit rate', () => {
-    expect(getArtilleryThreshold(3)).toBe(6);
-    expect(getArtilleryThreshold(3) / D40).toBeCloseTo(0.15);
+  test('distance 3: 6 damage per gun', () => {
+    expect(getArtilleryPower(3)).toBe(6);
+    expect(getArtilleryPower(3) / FIGURE_HP).toBeCloseTo(0.15);
   });
 
   test('distance 0 or invalid returns 0', () => {
-    expect(getArtilleryThreshold(0)).toBe(0);
-    expect(getArtilleryThreshold(4)).toBe(0);
+    expect(getArtilleryPower(0)).toBe(0);
+    expect(getArtilleryPower(4)).toBe(0);
   });
 });

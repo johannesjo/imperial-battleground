@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { attackSquare, moveUnit } from '../actions';
 import { animatedTroops, BATTLE_DURATION, IMPACT_TIME, troopPoses } from '../battle-animation';
 import type { BattleAnimation } from '../battle-animation';
-import { assaultFeedback, chanceLabel, attackRestriction, battleEvent, blockedMoveFeedback, selectionFeedback } from '../feedback';
+import { assaultFeedback, attackRestriction, battleEvent, blockedMoveFeedback, selectionFeedback } from '../feedback';
 import { createInitialState, createUnit } from '../game-state';
 import type { GameState, GridRow, Unit } from '../types';
 
@@ -31,7 +31,7 @@ describe('readable battle timeline', () => {
   });
   test('figures fall at impact and surviving troops fall back afterward', () => {
     const victim = createUnit('infantry', 2, 3);
-    const animation = resolve(field([[0, 1, createUnit('infantry', 1, 2)], [0, 2, victim]]));
+    const animation = resolve(field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, victim]]));
     const preImpact = animatedTroops(animation, 0.4, false).find(p => p.unit.id === victim.id)!;
     const impact = animatedTroops(animation, 0.5, false).find(p => p.unit.id === victim.id)!;
     const end = animatedTroops(animation, 1, false).find(p => p.unit.id === victim.id)!;
@@ -81,31 +81,26 @@ describe('readable battle timeline', () => {
 });
 
 describe('explanations use actual battle rules', () => {
-  test('small risks are never mislabeled as certainty', () => {
-    expect(chanceLabel(0.09999999999999)).toBe('0.1%');
-    expect(chanceLabel(0.001)).toBe('<0.1%');
-    expect(chanceLabel(99.999)).toBe('>99.9%');
-  });
   test('mixed formations do not advertise movement they cannot perform', () => {
     const inf = createUnit('infantry', 1, 3), gun = createUnit('artillery', 1, 3);
     const state = field([[0, 0, inf], [0, 0, gun]]);
     expect(selectionFeedback(state, [inf, gun], [{ col: 0, row: 0 }, { col: 0, row: 0 }]).tags).toContain('No movement available');
   });
-  test('guns show range-dependent accuracy instead of melee bonuses', () => {
+  test('guns show range-dependent damage instead of melee bonuses', () => {
     const gun = createUnit('artillery', 1, 3);
     const state = field([[1, 0, gun], [1, 2, createUnit('infantry', 2, 3)]]);
     const feedback = assaultFeedback(state, [{ col: 1, row: 0 }], { col: 1, row: 2 }, [gun.id]);
-    expect(feedback.reasons.join(' ')).toContain('3 shots at 50% each, range 2 (best range)');
-    expect(feedback.reasons.join(' ')).not.toContain('Final musketeer/cavalry accuracy');
+    expect(feedback.reasons.join(' ')).toContain('3 × 20 = 60 damage at range 2');
+    expect(feedback.reasons.join(' ')).not.toContain('Final line damage');
   });
   test('mixed assaults explain bonuses and exclude troops that cannot act', () => {
     const inf = createUnit('infantry', 1, 3), cavalry = createUnit('cavalry', 1, 2);
     const gun = { ...createUnit('artillery', 1, 2), hasAttacked: true };
     const state = field([[0, 1, inf], [1, 2, cavalry], [0, 0, gun], [0, 2, createUnit('infantry', 2, 5)]]);
     const feedback = assaultFeedback(state, [{ col: 0, row: 1 }, { col: 1, row: 2 }, { col: 0, row: 0 }], { col: 0, row: 2 }, [inf.id, cavalry.id, gun.id]);
-    expect(feedback.reasons.join(' ')).toContain('2 different squares attack together');
+    expect(feedback.reasons.join(' ')).toContain('2 attacking squares');
     expect(feedback.reasons.join(' ')).toContain('Excluded Field guns at A1: Already acted');
-    expect(feedback.reasons.join(' ')).toContain('Final musketeer/cavalry accuracy: 80%');
+    expect(feedback.reasons.join(' ')).toContain('Final line damage: 32 per figure');
   });
   test('movement and attack restrictions explain spent units and enemy control', () => {
     const moved = { ...createUnit('infantry', 1, 3), hasMoved: true };
@@ -116,7 +111,7 @@ describe('explanations use actual battle rules', () => {
     expect(selectionFeedback({ ...state, actionPoints: 0 }, [ready], [{ col: 0, row: 1 }]).reasons.join(' ')).toContain('No attack orders');
   });
   test('reports identify damaged regiments and their fallback destination', () => {
-    const animation = resolve(field([[0, 1, createUnit('infantry', 1, 2)], [0, 2, createUnit('infantry', 2, 3)]]));
-    expect(battleEvent(animation.before, animation.after, animation.attack).details).toContain('Musketeers: 3 → 1; fell back to A4');
+    const animation = resolve(field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 3)]]));
+    expect(battleEvent(animation.before, animation.after, animation.attack).details).toContain('Musketeers: 120 → 40 health; 2 figures lost; fell back to A4');
   });
 });

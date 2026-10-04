@@ -1,12 +1,10 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { attackSquare, checkWinCondition } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
 import type { GameState, GridRow, Position, Unit } from '../types';
 import { SCENARIOS } from '../types';
 
 const BATTLE = SCENARIOS[1]!;
-const originalRandom = Math.random;
-afterEach(() => { Math.random = originalRandom; });
 
 function placeUnit(state: GameState, unit: Unit, pos: Position): GameState {
   const newGrid = state.grid.map((row, r) =>
@@ -52,12 +50,9 @@ describe('attackSquare', () => {
     state = placeUnit(state, inf, { col: 1, row: 1 });
     state = placeUnit(state, enemy, { col: 1, row: 2 });
 
-    let result;
-    for (let i = 0; i < 100; i++) {
-      result = attackSquare(state, [{ col: 1, row: 1 }], { col: 1, row: 2 });
-      if (result.attackResult.hits > 0) break;
-    }
-    expect(result!.attackResult.hits).toBeGreaterThan(0);
+    const result = attackSquare(state, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    expect(result.attackResult.damagePoints).toBe(40);
+    expect(result.state.grid[2]![1]!.units).toHaveLength(0);
   });
 });
 
@@ -89,7 +84,7 @@ describe('checkWinCondition', () => {
 });
 
 describe('attackSquare with unitIds filter', () => {
-  test('only specified unit contributes dice', () => {
+  test('only specified unit contributes shots', () => {
     const inf = createUnit('infantry', 1, 3);
     const cav = createUnit('cavalry', 1, 2);
     const enemy = createUnit('infantry', 2, 5);
@@ -105,7 +100,7 @@ describe('attackSquare with unitIds filter', () => {
       [inf.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(3); // infantry level only
+    expect(result.attackResult.totalShots).toBe(3); // infantry level only
   });
 
   test('only participating unit gets hasAttacked', () => {
@@ -132,7 +127,6 @@ describe('attackSquare with unitIds filter', () => {
   });
 
   test('non-participating unit can still attack after', () => {
-    spyOn(Math, 'random').mockReturnValue(0.99); // Keep the target in place for both attacks.
     const inf = createUnit('infantry', 1, 3);
     const cav = createUnit('cavalry', 1, 2);
     const enemy = createUnit('infantry', 2, 5);
@@ -157,11 +151,10 @@ describe('attackSquare with unitIds filter', () => {
       [cav.id]
     );
 
-    expect(second.attackResult.totalDice).toBe(2); // cavalry level
+    expect(second.attackResult.totalShots).toBe(2); // cavalry level
   });
 
   test('two sequential single-unit attacks from same square cost 2 AP', () => {
-    spyOn(Math, 'random').mockReturnValue(0.99); // Keep the target in place for both attacks.
     const inf = createUnit('infantry', 1, 3);
     const cav = createUnit('cavalry', 1, 2);
     const enemy = createUnit('infantry', 2, 5);
@@ -202,7 +195,7 @@ describe('attackSquare with unitIds filter', () => {
       { col: 1, row: 2 }
     );
 
-    expect(result.attackResult.totalDice).toBe(5); // 3 + 2
+    expect(result.attackResult.totalShots).toBe(5); // 3 + 2
   });
 
   test('attacking with 0 AP returns unchanged state', () => {
@@ -221,7 +214,7 @@ describe('attackSquare with unitIds filter', () => {
     );
 
     expect(result.state.actionPoints).toBe(0);
-    expect(result.attackResult.totalDice).toBe(0);
+    expect(result.attackResult.totalShots).toBe(0);
   });
 });
 
@@ -244,7 +237,7 @@ describe('per-unit attack reachability', () => {
       [cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(2); // cavalry only
+    expect(result.attackResult.totalShots).toBe(2); // cavalry only
   });
 
   test('cavalry + artillery on same square: only artillery attacks distant same-column target', () => {
@@ -264,7 +257,7 @@ describe('per-unit attack reachability', () => {
       [cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(3); // artillery only
+    expect(result.attackResult.totalShots).toBe(3); // artillery only
   });
 
   test('cavalry + artillery on same square: both attack adjacent same-column target', () => {
@@ -284,7 +277,7 @@ describe('per-unit attack reachability', () => {
       [cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(5); // both: 2 + 3
+    expect(result.attackResult.totalShots).toBe(5); // both: 2 + 3
   });
 
   test('infantry + artillery on same square: only infantry attacks adjacent off-column target', () => {
@@ -303,7 +296,7 @@ describe('per-unit attack reachability', () => {
       [inf.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(3); // infantry only
+    expect(result.attackResult.totalShots).toBe(3); // infantry only
   });
 
   test('infantry + artillery on same square: only artillery attacks distant same-column target', () => {
@@ -322,7 +315,7 @@ describe('per-unit attack reachability', () => {
       [inf.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(2); // artillery only
+    expect(result.attackResult.totalShots).toBe(2); // artillery only
   });
 
   test('infantry + cavalry + artillery: all three attack adjacent same-column target', () => {
@@ -343,7 +336,7 @@ describe('per-unit attack reachability', () => {
       [inf.id, cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(6); // all: 3 + 2 + 1
+    expect(result.attackResult.totalShots).toBe(6); // all: 3 + 2 + 1
   });
 
   test('infantry + cavalry + artillery: only melee attacks adjacent off-column target', () => {
@@ -364,7 +357,7 @@ describe('per-unit attack reachability', () => {
       [inf.id, cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(5); // inf + cav only: 3 + 2
+    expect(result.attackResult.totalShots).toBe(5); // inf + cav only: 3 + 2
   });
 
   test('infantry + cavalry + artillery: only artillery attacks distant same-column target', () => {
@@ -385,7 +378,7 @@ describe('per-unit attack reachability', () => {
       [inf.id, cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(1); // artillery only
+    expect(result.attackResult.totalShots).toBe(1); // artillery only
   });
 
   test('without unitIds filter: only units that can reach target participate', () => {
@@ -404,7 +397,7 @@ describe('per-unit attack reachability', () => {
       { col: 1, row: 3 }
     );
 
-    expect(result.attackResult.totalDice).toBe(2); // artillery only, infantry can't reach
+    expect(result.attackResult.totalShots).toBe(2); // artillery only, infantry can't reach
   });
 
   test('multi-square attack: each unit filtered by reachability from its own square', () => {
@@ -425,7 +418,7 @@ describe('per-unit attack reachability', () => {
       [cav.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(5); // both can reach: 2 + 3
+    expect(result.attackResult.totalShots).toBe(5); // both can reach: 2 + 3
   });
 
   test('multi-square attack: unreachable units excluded from their square', () => {
@@ -446,6 +439,6 @@ describe('per-unit attack reachability', () => {
       [inf.id, art.id]
     );
 
-    expect(result.attackResult.totalDice).toBe(3); // infantry only, artillery can't reach
+    expect(result.attackResult.totalShots).toBe(3); // infantry only, artillery can't reach
   });
 });

@@ -5,7 +5,7 @@ import { forecastAttack } from '../forecast';
 import { computerStep } from '../ai';
 import { getValidMoves } from '../rules';
 import { SCENARIOS } from '../types';
-import type { GridRow, Square, Unit } from '../types';
+import type { GameState, GridRow, Square, Unit } from '../types';
 
 function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []) {
   const state = createInitialState();
@@ -22,45 +22,49 @@ describe('terrain and exact forecasts', () => {
       for (const sq of state.grid.flat()) expect(sq.terrain).toBe(state.grid[3 - sq.position.row]![2 - sq.position.col]!.terrain);
     }
   });
-  test('hill artillery and woods cover combine in both forecast and actual rolls', () => {
+  test('hill artillery and woods cover combine in both forecast and actual attacks', () => {
     const units: Array<[number, number, Unit]> = [[0, 0, createUnit('artillery', 1, 2)], [0, 2, createUnit('infantry', 2, 5)]];
     const hill = field(units, [[0, 0, 'hill']]);
     const woods = field(units, [[0, 0, 'hill'], [0, 2, 'woods']]);
-    expect(previewAttack(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.threshold).toBe(24);
-    expect(previewAttack(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.threshold).toBe(20);
-    expect(attackSquare(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }, undefined, () => 0.54).attackResult.hits).toBe(2);
-    expect(attackSquare(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }, undefined, () => 0.54).attackResult.hits).toBe(0);
+    expect(previewAttack(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.power).toBe(24);
+    expect(previewAttack(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).pools[0]!.power).toBe(20);
+    expect(attackSquare(hill, [{ col: 0, row: 0 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(48);
+    expect(attackSquare(woods, [{ col: 0, row: 0 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(40);
   });
-  test('woods reduce musketeer accuracy while hills do not boost musketeers', () => {
+  test('woods reduce musketeer damage while hills do not boost musketeers', () => {
     const state = field([[0, 1, createUnit('infantry', 1, 3)], [0, 2, createUnit('infantry', 2, 3)]], [[0, 1, 'hill'], [0, 2, 'woods']]);
-    expect(previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).threshold).toBe(12);
+    expect(previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).power).toBe(12);
   });
-  test('two 40% shots against three strength yield 16% fallback', () => {
-    const state = field([[0, 1, createUnit('infantry', 1, 2)], [0, 2, createUnit('infantry', 2, 3)]]);
-    const forecast = forecastAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(forecast.fallbackChancePct).toBeCloseTo(16);
-    expect(forecast.expectedCasualties).toBeCloseTo(0.8);
-    expect(forecast.casualtyRange).toEqual([0, 2]);
-    expect(forecast.eliminationChancePct).toBe(0);
-  });
-  test('damage allocation includes destroyed regiments and excludes blocked retreats', () => {
-    const units: Array<[number, number, Unit]> = [[0, 1, createUnit('infantry', 1, 2)], [0, 2, createUnit('infantry', 2, 1)], [0, 2, createUnit('infantry', 2, 3)]];
-    const open = forecastAttack(field(units), [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    // Both hits must happen, and both must pick the larger regiment: .4² × .5².
-    expect(open.fallbackChancePct).toBeCloseTo(4);
-    const blocked = forecastAttack(field([...units, [0, 3, createUnit('infantry', 1, 1)]]), [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(blocked.fallbackChancePct).toBe(0);
-    expect(blocked.fallbackOpen).toBe(false);
-  });
-  test('casualty counts cap at defender health and forecasting does not roll dice', () => {
-    const state = field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 1)]]);
-    const original = Math.random;
-    Math.random = () => { throw new Error('Forecast consumed a combat roll'); };
-    try {
+  test('forecasts exactly match resolution including wounds and blocked retreats', () => {
+    const defender = { ...createUnit('infantry', 2, 3), wounds: 8 };
+    for (const blocked of [false, true]) {
+      const units: Array<[number, number, Unit]> = [[0, 1, createUnit('infantry', 1, 5)], [0, 2, defender]];
+      if (blocked) units.push([0, 3, createUnit('infantry', 1, 1)]);
+      const state = field(units);
       const forecast = forecastAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
-      expect(forecast.casualtyRange[1]).toBe(1);
-      expect(forecast.expectedCasualties).toBeCloseTo(1 - 0.6 ** 5);
-      expect(forecast.fallbackChancePct).toBe(0);
+      const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
+      expect(forecast.unitDamage).toEqual(result.attackResult.unitDamage);
+      expect(forecast.healthDamage).toBe(80);
+      expect(forecast.casualties).toBe(2);
+      expect(forecast.retreatCount).toBe(blocked ? 0 : 1);
+      expect(forecast.retreats).toEqual(result.attackResult.retreats ?? []);
+    }
+  });
+  test('repeated attacks retain partial wounds without RNG or mutating the original', () => {
+    const defender = createUnit('infantry', 2, 2);
+    const initial = field([[0, 1, createUnit('infantry', 1, 1)], [0, 2, defender]]);
+    const original = Math.random; Math.random = () => { throw Error('Unexpected RNG'); };
+    try {
+      let state: GameState = initial;
+      for (let i = 0; i < 3; i++) {
+        const forecast = forecastAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
+        const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
+        expect(result.attackResult.unitDamage).toEqual(forecast.unitDamage);
+        state = confirmHandoff(endTurn(confirmHandoff(endTurn(result.state))));
+      }
+      expect(state.grid[2]![0]!.units[0]).toMatchObject({ level: 1, wounds: 8 });
+      expect(initial.grid[2]![0]!.units[0]).toEqual(defender);
+      expect(defender.wounds).toBeUndefined();
     } finally { Math.random = original; }
   });
 });
@@ -75,10 +79,10 @@ describe('opponent lookahead', () => {
       const chosen = computerStep(state)!;
       expect(chosen.attackResult?.attackerIds).toEqual([musketeers.id]);
       expect(chosen.state.grid[0]![1]!.units[0]!.hasAttacked).toBe(false);
-      expect(calls).toBe(6); // Five real shot rolls and one real casualty allocation.
+      expect(calls).toBe(0);
     } finally { Math.random = original; }
   });
-  test('simulations do not consume live dice when choosing a maneuver', () => {
+  test('maneuver lookahead uses no RNG and prevents an immediate flag capture', () => {
     const state = field([[1, 0, createUnit('infantry', 1, 3)], [0, 0, createUnit('artillery', 1, 3)], [1, 2, createUnit('cavalry', 2, 3)], [2, 3, createUnit('infantry', 2, 3)]]);
     const original = Math.random;
     let calls = 0; Math.random = () => { calls++; return 0.5; };

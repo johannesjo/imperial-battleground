@@ -1,18 +1,13 @@
 import { forecastAttack } from './forecast';
+import { defenceOrder, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged } from './rules';
-import { BASE_THRESHOLD, BONUS_VALUES, D40 } from './types';
+import { BASE_POWER, BONUS_VALUES } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns' };
 export interface Feedback { title: string; summary: string; reasons: string[]; tags: string[] }
 export const coordinate = (p: Position) => `${String.fromCharCode(65 + p.col)}${p.row + 1}`;
-export function chanceLabel(percent: number): string {
-  const rounded = Math.round(percent * 1e6) / 1e6;
-  if (percent > 0 && rounded < 0.1) return '<0.1%';
-  if (rounded > 99.9 && percent < 100) return '>99.9%';
-  return `${Number(percent.toFixed(1))}%`;
-}
 export const armyName = (player: number) => player === 1 ? 'Blue army' : 'Red army';
 
 export function attackRestriction(unit: Unit, from: Position, target?: Position): string | null {
@@ -31,14 +26,15 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const reasons = units.map((u, i) => {
     if (reserve) return `${UNIT_NAMES[u.type]}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
-    const role = u.type === 'infantry' ? 'Move one square OR fire at an adjacent enemy.' : u.type === 'cavalry' ? 'Move one and charge (+15 percentage points), or move two without attacking.' : 'Fire down your column: range 1 = 15%, range 2 = 50%, range 3 = 15%. Move only along your home row.';
-    return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one square: ready to charge. ' + role : role)} Strength ${u.level} = ${u.level} shots and ${u.level} remaining health.`;
+    const role = u.type === 'infantry' ? 'Move one square OR fire at an adjacent enemy.' : u.type === 'cavalry' ? 'Move one and charge (+6 damage per figure), or move two without attacking.' : 'Fire down your column: range 1 = 6 damage, range 2 = 20, range 3 = 6 per gun. Move only along your home row.';
+    return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one square: ready to charge. ' + role : role)} Strength ${u.level} = ${u.level} shots and ${remainingHealth(u)} remaining health.`;
   });
+  if (!reserve) reasons.push('Each figure has 40 health. Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then cavalry, then guns; within each type, arrival order breaks ties.');
   if (!reserve && units.some((u, i) => isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
-    if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming accuracy −10 percentage points. Movement is unchanged.`);
-    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun accuracy +10 percentage points. Other troops receive no bonus.`);
+    if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −4 per shot. Movement is unchanged.`);
+    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +4 per shot. Other troops receive no bonus.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
   const together = positions.every(p => p.col === positions[0]?.col && p.row === positions[0]?.row);
@@ -50,47 +46,45 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const summary = reserve ? 'Deploy on your home row. Reinforcements act next turn.' : units.length > 1
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} total strength. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
-      ? `Move 1 OR fire adjacent. Strength ${first.level}: ${first.level} shots and ${first.level} health.`
-      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge is still available (+15 points).' : 'Move 1 + charge, or move 2 without attacking.'
-      : 'Fire down column: 15% / 50% / 15% at range 1 / 2 / 3.') : '';
+      ? `Move 1 OR fire adjacent. Strength ${first.level}: ${first.level} shots and ${remainingHealth(first)} health.`
+      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge is still available (+6 damage per figure).' : 'Move 1 + charge, or move 2 without attacking.'
+      : 'Fire down column: 6 / 20 / 6 damage per gun at range 1 / 2 / 3.') : '';
   return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
 
 export function assaultFeedback(state: GameState, sources: Position[], target: Position, ids: string[]): Feedback {
   const plan = forecastAttack(state, sources, target, ids);
-  const reasons: string[] = [`Defenders at ${coordinate(target)}: ${plan.defenders.map(u => `${UNIT_NAMES[u.type]} (${u.level} strength)`).join(', ')}.`];
-  const tags: string[] = [];
+  const reasons: string[] = ['Combat is deterministic. Every shot deals fixed damage; there are no accuracy or casualty rolls.'];
+  const tags: string[] = ['Exact outcome'];
   reasons.push(...plan.terrainNotes);
-  if (plan.terrainNotes.some(n => n.startsWith('Woods'))) tags.push('Woods: −10 pts');
-  if (plan.terrainNotes.some(n => n.startsWith('Hill'))) tags.push('Hill guns: +10 pts');
-  if (plan.meleeDice) {
-    reasons.push(`Musketeers and cavalry start at ${BASE_THRESHOLD / D40 * 100}% hit chance per shot.`);
+  if (plan.lineShots) {
+    reasons.push(`Musketeers and cavalry start at ${BASE_POWER} damage per figure.`);
     for (const bonus of plan.bonuses) {
       const name = bonus.startsWith('flanking') ? 'Flanking' : bonus.startsWith('combined') ? 'Combined arms' : 'Cavalry charge';
-      const why = bonus.startsWith('flanking') ? `${plan.attackerSquares.length} different squares attack together` : bonus.startsWith('combined') ? 'different troop types attack together' : 'cavalry moved exactly one square';
-      const value = BONUS_VALUES[bonus] / D40 * 100;
-      tags.push(`${name} +${value} pts`);
-      reasons.push(`${name}: +${value} percentage points because ${why}. These bonuses apply to musketeers and cavalry; guns use their range table.`);
+      tags.push(`${name} +${BONUS_VALUES[bonus]}`);
+      reasons.push(`${name}: +${BONUS_VALUES[bonus]} damage per line figure${bonus.startsWith('flanking') ? ` from ${plan.attackerSquares.length} attacking squares` : ''}. Guns use their own range-based damage.`);
     }
-    if (plan.defenders.every(u => u.type === 'artillery')) reasons.push('Unescorted field guns: +10 percentage points to musketeer/cavalry accuracy. An escort removes this vulnerability.');
-    reasons.push(`Final musketeer/cavalry accuracy: ${plan.threshold / D40 * 100}% (capped at 90%).`);
+    if (plan.defenders.every(u => u.type === 'artillery')) reasons.push('Unescorted guns take +4 damage per attacking line figure.');
+    reasons.push(`Final line damage: ${plan.power} per figure (maximum 36 before cover; minimum 2).`);
   }
-  for (const pool of plan.pools) reasons.push(`${UNIT_NAMES[pool.type]}: ${pool.dice} shots at ${pool.threshold / D40 * 100}% each${pool.type === 'artillery' ? `, range ${pool.distance}${pool.distance === 2 ? ' (best range)' : ' (weak range; reposition for range 2)'}` : ''}.`);
-  for (const from of sources) {
-    for (const unit of getSquare(state, from)?.units.filter(u => ids.includes(u.id)) ?? []) {
-      const blocked = attackRestriction(unit, from, target);
-      if (blocked) reasons.push(`Excluded ${UNIT_NAMES[unit.type]} at ${coordinate(from)}: ${blocked}`);
-    }
+  for (const pool of plan.pools) reasons.push(`${UNIT_NAMES[pool.type]}: ${pool.shots} × ${pool.power} = ${pool.shots * pool.power} damage${pool.type === 'artillery' ? ` at range ${pool.distance}` : ''}.`);
+  reasons.push('Defence order: musketeers → cavalry → guns. Within a type, arrival order breaks ties. Damage spills to the next regiment only after the front regiment is destroyed.');
+  for (const [index, unit] of defenceOrder(plan.defenders).entries()) {
+    const outcome = plan.unitDamage.find(d => d.unitId === unit.id);
+    reasons.push(`${index + 1}. ${UNIT_NAMES[unit.type]}: ${remainingHealth(unit)} → ${outcome?.remainingHealth ?? remainingHealth(unit)} health; ${outcome?.damage ?? 0} figure${outcome?.damage === 1 ? '' : 's'} lost${outcome?.destroyed ? ' — destroyed' : ''}.`);
   }
-  reasons.push('Expected hits are an average, not guaranteed damage. Each shot rolls independently; hits are allocated randomly among surviving defenders. Excess hits are wasted once the target is eliminated.');
-  reasons.push('Losing two strength in one assault makes a surviving regiment fall back one square if there is room.');
-  reasons.push(`Likely casualties: ${plan.casualtyRange[0]}–${plan.casualtyRange[1]} figures (10th–90th percentile; other outcomes remain possible). Average losses: ${plan.expectedCasualties.toFixed(1)} figures. Chance of eliminating all defenders: ${chanceLabel(plan.eliminationChancePct)}.`);
-  reasons.push(`Chance of at least one surviving regiment falling back: ${chanceLabel(plan.fallbackChancePct)}.${plan.fallbackOpen ? '' : ' Retreat is blocked by the board edge, enemy troops, or a full rear square.'}`);
-  if (!plan.totalDice) reasons.unshift('No selected regiment can attack this target. Choose a ready regiment in range.');
+  for (const from of sources) for (const unit of getSquare(state, from)?.units.filter(u => ids.includes(u.id)) ?? []) {
+    const blocked = attackRestriction(unit, from, target);
+    if (blocked) reasons.push(`Excluded ${UNIT_NAMES[unit.type]} at ${coordinate(from)}: ${blocked}`);
+  }
+  reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}.`
+    : 'No fallback: a survivor must lose two figures in this assault and have space in its rear square.');
+  reasons.push('Each figure has 40 health. Partial wounds carry into later attacks. Excess damage is discarded after the entire square is eliminated.');
+  if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 order`,
-    summary: `${plan.totalDice} shots · likely ${plan.casualtyRange[0]}–${plan.casualtyRange[1]} losses · ${chanceLabel(plan.fallbackChancePct)} fallback · ${chanceLabel(plan.missChancePct)} miss`,
-    reasons, tags: tags.length ? tags : [plan.artilleryDice ? 'Guns: accuracy depends on range' : 'No tactical bonuses'] };
+    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${plan.retreatCount ? `${plan.retreatCount} fall back` : 'no fallback'}`,
+    reasons, tags };
 }
 
 export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position, target: Position): Feedback {
@@ -111,9 +105,9 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       const unit = oldUnits.find(u => u.id === d.unitId)!;
       const destination = after.grid.flat().find(sq => sq.units.some(u => u.id === d.unitId));
       const retreated = destination && coordinate(destination.position) !== coordinate(result.targetSquare);
-      return `${UNIT_NAMES[unit.type]}: ${unit.level} → ${Math.max(0, unit.level - d.damage)}${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}`;
+      return `${UNIT_NAMES[unit.type]}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}`;
     });
-    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.hits} hits`, details: details.join(' · ') || 'All shots missed. No strength lost.' };
+    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
   }
   const moved = after.grid.flat().flatMap(sq => sq.units.map(u => ({ unit: u, position: sq.position }))).filter(({ unit, position }) => {
     const source = before.grid.flat().find(sq => sq.units.some(u => u.id === unit.id));

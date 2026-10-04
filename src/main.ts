@@ -10,6 +10,7 @@ import type { Feedback } from './feedback';
 import { loadArt, volleyTime } from './art';
 import { computerStep } from './ai';
 import { forecastAttack } from './forecast';
+import { defenceOrder, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
 import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
 import { setupInput } from './input';
@@ -143,7 +144,7 @@ function computeSquarePreviews(): void {
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: 'Move troops for free. Two attack orders per turn. Capture the enemy flag.', reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full odds breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: 'Move troops for free. Two attack orders per turn. Capture the enemy flag.', reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -182,7 +183,7 @@ function updateArmyPanel() {
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${spent ? ' · spent' : ''}`;
+    button.textContent = `${UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : ''}`;
     button.setAttribute('aria-pressed', String(selected));
     button.onclick = () => {
       if (deployMode) clearSelection();
@@ -298,7 +299,7 @@ function playImpact(result: AttackResult, before: GameState, animationDuration: 
       if (unit.type === 'artillery') thump(at, 95, 0.08, 0.4);
     }
   });
-  if (result.hits) thump(start + duration * IMPACT_TIME, 70, 0.06, 0.16);
+  if (result.damagePoints) thump(start + duration * IMPACT_TIME, 70, 0.06, 0.16);
 }
 function finishAction() {
   const winner = checkWinCondition(state);

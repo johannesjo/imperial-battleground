@@ -1,6 +1,6 @@
 // src/combat.ts
 import type { Unit, BonusType } from './types';
-import { BASE_THRESHOLD, MIN_THRESHOLD, MAX_THRESHOLD, D40, BONUS_VALUES, ARTILLERY_THRESHOLDS } from './types';
+import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER } from './types';
 
 /** Determine which combat bonuses apply based on attacking units grouped by source square. */
 export function calculateBonuses(attackersBySquare: Map<string, Unit[]>): BonusType[] {
@@ -34,52 +34,39 @@ export function calculateBonuses(attackersBySquare: Map<string, Unit[]>): BonusT
   return bonuses;
 }
 
-/** Calculate the hit threshold from base + bonuses, clamped to [MIN_THRESHOLD, MAX_THRESHOLD]. */
-export function calculateThreshold(bonuses: BonusType[]): number {
+/** Calculate the damage per figure from base + bonuses, clamped to [MIN_POWER, MAX_POWER]. */
+export function calculatePower(bonuses: BonusType[]): number {
   const bonusTotal = bonuses.reduce((sum, b) => sum + BONUS_VALUES[b], 0);
-  const raw = BASE_THRESHOLD + bonusTotal;
-  return Math.max(MIN_THRESHOLD, Math.min(MAX_THRESHOLD, raw));
+  const raw = BASE_POWER + bonusTotal;
+  return Math.max(MIN_POWER, Math.min(MAX_POWER, raw));
 }
 
-/** Get artillery hit threshold based on distance to target. */
-export function getArtilleryThreshold(distance: number): number {
-  return ARTILLERY_THRESHOLDS[distance] ?? 0;
+/** Get artillery damage per figure based on distance to target. */
+export function getArtilleryPower(distance: number): number {
+  return ARTILLERY_POWER[distance] ?? 0;
 }
 
-/** Roll totalDice d40s and count hits (roll <= threshold). */
-export function rollD40Attack(totalDice: number, threshold: number, random = Math.random): number {
-  let hits = 0;
-  for (let i = 0; i < totalDice; i++) {
-    const roll = Math.floor(random() * D40) + 1; // 1-40
-    if (roll <= threshold) {
-      hits++;
-    }
+/** Stable formation order: musketeers screen cavalry, and both screen guns.
+ * Within a type, the order in the square (arrival order) breaks ties. */
+export function defenceOrder(units: readonly Unit[]): Unit[] {
+  const rank = { infantry: 0, cavalry: 1, artillery: 2 };
+  return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
+}
+
+export const remainingHealth = (unit: Unit) => unit.level * FIGURE_HP - (unit.wounds ?? 0);
+
+/** Apply integer health damage to the front regiment, spilling over only on destruction. */
+export function distributeDamage(points: number, defenders: Unit[]) {
+  let remaining = points;
+  const result = [];
+  for (const unit of defenceOrder(defenders)) {
+    const healthDamage = Math.min(remaining, remainingHealth(unit));
+    if (healthDamage <= 0) break;
+    const health = remainingHealth(unit) - healthDamage;
+    const level = Math.ceil(health / FIGURE_HP);
+    result.push({ unitId: unit.id, healthDamage, damage: unit.level - level,
+      remainingHealth: health, wounds: level * FIGURE_HP - health, destroyed: health === 0 });
+    remaining -= healthDamage;
   }
-  return hits;
-}
-
-/** Distribute damage randomly across defenders. Each hit targets a random surviving unit. */
-export function distributeDamage(
-  totalHits: number,
-  _attackers: Unit[],
-  defenders: Unit[],
-  random = Math.random
-): Array<{ unitId: string; damage: number; destroyed: boolean }> {
-  const defenderState = defenders.map(d => ({ id: d.id, remainingHp: d.level, totalDmg: 0 }));
-
-  for (let i = 0; i < totalHits; i++) {
-    const alive = defenderState.filter(d => d.remainingHp > 0);
-    if (alive.length === 0) break;
-    const target = alive[Math.floor(random() * alive.length)]!;
-    target.remainingHp -= 1;
-    target.totalDmg += 1;
-  }
-
-  return defenderState
-    .filter(d => d.totalDmg > 0)
-    .map(d => ({
-      unitId: d.id,
-      damage: d.totalDmg,
-      destroyed: d.remainingHp <= 0,
-    }));
+  return result;
 }
