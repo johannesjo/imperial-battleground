@@ -3,7 +3,7 @@ import { roundRect } from './theme';
 import { HORDE_ARMIES, HORDE_COMMANDERS, type HordeArmyId, type HordeCommanderId } from './horde';
 import { CANISTER_POWER, type Player, type UnitType } from './types';
 
-interface CardPicture {
+export interface CardPicture {
   readonly regiments: ReadonlyArray<{ type: UnitType; strength?: number; flair?: RegimentFlair }>;
   /** A short gold seal naming the gain, so the card reads at a glance. */
   readonly badge?: string;
@@ -78,6 +78,9 @@ function paint(picture: CardPicture): HTMLCanvasElement {
   }
   return canvas;
 }
+
+/** A small painted scene of regiments, such as a tutorial briefing's illustration. */
+export const regimentArt = (picture: CardPicture): HTMLCanvasElement => paint(picture);
 
 /** The regiments an upgrade card grants or strengthens. */
 export function upgradeArt(id: string): HTMLCanvasElement | undefined {
