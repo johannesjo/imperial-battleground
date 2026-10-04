@@ -448,6 +448,76 @@ function isEngaged(state, pos, owner) {
 }
 
 // src/horde.ts
+var CARD_POWER = 3;
+var regiments = (type, level, count) => Array.from({ length: count }, () => ({ type, level }));
+var HORDE_COMMANDERS = {
+  drillmaster: {
+    id: "drillmaster",
+    title: "The Drillmaster",
+    description: `Musketeers, cavalry and a field gun. Musketeers start drilled: +${CARD_POWER} damage per figure.`,
+    army: SCENARIOS[0].army,
+    power: { infantry: CARD_POWER }
+  },
+  cavalry: {
+    id: "cavalry",
+    title: "Cavalry General",
+    description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and a musketeer regiment, no guns. With no losses, replacements are cavalry.`,
+    army: [{ type: "infantry", level: 2 }, ...regiments("cavalry", 2, 2)],
+    power: { cavalry: CARD_POWER },
+    fallback: "cavalry"
+  },
+  gunner: {
+    id: "gunner",
+    title: "Master Gunner",
+    description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns.`,
+    army: [...regiments("infantry", 2, 2), ...regiments("artillery", 2, 2)],
+    canister: true,
+    fallback: "artillery"
+  },
+  levy: {
+    id: "levy",
+    title: "Levée en Masse",
+    description: "Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.",
+    army: [...regiments("infantry", 1, 8), { type: "artillery", level: 2 }],
+    conscripts: 1
+  },
+  guard: {
+    id: "guard",
+    title: "Old Guard",
+    description: "Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements after victories: only captured regiments and reinforcement cards add regiments.",
+    army: [{ type: "cavalry", level: 3, xp: ELITE_XP, guard: true }, { type: "infantry", level: 3, xp: VETERAN_XP }, { type: "artillery", level: 2, xp: VETERAN_XP }],
+    replacements: false
+  }
+};
+var MARSHAL_POWER = 4;
+var COLONEL_ELITES = 2;
+var HORDE_MARSHALS = {
+  gunner: {
+    id: "gunner",
+    name: "Marshal Valcourt",
+    epithet: "the Gunner",
+    description: `His guns fire canister (${CANISTER_POWER} damage at range 1) and deal +${MARSHAL_POWER} damage per figure.`
+  },
+  hammer: {
+    id: "hammer",
+    name: "General Adler",
+    epithet: "the Hammer",
+    description: `+${OPENING_BARRAGE_ORDERS} attack orders on his first turn.`
+  },
+  anvil: { id: "anvil", name: "Marshal Brandt", epithet: "the Anvil", description: "+1 attack order every turn." },
+  raider: {
+    id: "raider",
+    name: "Count Orsini",
+    epithet: "the Raider",
+    description: `His cavalry ride with +1 figure (max 5) and +${MARSHAL_POWER} damage per figure.`
+  },
+  colonel: {
+    id: "colonel",
+    name: "The Grey Colonel",
+    epithet: "of the Old Guard",
+    description: `${COLONEL_ELITES} of his regiments are Elites: +${ELITE_POWER} damage and +${ELITE_FIGURE_HP} health per figure, and they never fall back.`
+  }
+};
 var CARDS = [
   { id: "infantry-power", title: "Drilled Musketeers", description: "+3 damage per figure for all musketeers, new recruits too." },
   { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
