@@ -1,6 +1,30 @@
 # Imperial Battleground — Game Design Document
 
-A mobile-first, two-player hot-seat tactical combat game inspired by the battle system from Conquest of the New World (Interplay, 1996).
+A mobile-first tactical combat game inspired by Conquest of the New World (Interplay, 1996).
+
+## Current playable rules — October 2026
+
+The implementation has evolved beyond the original proposal below. These rules take precedence:
+
+- Solo play against a tactical computer opponent is the default; pass-and-play remains available from the start screen.
+- Battles start with mirrored formations. Border Clash has three regiments per side; Battle Lines has six deployed plus one reserve; Grand Assault has nine deployed, including forward infantry and gun batteries, plus three reserves.
+- Each turn grants **two attack orders**. Movement and deployment do not spend orders. Each regiment still has its own movement/attack restrictions. Reinforcements arrive exhausted.
+- Each square holds up to **three regiments**, regardless of type.
+- Capture the enemy standard by occupying their **central home square**. Elimination and surrender also end the battle.
+- Adjacent enemy infantry/cavalry pin units: an engaged unit may withdraw to uncontrolled ground but cannot slide along a hostile line. Cavalry stops on entering enemy control.
+- Base melee accuracy is **40% per strength point**. Combined arms, distinct attacking squares (including the same column), and cavalry charges improve accuracy, capped at 90%.
+- Artillery retains its range-dependent accuracy: 15% / 50% / 15% at distances 1 / 2 / 3. Unescorted guns are 10 percentage points easier for melee to hit. There is no automatic artillery damage; escorts remove the vulnerability.
+- Damage is randomly distributed among surviving defenders. A surviving regiment losing at least two strength in a single assault falls back one square toward home if a friendly, non-full square exists. Blocked fallback adds no extra damage.
+- Tap an enemy to assemble an eligible assault; adjust participating regiments and tap the target again to commit. Forecasts and resolution use the same rules. Movement targets and attack arrows indicate available actions.
+- Troops depict Imperial Age gunpowder warfare: flintlock musketeers, sabre cavalry, and bronze field guns. The command panel shows unit abilities and action restrictions, an explicit assault button, range and bonus explanations, and the last 40 action reports.
+- Attacks animate through aim, volley/charge, impact, and casualty/fallback phases. Defenders retain their pre-attack strength until impact; only participating regiments fire. Movement and reinforcement deployment also animate. Inputs are locked while an action resolves, and victory follows the final animation.
+- Terrain is decorative. The pixel-art landscape and `troops-imperial.png` blue/red sprite atlas live in `public/art/`; generation prompts are recorded in `public/art/ARTWORK.md`. Each strength point is one visible musketeer, rider, or cannon and crew; casualties fall and fade at impact. Figure scale stays constant regardless of strength or the number of regiments sharing a square. Formations share drawing and hit-test geometry. Cyan ground rings, brackets and pointers identify selected regiments; dimmed spent troops, flags, optional sound, and the rules dialog explain the battle state.
+
+The two-order budget, 40% base accuracy, and fallback threshold are initial tuning values, not a claim of competitive balance. The AI evaluates immediate attacks, support, flag threats, and movement; it does not search multiple turns. Campaign progression remains outside this battle-focused version.
+
+## Original prototype proposal (historical)
+
+The remainder records the initial design and is not the current rules reference.
 
 ## Core Concept
 

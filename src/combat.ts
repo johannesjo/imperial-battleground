@@ -15,8 +15,8 @@ export function calculateBonuses(attackersBySquare: Map<string, Unit[]>): BonusT
     bonuses.push('combined-arms-2');
   }
 
-  // Flanking: count distinct columns attacking from
-  const cols = new Set([...attackersBySquare.keys()].map(k => k.split(',')[0]));
+  // Flanking: count distinct source squares attacking from
+  const cols = new Set(attackersBySquare.keys());
   if (cols.size >= 3) {
     bonuses.push('flanking-3');
   } else if (cols.size >= 2) {

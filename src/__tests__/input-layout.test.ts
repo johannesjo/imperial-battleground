@@ -1,0 +1,67 @@
+import { describe, expect, test } from 'bun:test';
+import { screenToGrid } from '../renderer';
+import type { RenderContext } from '../renderer';
+import { createInitialState, createUnit } from '../game-state';
+import { drawRegiment, regimentLayout } from '../art';
+import type { GridRow } from '../types';
+
+// Pointer geometry does not need a browser canvas.
+const rc = { width: 390, height: 728, cellSize: 120, gridOffsetX: 15,
+  gridOffsetY: 58, reserveHeight: 42, statusBarHeight: 36, buttonBarHeight: 48 } as RenderContext;
+
+function stateWithRegiments(count: number) {
+  const state = createInitialState();
+  return { ...state, grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
+    units: r === 0 && c === 0 ? Array.from({ length: count }, () => createUnit('infantry', 1, 3)) : [],
+  })) as unknown as GridRow) };
+}
+
+function hit(count: number, x: number, y: number, flipped = false) {
+  const left = rc.gridOffsetX + (flipped ? 240 : 0);
+  const top = rc.gridOffsetY + rc.reserveHeight + (flipped ? 0 : 360);
+  return screenToGrid(rc, left + x * 120, top + y * 120, flipped, undefined, stateWithRegiments(count));
+}
+
+describe('pixel-art formation input', () => {
+  test('each strength point renders one same-size figure, including zero survivors', () => {
+    for (let strength = 0; strength <= 5; strength++) {
+      const widths: number[] = [];
+      const ctx = { save() {}, restore() {}, translate() {}, scale() {},
+        fillRect(_x: number, _y: number, width: number) { widths.push(width); },
+      } as unknown as CanvasRenderingContext2D;
+      drawRegiment(ctx, 'infantry', 1, 0, 0, 100, false, strength);
+      expect(widths).toHaveLength(strength);
+      for (const width of widths) expect(width).toBe(27.5);
+    }
+  });
+  test('regiments retain the same scale as squares fill or empty', () => {
+    const loneSize = regimentLayout(1)[0]!.size;
+    for (const count of [2, 3]) {
+      for (const slot of regimentLayout(count)) expect(slot.size).toBe(loneSize);
+    }
+  });
+  test('a lone centered regiment is selectable', () => {
+    expect(hit(1, 0.5, 0.52)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 0 });
+  });
+  test('two regiments have distinct left and right hit targets', () => {
+    expect(hit(2, 0.28, 0.5)).toMatchObject({ unitIndex: 0 });
+    expect(hit(2, 0.72, 0.5)).toMatchObject({ unitIndex: 1 });
+  });
+  test('the back regiment in a three-unit formation is selectable', () => {
+    expect(hit(3, 0.27, 0.36)).toMatchObject({ unitIndex: 0 });
+    expect(hit(3, 0.73, 0.36)).toMatchObject({ unitIndex: 1 });
+    expect(hit(3, 0.5, 0.73)).toMatchObject({ unitIndex: 2 });
+  });
+  test('empty ground stays available for moving into a friendly cell', () => {
+    expect(hit(2, 0.5, 0.95)).toMatchObject({ type: 'grid', unitIndex: -1 });
+  });
+  test('rotating the board preserves regiment selection and grid coordinates', () => {
+    expect(hit(3, 0.5, 0.73, true)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 2 });
+  });
+  test('only visible command buttons can end the turn or retreat', () => {
+    const state = stateWithRegiments(1);
+    expect(screenToGrid(rc, 80, 700, false, undefined, state)?.type).toBe('endTurn');
+    expect(screenToGrid(rc, 335, 700, false, undefined, state)?.type).toBe('retreat');
+    expect(screenToGrid(rc, 3, 700, false, undefined, state)).toBeNull();
+  });
+});

@@ -1,9 +1,9 @@
 // src/actions.ts
 import type { AttackResult, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_THRESHOLD, ARTILLERY_VULNERABILITY_DAMAGE } from './types';
+import { ARTILLERY_VULNERABILITY_THRESHOLD, MAX_THRESHOLD, MAX_UNITS_PER_SQUARE, D40 } from './types';
 import { calculateBonuses, calculateThreshold, getArtilleryThreshold, rollD40Attack, distributeDamage } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
-import { getValidAttacks } from './rules';
+import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
 
 function mapGrid(
   state: GameState,
@@ -34,18 +34,16 @@ function removeUnitFromSquare(state: GameState, pos: Position, unitId: string): 
   return { ...state, grid };
 }
 
-/** Deploy a unit from the current player's reserve to their home row. Costs 1 AP. */
+/** Reinforcements arrive exhausted; deployment uses their activation, not an attack order. */
 export function deployUnit(state: GameState, unitId: string, target: Position): GameState {
-  if (state.actionPoints <= 0) return state;
-
   const reserve = getReserve(state, state.currentPlayer);
   const unit = reserve.find(u => u.id === unitId);
   if (!unit) return state;
 
   const homeRow = getHomeRow(state.currentPlayer);
-  if (target.row !== homeRow) return state;
+  if (target.row !== homeRow || !canDeploy(state, state.currentPlayer, target)) return state;
 
-  const deployed: Unit = { ...unit, hasMoved: true, movedSquares: 0 };
+  const deployed: Unit = { ...unit, hasMoved: true, hasAttacked: true, movedSquares: 0 };
 
   let newState = addUnitToSquare(state, target, deployed);
   const newReserve = reserve.filter(u => u.id !== unitId);
@@ -56,48 +54,47 @@ export function deployUnit(state: GameState, unitId: string, target: Position): 
     newState = { ...newState, p2Reserve: newReserve };
   }
 
-  return { ...newState, actionPoints: state.actionPoints - 1 };
+  return newState;
 }
 
-/** Move a unit from one grid square to another. Costs 1 AP. */
+/** Move a unit using its activation. */
 export function moveUnit(
   state: GameState,
   unitId: string,
   from: Position,
   to: Position
 ): GameState {
-  if (state.actionPoints <= 0) return state;
-
   const sq = getSquare(state, from);
   if (!sq) return state;
 
   const unit = sq.units.find(u => u.id === unitId);
   if (!unit) return state;
 
+  if (!getValidMoves(state, unit, from).some(p => p.col === to.col && p.row === to.row)) return state;
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
   const movedUnit: Unit = { ...unit, hasMoved: true, movedSquares: distance };
 
   let newState = removeUnitFromSquare(state, from, unitId);
   newState = addUnitToSquare(newState, to, movedUnit);
 
-  return { ...newState, actionPoints: state.actionPoints - 1 };
+  return newState;
 }
 
-/** Move multiple units together from one square to another. Costs 1 AP. */
+/** Move a formation using each unit’s activation. */
 export function moveUnits(
   state: GameState,
   unitIds: string[],
   from: Position,
   to: Position
 ): GameState {
-  if (state.actionPoints <= 0) return state;
   if (unitIds.length === 0) return state;
 
   const sq = getSquare(state, from);
   if (!sq) return state;
 
   const units = unitIds.map(id => sq.units.find(u => u.id === id)).filter((u): u is Unit => !!u);
-  if (units.length !== unitIds.length) return state;
+  if (units.length !== unitIds.length || new Set(unitIds).size !== unitIds.length) return state;
+  if (!getValidGroupMoves(state, units, from).some(p => p.col === to.col && p.row === to.row)) return state;
 
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
   let newState = state;
@@ -107,7 +104,7 @@ export function moveUnits(
     newState = addUnitToSquare(newState, to, movedUnit);
   }
 
-  return { ...newState, actionPoints: state.actionPoints - 1 };
+  return newState;
 }
 
 function resetPlayerUnits(state: GameState, player: Player): GameState {
@@ -146,6 +143,7 @@ export function confirmHandoff(state: GameState): GameState {
 
 function emptyResult(fromSquares: Position[], target: Position): AttackResult {
   return {
+    attackerIds: [],
     attackerSquares: fromSquares,
     targetSquare: target,
     totalDice: 0,
@@ -158,91 +156,52 @@ function emptyResult(fromSquares: Position[], target: Position): AttackResult {
   };
 }
 
-/** Attack a target square from one or more source squares. Costs 1 AP.
- *  If unitIds is provided, only those specific units participate. */
+/** Shared forecast and resolution inputs; UI and AI use the exact combat rules. */
+export function previewAttack(state: GameState, fromSquares: Position[], target: Position, unitIds?: string[]) {
+  const attackersBySquare = new Map<string, Unit[]>();
+  for (const from of fromSquares) {
+    const key = `${from.col},${from.row}`;
+    const eligible = getSquare(state, from)?.units.filter(u =>
+      u.owner === state.currentPlayer && (!unitIds || unitIds.includes(u.id)) &&
+      getValidAttacks(state, from, u.id).some(t => t.col === target.col && t.row === target.row)
+    ) ?? [];
+    if (eligible.length) attackersBySquare.set(key, eligible);
+  }
+  const allAttackers = [...attackersBySquare.values()].flat();
+  const defenders = getSquare(state, target)?.units.filter(u => u.owner !== state.currentPlayer) ?? [];
+  const bonuses = calculateBonuses(attackersBySquare);
+  const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
+  const threshold = Math.min(MAX_THRESHOLD, calculateThreshold(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_THRESHOLD : 0));
+  const pools: Array<{ unitId: string; type: Unit['type']; dice: number; threshold: number; distance: number }> = [];
+  for (const [key, units] of attackersBySquare) {
+    for (const unit of units) {
+      pools.push({ unitId: unit.id, type: unit.type, distance: Math.abs(target.row - Number(key.split(',')[1])), dice: unit.level, threshold: unit.type === 'artillery'
+        ? getArtilleryThreshold(Math.abs(target.row - Number(key.split(',')[1]))) : threshold });
+    }
+  }
+  const totalDice = allAttackers.reduce((sum, u) => sum + u.level, 0);
+  const meleeDice = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
+  const expectedDamage = pools.reduce((sum, pool) => sum + pool.dice * pool.threshold / D40, 0);
+  const missChancePct = 100 * pools.reduce((p, pool) => p * (1 - pool.threshold / D40) ** pool.dice, 1);
+  const attackerSquares = [...attackersBySquare.keys()].map(key => {
+    const [col, row] = key.split(',').map(Number);
+    return { col: col!, row: row! };
+  });
+  return { allAttackers, attackerSquares, defenders, bonuses, threshold, pools, totalDice, meleeDice,
+    artilleryDice: totalDice - meleeDice, expectedDamage, missChancePct,
+    hitChancePct: totalDice ? Math.round(100 * expectedDamage / totalDice) : 0 };
+}
+
+/** Resolve one coordinated attack, spending one attack order. */
 export function attackSquare(
-  state: GameState,
-  fromSquares: Position[],
-  target: Position,
-  unitIds?: string[]
+  state: GameState, fromSquares: Position[], target: Position, unitIds?: string[]
 ): { state: GameState; attackResult: AttackResult } {
-  if (state.actionPoints <= 0) {
+  const plan = previewAttack(state, fromSquares, target, unitIds);
+  const { allAttackers, defenders, bonuses, threshold, totalDice } = plan;
+  if (state.actionPoints <= 0 || !allAttackers.length || !defenders.length) {
     return { state, attackResult: emptyResult(fromSquares, target) };
   }
-
-  // Gather eligible attackers, only from squares that can actually reach the target
-  const attackersBySquare = new Map<string, Unit[]>();
-  const allAttackers: Unit[] = [];
-
-  for (const from of fromSquares) {
-    const sq = getSquare(state, from);
-    if (!sq) continue;
-    const key = `${from.col},${from.row}`;
-    let eligible = sq.units.filter(
-      u => u.owner === state.currentPlayer && !u.hasAttacked
-    );
-    if (unitIds) {
-      eligible = eligible.filter(u => unitIds.includes(u.id));
-    }
-    // Filter to only units that can individually reach the target
-    eligible = eligible.filter(u => {
-      const reachable = getValidAttacks(state, from, u.id);
-      return reachable.some(t => t.col === target.col && t.row === target.row);
-    });
-    if (eligible.length > 0) {
-      attackersBySquare.set(key, eligible);
-      allAttackers.push(...eligible);
-    }
-  }
-
-  // Get defenders
-  const targetSq = getSquare(state, target);
-  if (!targetSq) return { state, attackResult: emptyResult(fromSquares, target) };
-  const defenders = targetSq.units.filter(u => u.owner !== state.currentPlayer);
-  if (defenders.length === 0) return { state, attackResult: emptyResult(fromSquares, target) };
-
-  // Calculate bonuses and threshold for melee units
-  const bonuses = calculateBonuses(attackersBySquare);
-  let threshold = calculateThreshold(bonuses);
-
-  // Artillery defenders are vulnerable: easier to hit
-  const artilleryDefenders = defenders.filter(u => u.type === 'artillery');
-  if (artilleryDefenders.length > 0) {
-    threshold = Math.min(threshold + ARTILLERY_VULNERABILITY_THRESHOLD, 36);
-  }
-
-  // Split into melee and artillery dice pools
-  const meleeAttackers = allAttackers.filter(u => u.type !== 'artillery');
-  const meleeDice = meleeAttackers.reduce((sum, u) => sum + u.level, 0);
-  const meleeHits = meleeDice > 0 ? rollD40Attack(meleeDice, threshold) : 0;
-
-  // Artillery rolls at distance-based threshold per source square
-  let artilleryHits = 0;
-  for (const [key, units] of attackersBySquare) {
-    const artUnits = units.filter(u => u.type === 'artillery');
-    if (artUnits.length === 0) continue;
-    const artRow = parseInt(key.split(',')[1]!);
-    const distance = Math.abs(target.row - artRow);
-    const artThreshold = getArtilleryThreshold(distance);
-    const artDice = artUnits.reduce((sum, u) => sum + u.level, 0);
-    artilleryHits += rollD40Attack(artDice, artThreshold);
-  }
-
-  const totalDice = allAttackers.reduce((sum, u) => sum + u.level, 0);
-  let hits = meleeHits + artilleryHits;
-
-  // Artillery vulnerability: bonus damage per artillery defender
-  const artVulnBonus = artilleryDefenders.length * ARTILLERY_VULNERABILITY_DAMAGE;
-  hits += artVulnBonus;
-
-  // Flanking bonus damage against artillery defenders (stacks with vulnerability)
-  const flankingCols = new Set([...attackersBySquare.keys()].map(k => k.split(',')[0]));
-  const flankingArtilleryBonus = flankingCols.size >= 2 && artilleryDefenders.length > 0
-    ? flankingCols.size - 1 // +1 for 2 cols, +2 for 3 cols
-    : 0;
-  hits += flankingArtilleryBonus;
-
-  // Distribute damage among defenders
+  const hits = plan.pools.reduce((sum, pool) => sum + rollD40Attack(pool.dice, pool.threshold), 0);
   const unitDamage = distributeDamage(hits, allAttackers, defenders);
 
   // Mark only participating attackers as hasAttacked
@@ -277,24 +236,46 @@ export function attackSquare(
     }),
   };
 
+  // Losing two strength in one assault breaks a surviving regiment's formation.
+  // This is deterministic and shown in the rules; a blocked retreat stays in place.
+  const retreats: Position[] = [];
+  for (const damage of unitDamage) {
+    if (damage.destroyed || damage.damage < 2) continue;
+    const unit = getSquare(newState, target)?.units.find(u => u.id === damage.unitId);
+    if (!unit) continue;
+    const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
+    const destination = getSquare(newState, to);
+    if (!destination || destination.units.length >= MAX_UNITS_PER_SQUARE || destination.units.some(u => u.owner !== unit.owner)) continue;
+    newState = removeUnitFromSquare(newState, target, unit.id);
+    newState = addUnitToSquare(newState, to, unit);
+    retreats.push(to);
+  }
+
   return {
     state: { ...newState, actionPoints: state.actionPoints - 1 },
     attackResult: {
-      attackerSquares: fromSquares,
+      attackerIds: allAttackers.map(u => u.id),
+      attackerSquares: plan.attackerSquares,
       targetSquare: target,
       totalDice,
       threshold,
       hits,
       bonuses,
       unitDamage,
-      hasMelee: meleeAttackers.length > 0,
+      retreats,
+      hasMelee: plan.meleeDice > 0,
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },
   };
 }
 
-/** Check if either player has won (no units on grid or in reserve). */
+/** Check flag capture first, then army elimination (including reserves). */
 export function checkWinCondition(state: GameState): Player | null {
+  // A breakthrough onto the central enemy home square captures the standard.
+  for (const player of [1, 2] as const) {
+    const enemyHome = getHomeRow(player === 1 ? 2 : 1);
+    if (getSquare(state, { col: 1, row: enemyHome })?.units.some(u => u.owner === player)) return player;
+  }
   const p1OnGrid = state.grid.some(row =>
     row.some(sq => sq.units.some(u => u.owner === 1))
   );

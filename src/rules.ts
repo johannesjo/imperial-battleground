@@ -10,8 +10,7 @@ function isInBounds(pos: Position): boolean {
 function canFitInSquare(state: GameState, pos: Position, unit: Unit): boolean {
   const sq = getSquare(state, pos);
   if (!sq) return false;
-  if (sq.units.length > 0 && sq.units[0]!.owner !== unit.owner) return false;
-  return sq.units.length < MAX_UNITS_PER_SQUARE;
+  return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every(u => u.owner === unit.owner);
 }
 
 const ORTHOGONAL: readonly Position[] = [
@@ -23,16 +22,18 @@ const ORTHOGONAL: readonly Position[] = [
 
 /** Returns all valid positions a unit can move to from its current position */
 export function getValidMoves(state: GameState, unit: Unit, from: Position): Position[] {
-  if (unit.hasMoved || unit.hasAttacked) return [];
+  if (unit.owner !== state.currentPlayer || unit.hasMoved || unit.hasAttacked) return [];
 
   const moves: Position[] = [];
   const homeRow = getHomeRow(unit.owner);
+  const engaged = isEngaged(state, from, unit.owner);
+  const allowed = (pos: Position) => !engaged || !isEngaged(state, pos, unit.owner);
 
   if (unit.type === 'artillery') {
     // Artillery: 1 square, home row only
     for (const dir of ORTHOGONAL) {
       const to: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(to) && to.row === homeRow && canFitInSquare(state, to, unit)) {
+      if (isInBounds(to) && to.row === homeRow && canFitInSquare(state, to, unit) && allowed(to)) {
         moves.push(to);
       }
     }
@@ -43,7 +44,7 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
   if (unit.type === 'infantry') {
     for (const dir of ORTHOGONAL) {
       const to: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(to) && canFitInSquare(state, to, unit)) {
+      if (isInBounds(to) && canFitInSquare(state, to, unit) && allowed(to)) {
         moves.push(to);
       }
     }
@@ -54,23 +55,24 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
   if (unit.type === 'cavalry') {
     for (const dir of ORTHOGONAL) {
       const step1: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(step1) && canFitInSquare(state, step1, unit)) {
+      if (isInBounds(step1) && canFitInSquare(state, step1, unit) && allowed(step1)) {
         moves.push(step1);
-        // Second step in same direction
+        // Cavalry stops when entering enemy control.
+        if (isEngaged(state, step1, unit.owner)) continue;
         const step2: Position = { col: step1.col + dir.col, row: step1.row + dir.row };
-        if (isInBounds(step2) && canFitInSquare(state, step2, unit)) {
+        if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2)) {
           moves.push(step2);
         }
       }
       // L-shaped 2-square moves (change direction after first step)
-      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner)) {
+      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
         for (const dir2 of ORTHOGONAL) {
           if (dir2.col === -dir.col && dir2.row === -dir.row) continue; // no backtracking
           if (dir2.col === dir.col && dir2.row === dir.row) continue; // already handled
           const step2: Position = { col: step1.col + dir2.col, row: step1.row + dir2.row };
           if (
             isInBounds(step2) &&
-            canFitInSquare(state, step2, unit) &&
+            canFitInSquare(state, step2, unit) && allowed(step2) &&
             !(step2.col === from.col && step2.row === from.row) // no returning to start
           ) {
             // Avoid duplicates
@@ -93,20 +95,12 @@ export function getValidGroupMoves(state: GameState, units: Unit[], from: Positi
   if (units.length < 2) return [];
   if (units.some(u => u.hasMoved || u.hasAttacked || u.type === 'artillery')) return [];
 
-  const owner = units[0]!.owner;
-  const moves: Position[] = [];
-
-  for (const dir of ORTHOGONAL) {
-    const to: Position = { col: from.col + dir.col, row: from.row + dir.row };
-    if (!isInBounds(to)) continue;
-    const sq = getSquare(state, to);
-    if (!sq) continue;
-    if (sq.units.length > 0 && sq.units[0]!.owner !== owner) continue;
-    if (sq.units.length + units.length > MAX_UNITS_PER_SQUARE) continue;
-    moves.push(to);
-  }
-
-  return moves;
+  const candidates = getValidMoves(state, units[0]!, from);
+  return candidates.filter(to =>
+    Math.abs(to.col - from.col) + Math.abs(to.row - from.row) === 1 &&
+    units.every(unit => getValidMoves(state, unit, from).some(p => p.col === to.col && p.row === to.row)) &&
+    (getSquare(state, to)?.units.length ?? 3) + units.length <= MAX_UNITS_PER_SQUARE
+  );
 }
 
 /** Checks whether a player can deploy a unit to the given position */
@@ -116,7 +110,7 @@ export function canDeploy(state: GameState, player: Player, target: Position): b
   if (!isInBounds(target)) return false;
   const sq = getSquare(state, target);
   if (!sq) return false;
-  return sq.units.length < MAX_UNITS_PER_SQUARE;
+  return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every(u => u.owner === player);
 }
 
 function canUnitAttack(unit: Unit): boolean {
@@ -171,4 +165,10 @@ export function getValidAttacks(state: GameState, from: Position, unitId?: strin
   }
 
   return targets;
+}
+
+/** Adjacent enemy infantry/cavalry hold a line; guns do not pin units. */
+export function isEngaged(state: GameState, pos: Position, owner: Player): boolean {
+  return ORTHOGONAL.some(d => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })
+    ?.units.some(u => u.owner !== owner && u.type !== 'artillery'));
 }

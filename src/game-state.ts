@@ -77,3 +77,26 @@ export function getReserve(state: GameState, player: Player): Unit[] {
 export function getHomeRow(player: Player): number {
   return player === 1 ? 0 : 3;
 }
+
+/** Deploy a mirrored formation, leaving larger armies with reinforcements. */
+export function createBattleState(scenario: Scenario): GameState {
+  let state = createInitialState(scenario);
+  for (const player of [1, 2] as const) {
+    const army = getReserve(state, player);
+    const grandBattle = scenario.army.length > 7;
+    const deployed = grandBattle
+      ? army.filter((_, i) => [0, 1, 2, 5, 6, 7, 9, 10, 11].includes(i))
+      : army.slice(0, 6);
+    const columns = scenario.army.length === 3 ? [0, 2, 1] : [1, 0, 2, 0, 2, 1, 1, 0, 2];
+    const positions = deployed.map((_, i) => ({
+      col: player === 1 ? columns[i]! : 2 - columns[i]!,
+      row: grandBattle && i < 2 ? (player === 1 ? 1 : 2) : getHomeRow(player),
+    }));
+    const grid = state.grid.map((row, r) => row.map((sq, c) => ({
+      ...sq,
+      units: [...sq.units, ...deployed.filter((_, i) => positions[i]!.col === c && positions[i]!.row === r)],
+    })) as unknown as GridRow);
+    state = { ...state, grid, [player === 1 ? 'p1Reserve' : 'p2Reserve']: army.filter(u => !deployed.includes(u)) };
+  }
+  return state;
+}
