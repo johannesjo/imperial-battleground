@@ -66,6 +66,7 @@ let plannedMove: Position | null = null;
 let movePreview: ReturnType<typeof forecastMove> = null;
 const recording = new BattleRecording();
 let recordingFailed = false;
+let savingReplay = false;
 function recordTransition(before: GameState, after: GameState, attack?: AttackResult) {
   if (recordingFailed) return;
   try { recording.capture(before, after, attack); }
@@ -388,7 +389,9 @@ reserveButton.onclick = () => {
 const replayExport = registerPlugin<{ save(options: { data: string; filename: string }): Promise<{ cancelled: boolean }> }>('ReplayExport');
 document.getElementById('export-replay')!.onclick = async () => {
   const replay = recording.export();
-  if (!replay || recordingFailed) return;
+  if (!replay || recordingFailed || savingReplay) return;
+  // The Android picker stays open across taps; a second save request would be rejected with an error.
+  savingReplay = true; draw();
   try {
     replayBattle(replay);
     const data = JSON.stringify(replay, null, 2);
@@ -402,6 +405,7 @@ document.getElementById('export-replay')!.onclick = async () => {
     const link = document.createElement('a'); link.href = url; link.download = filename;
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { showInfo({ title: 'Replay could not be saved', summary: String(error), reasons: [], tags: [] }); }
+  finally { savingReplay = false; draw(); }
 };
 document.getElementById('inspect')!.onclick = () => showInfo(currentFeedback);
 document.getElementById('close-info')!.onclick = () => info.close();
@@ -470,6 +474,17 @@ modeButton.onclick = () => {
 const help = document.getElementById('help') as HTMLDialogElement;
 document.getElementById('rules')!.onclick = () => help.showModal();
 document.getElementById('close-help')!.onclick = () => help.close();
+const privacy = document.getElementById('privacy') as HTMLDialogElement;
+const privacyFrame = document.getElementById('privacy-frame') as HTMLIFrameElement;
+document.getElementById('privacy-link')!.onclick = event => {
+  // The Android shell opens same-site links in its only WebView, which would discard the in-memory battle.
+  if (Capacitor.getPlatform() !== 'android') return;
+  event.preventDefault();
+  privacyFrame.onload = () => privacyFrame.contentDocument?.querySelector('a[href="./"]')?.remove(); // "Back to game" would load the game inside the frame.
+  privacyFrame.src = './privacy-policy.html';
+  privacy.showModal();
+};
+document.getElementById('close-privacy')!.onclick = () => privacy.close();
 const battleSound = new BattleSound();
 let sound = false;
 const soundButton = document.getElementById('sound') as HTMLButtonElement;
@@ -487,7 +502,7 @@ document.addEventListener('pointerdown', () => battleSound.resume());
 document.addEventListener('click', event => {
   const button = (event.target as Element).closest('button');
   if (button && button !== soundButton && !button.disabled) battleSound.cue(
-    ['cancel-selection', 'return-reserve', 'undo', 'close-info', 'close-help'].includes(button.id) ? 'cancel' : 'select');
+    ['cancel-selection', 'return-reserve', 'undo', 'close-info', 'close-help', 'close-privacy'].includes(button.id) ? 'cancel' : 'select');
 });
 let announcedWinner: 1 | 2 | null = null;
 const hordeButton = document.getElementById('start-horde') as HTMLButtonElement;
@@ -808,8 +823,10 @@ function handleAction(action: GameAction) {
       if (assault?.rides.length) {
         // Cavalry ride first, one formation per animated move; the attack follows the last ride.
         const [first, ...rest] = assault.rides;
-        queuedCharge = { rides: rest, squares: assault.squares, ids: assault.ids, target: pos };
-        state = ride(state, first!);
+        const next = ride(state, first!);
+        // Queue the charge only if the ride really moved; a stale queue would fire after an unrelated animation.
+        if (next.grid !== state.grid) queuedCharge = { rides: rest, squares: assault.squares, ids: assault.ids, target: pos };
+        state = next;
         clearSelection();
         break;
       }
@@ -985,7 +1002,7 @@ function draw() {
   document.body.classList.toggle('choosing', state.phase === 'scenario-select');
   modeButton.hidden = state.phase !== 'scenario-select';
   hordeButton.hidden = state.phase !== 'scenario-select';
-  (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed;
+  (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
   speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
   undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
