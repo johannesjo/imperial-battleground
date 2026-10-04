@@ -57,16 +57,18 @@
     .mobile-only { display: none; }
     #options-menu { display: contents; }
     @media (max-width: 899px) {
-      body { height: 100dvh; padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+      body { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
       body.choosing { padding-bottom: 0; }
+      body:not(.choosing) header { margin-bottom: 104px; }
+      #command-actions #quick-formation { display: none !important; }
       header { height: 40px; padding: 0 10px; justify-content: flex-end; gap: 6px; position: relative; z-index: 3; }
       header button { padding: 7px 10px; }
       #mode { margin-right: auto; }
       .mobile-only { display: block; }
       #options-menu { display: none; position: absolute; right: 8px; top: 42px; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
-      #command-panel { position: fixed; bottom: 0; left: 0; z-index: 2; height: calc(104px + env(safe-area-inset-bottom)); max-width: none;
-        padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); grid-template-rows: 18px 30px 36px; gap: 4px; }
+      #command-panel { position: fixed; top: 40px; left: 0; z-index: 2; height: 104px; max-width: none;
+        border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 6px 10px; grid-template-rows: 18px 30px 36px; gap: 4px; }
       #command-panel #army-overview, #command-panel #tactical-tags, #command-panel #attack-breakdown, #command-panel #regiment-list,
       #command-panel #inspect, #command-panel #battle-log { display: none !important; }
       #command-title { font-size: 12px; }
@@ -74,7 +76,7 @@
       #command-actions { min-height: 36px; }
       #command-actions button { font-size: 11px; padding: 8px 10px; }
       #toggle-commands { margin-left: auto; }
-      body.commands-open #command-panel { height: auto; max-height: min(70dvh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 -12px 40px #0008; }
+      body.commands-open #command-panel { height: auto; max-height: min(70dvh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px #0008; }
       body.commands-open #command-panel #army-overview, body.commands-open #command-panel #tactical-tags,
       body.commands-open #command-panel #regiment-list, body.commands-open #command-panel #inspect,
       body.commands-open #command-panel #battle-log { display: flex !important; flex-shrink: 0; }

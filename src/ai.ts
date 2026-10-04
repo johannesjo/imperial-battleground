@@ -3,7 +3,7 @@ import { remainingHealth } from './combat';
 import { getHomeRow, getReserve, getSquare } from './game-state';
 import { canDeploy, getValidMoves } from './rules';
 import { FIGURE_HP } from './types';
-import type { AttackResult, GameState, Position } from './types';
+import type { AttackResult, GameState, GridRow, Position } from './types';
 
 function strongestAttack(state: GameState): number {
   if (!state.actionPoints) return 0;
@@ -11,6 +11,15 @@ function strongestAttack(state: GameState): number {
   const sources = squares.filter(sq => sq.units.some(u => u.owner === state.currentPlayer)).map(sq => sq.position);
   return Math.max(0, ...squares.filter(sq => sq.units.some(u => u.owner !== state.currentPlayer)).map(sq =>
     Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
+}
+
+/** Value a gun's next activation against visible targets, without spending its current one. */
+function artilleryPotential(state: GameState, id: string, from: Position): number {
+  const ready: GameState = { ...state, actionPoints: state.maxActionPoints,
+    grid: state.grid.map(row => row.map(sq => ({ ...sq, units: sq.units.map(u => u.id === id
+      ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 } : u) })) as unknown as GridRow) };
+  return Math.max(0, ...ready.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer)).map(sq =>
+    Math.min(sq.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0), previewAttack(ready, [from], sq.position, [id]).damage)));
 }
 
 /** Examine the opponent's immediate attack and move-then-attack replies. */
@@ -58,10 +67,14 @@ export function computerStep(state: GameState): { state: GameState; attackResult
   }
   for (const square of own) {
     for (const unit of square.units) {
+      const artillery = unit.type === 'artillery';
+      const previousPotential = artillery ? artilleryPotential(state, unit.id, square.position) : 0;
       for (const to of getValidMoves(state, unit, square.position)) {
         const moved = moveUnit(state, unit.id, square.position, to);
         if (checkWinCondition(moved) === state.currentPlayer) return { state: moved };
-        const distance = (pos: Position) => Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
+        const distance = (pos: Position) => artillery
+          ? Math.min(3, ...enemy.map(sq => Math.abs(sq.position.col - pos.col)))
+          : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
         const progress = distance(square.position) - distance(to);
         const enemiesNearby = enemy.filter(sq => Math.abs(sq.position.row - to.row) + Math.abs(sq.position.col - to.col) === 1);
         const support = getSquare(moved, to)!.units.reduce((sum, u) => sum + u.level, 0);
@@ -71,7 +84,8 @@ export function computerStep(state: GameState): { state: GameState; attackResult
           : getSquare(state, pos)?.terrain === 'woods' ? 0.4 : 0;
         const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) &&
           square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
-        offer(0.3 + progress * 1.4 + attackGain * 3 + terrainValue(to) - terrainValue(square.position)
+        const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
+        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + terrainValue(to) - terrainValue(square.position)
           - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0), () => ({ state: moved }));
       }
     }

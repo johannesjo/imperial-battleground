@@ -6,6 +6,7 @@ import { screenToGrid } from './renderer';
 export type GameAction =
   | { type: 'selectGrid'; col: number; row: number; unitIndex: number }
   | { type: 'selectReserve'; player: 1 | 2; unitIndex: number }
+  | { type: 'quickFormation' }
   | { type: 'endTurn' }
   | { type: 'retreat' }
   | { type: 'tap'; x: number; y: number };
@@ -45,6 +46,9 @@ export function setupInput(
         break;
       case 'reserve':
         onAction({ type: 'selectReserve', player: hit.player, unitIndex: hit.unitIndex });
+        break;
+      case 'quickFormation':
+        onAction({ type: 'quickFormation' });
         break;
       case 'endTurn':
         onAction({ type: 'endTurn' });
