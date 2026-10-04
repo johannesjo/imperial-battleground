@@ -4,9 +4,26 @@ let field: HTMLCanvasElement | null = null;
 const sprites = new Map<string, HTMLCanvasElement>();
 const shadows = new Map<string, HTMLCanvasElement>();
 const types: UnitType[] = ['infantry', 'cavalry', 'artillery'];
+// Packed regions in the 1086×1448 marching atlas: blue/red stride, then blue/red passing.
+// Explicit bounds keep long barrels inside their sprite and preserve aspect ratio.
+const MARCH_REGIONS = [
+  [[59, 29, 197, 336], [337, 50, 332, 325], [678, 105, 394, 267]],
+  [[63, 384, 184, 331], [338, 403, 330, 322], [679, 458, 394, 266]],
+  [[81, 751, 152, 323], [334, 752, 329, 323], [678, 807, 388, 273]],
+  [[85, 1098, 153, 316], [334, 1099, 329, 321], [680, 1154, 390, 265]],
+] as const;
 export const FIGURE_SLOTS = [[0, 0.02], [-0.2, -0.15], [0.2, 0.19], [-0.2, 0.25], [0.2, -0.22]] as const;
 export const volleyTime = (regiment: number, figure: number) => 0.18 + (regiment % 3) * 0.025 + figure * 0.015;
 export interface FigureMotion { kind: 'march' | 'attack'; progress: number; volleyIndex: number }
+
+/** Shared frame selection keeps each moving figure and its cast shadow in step. */
+export function figureFrame(type: UnitType, motion: FigureMotion | undefined, figure: number): number {
+  if (!motion || motion.progress <= 0 || motion.progress >= 1) return 0;
+  const t = motion.progress;
+  if (motion.kind === 'march') return 2 + Math.floor(t * 4 + figure * 0.5) % 2;
+  if (type === 'cavalry') return t > 0.18 && t < 0.62 ? Math.floor(t * 12 + figure * 0.5) % 2 : 0;
+  return t - volleyTime(motion.volleyIndex, figure) > 0.1 && t < 0.94 ? 1 : 0;
+}
 
 function load(image: HTMLImageElement, path: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -20,10 +37,12 @@ export async function loadArt(): Promise<void> {
   const terrain = new Image();
   const atlas = new Image();
   const motion = new Image();
+  const march = new Image();
   const results = await Promise.allSettled([
     load(terrain, 'battlefield-painted-v1.png'),
     load(atlas, 'troops-painted-v1.png'),
     load(motion, 'troops-painted-motion-v1.png'),
+    load(march, 'troops-painted-march-v1.png'),
   ]);
   if (results[0]!.status === 'fulfilled') {
     field = document.createElement('canvas');
@@ -32,8 +51,8 @@ export async function loadArt(): Promise<void> {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(terrain, 0, 0, field.width, field.height);
   }
-  for (const [frame, source] of [atlas, motion].entries()) {
-    if (results[frame + 1]!.status === 'fulfilled') {
+  for (const [frame, source] of [atlas, motion, march, march].entries()) {
+    if (results[Math.min(frame + 1, 3)]!.status === 'fulfilled') {
       for (const owner of [1, 2] as const) {
         types.forEach((type, column) => {
           const sprite = document.createElement('canvas');
@@ -42,8 +61,15 @@ export async function loadArt(): Promise<void> {
           const ctx = sprite.getContext('2d')!;
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(source, column * source.width / 3, (owner - 1) * source.height / 2,
-            source.width / 3, source.height / 2, 0, 0, 256, 256);
+          if (frame >= 2) {
+            const [sx, sy, width, height] = MARCH_REGIONS[(frame - 2) * 2 + owner - 1]![column]!;
+            const scale = 0.64; // Match body heights to the 256px idle/combat sprites.
+            const baseline = type === 'cavalry' ? 246 : 230;
+            ctx.drawImage(source, sx, sy, width, height, (256 - width * scale) / 2, baseline - height * scale, width * scale, height * scale);
+          } else {
+            ctx.drawImage(source, column * source.width / 3, (owner - 1) * source.height / 2,
+              source.width / 3, source.height / 2, 0, 0, 256, 256);
+          }
           sprites.set(`${owner}-${type}-${frame}`, sprite);
           // Use the actual sprite alpha, so boots, wheels and horses cast distinct shadows.
           const shadow = document.createElement('canvas'); shadow.width = sprite.width; shadow.height = sprite.height;
@@ -76,8 +102,9 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
   // Fixed slots keep survivors in place when their neighbours fall.
   const figureSize = Math.round(size * 0.55);
   // Cast all shadows first, onto the ground, not across the next figure's body.
-  const shadow = shadows.get(`${owner}-${type}-0`);
-  if (shadow) for (let i = 0; i < strength; i++) {
+  for (let i = 0; i < strength; i++) {
+    const shadow = shadows.get(`${owner}-${type}-${figureFrame(type, motion, i)}`) ?? shadows.get(`${owner}-${type}-0`);
+    if (!shadow) continue;
     const [x, y] = FIGURE_SLOTS[i]!;
     ctx.save();
     ctx.translate(x * size, y * size + figureSize * 0.41);
@@ -92,21 +119,21 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     const fallen = i >= strength;
     if (fallen && (!casualties || i >= strength + casualties.count || casualties.progress >= 1)) continue;
     const [x, y] = FIGURE_SLOTS[i]!;
-    let frame = 0;
+    const frame = fallen ? 0 : figureFrame(type, motion, i);
     ctx.save();
     ctx.translate(Math.round(x! * size), Math.round(y! * size));
     if (motion && !fallen) {
       const t = motion.progress;
-      if (type === 'cavalry') {
-        if (t > 0 && t < 1 && (motion.kind === 'march' || (t > 0.18 && t < 0.62))) {
-          frame = Math.floor(t * 12 + i * 0.5) % 2;
-          ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 12 + i)) * size * 0.035);
-        }
-      } else if (motion.kind === 'attack') {
+      if (motion.kind === 'march') {
+        const stride = Math.sin(t * Math.PI * 4 + i * Math.PI * 0.5);
+        const lift = type === 'artillery' ? 0.006 : type === 'cavalry' ? 0.025 : 0.018;
+        ctx.translate(0, -Math.abs(stride) * size * lift);
+      } else if (type === 'cavalry') {
+        if (t > 0.18 && t < 0.62) ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 12 + i)) * size * 0.035);
+      } else {
         const sinceShot = t - volleyTime(motion.volleyIndex, i);
-        frame = sinceShot > 0.1 && t < 0.94 ? 1 : 0;
         if (sinceShot >= 0 && sinceShot < 0.1) ctx.translate(Math.sin(sinceShot / 0.1 * Math.PI) * size * (type === 'artillery' ? 0.08 : 0.04), 0);
-      } else if (type === 'infantry') ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 8 + i)) * size * 0.025);
+      }
     }
     if (fallen) {
       ctx.globalAlpha *= 1 - casualties!.progress;
@@ -141,9 +168,9 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
   ctx.restore();
 }
 
-/** Shared by sprite rendering and pointer hit testing. Coordinates are relative to a cell. */
+/** Shared formation centers; visible figures keep the same scale at every stack size. */
 export function regimentLayout(count: number): Array<{ x: number; y: number; size: number }> {
-  if (count === 1) return [{ x: 0.5, y: 0.52, size: 0.56 }];
-  if (count === 2) return [{ x: 0.25, y: 0.43, size: 0.56 }, { x: 0.75, y: 0.61, size: 0.56 }];
-  return [{ x: 0.25, y: 0.35, size: 0.56 }, { x: 0.75, y: 0.35, size: 0.56 }, { x: 0.5, y: 0.73, size: 0.56 }];
+  if (count === 1) return [{ x: 0.5, y: 0.52, size: 0.46 }];
+  if (count === 2) return [{ x: 0.25, y: 0.43, size: 0.46 }, { x: 0.75, y: 0.61, size: 0.46 }];
+  return [{ x: 0.25, y: 0.35, size: 0.46 }, { x: 0.75, y: 0.35, size: 0.46 }, { x: 0.5, y: 0.73, size: 0.46 }];
 }

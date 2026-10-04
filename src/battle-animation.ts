@@ -18,6 +18,7 @@ export interface TroopPose {
   opacity: number;
   casualties?: { count: number; progress: number };
   motion?: FigureMotion;
+  facingRight?: boolean;
 }
 export const IMPACT_TIME = 0.48;
 export const BATTLE_DURATION = 2400;
@@ -85,7 +86,6 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
         }
       }
     }
-    if (!attack && (start.x !== end.x || start.y !== end.y)) y -= Math.abs(Math.sin(t * Math.PI * 6)) * 0.025;
     if (attack?.attackerIds.includes(id)) {
       const pulse = Math.sin(clamp((t - 0.18) / 0.44) * Math.PI);
       const dx = targetX - start.x, dy = targetY - start.y;
@@ -96,10 +96,13 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     }
     const unit = attack && t < IMPACT_TIME ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
     const losses = start.unit.level - unit.level;
-    result.push({ ...start, unit, x, y, size: start.size + (end.size - start.size) * travel, opacity,
+    const moving = !!newPose && (start.x !== end.x || start.y !== end.y);
+    const marchProgress = attack ? (t - 0.62) / 0.3 : t;
+    const marching = moving && marchProgress > 0 && marchProgress < 1;
+    result.push({ ...start, unit, x, y, facingRight: marching && Math.abs(end.x - start.x) > 0.01 ? end.x > start.x : undefined, size: start.size + (end.size - start.size) * travel, opacity,
       casualties: losses > 0 ? { count: losses, progress: clamp((t - IMPACT_TIME) / 0.28) } : undefined,
       motion: attack?.attackerIds.includes(id) ? { kind: 'attack', progress: t, volleyIndex: attack.attackerIds.indexOf(id) }
-        : !attack && (start.x !== end.x || start.y !== end.y) ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined });
+        : marching ? { kind: 'march', progress: marchProgress, volleyIndex: 0 } : undefined });
   }
   return result;
 }

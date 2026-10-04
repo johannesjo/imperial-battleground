@@ -278,7 +278,7 @@ function drawTopLabel(ctx: CanvasRenderingContext2D, text: string, color: string
 function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePreview, x: number, y: number, cellSize: number, planned = false, rowHeight = cellSize * GROUND_SCALE): void {
   y += rowHeight - cellSize;
   if (preview.type === 'move') {
-    drawBottomLabel(ctx, 'MOVE', '#fff', x, y, cellSize);
+    drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
     const lines = [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, `${preview.retreatCount ? `${preview.retreatCount} fall back` : 'No fallback'}`];
     if (planned && preview.pools?.length) {
@@ -562,7 +562,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     }
     ctx.globalAlpha = pose.opacity * (selected ? 1 : spent ? 0.65 : selectedUnitIds.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
-    drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, (unit.owner === 2) !== flipped, unit.level, pose.casualties, pose.motion,
+    drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facingRight ?? ((unit.owner === 2) !== flipped), unit.level, pose.casualties, pose.motion,
       outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
     if (unit.id === frontId) {
       ctx.fillStyle = '#17241deb'; ctx.strokeStyle = '#f8d58b'; ctx.lineWidth = 1.5;
@@ -621,14 +621,64 @@ function gridCellScreen(
   return boardToScreen(rc, displayCol, GRID_ROWS - 1 - displayRow);
 }
 
+/** Black-powder smoke expands quickly, then drifts and thins through the reload. */
+function renderPowderSmoke(ctx: CanvasRenderingContext2D, x: number, y: number, age: number, scale: number, cannon: boolean): void {
+  if (age < 0 || age >= 1) return;
+  ctx.save();
+  const spread = Math.sqrt(age);
+  ctx.globalAlpha = 0.65 * Math.pow(1 - age, 1.3);
+  for (let puff = 0; puff < (cannon ? 7 : 5); puff++) {
+    const radius = ((cannon ? 5 : 3) + spread * (cannon ? 15 : 10)) * scale;
+    const sx = x + (spread * ((puff * 17) % 23 - 8) + age * 12) * scale;
+    const sy = y - (spread * 12 + age * 14 + ((puff * 11) % 9 - 4) * spread) * scale;
+    const haze = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
+    haze.addColorStop(0, '#f1ede1ee'); haze.addColorStop(0.5, '#d6d5c9b0'); haze.addColorStop(1, '#c2c9ba00');
+    ctx.fillStyle = haze; ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Round shot strikes the ground with a brief flash, kicked-up dirt and lingering dust. */
+function renderCannonImpact(ctx: CanvasRenderingContext2D, x: number, y: number, age: number, scale: number): void {
+  if (age < 0 || age >= 1) return;
+  ctx.save();
+  ctx.globalAlpha = (1 - age) * 0.8;
+  ctx.fillStyle = '#3e3327';
+  ctx.beginPath(); ctx.ellipse(x, y + 2 * scale, (4 + age * 5) * scale, 2 * scale, 0, 0, Math.PI * 2); ctx.fill();
+  if (age < 0.18) {
+    const radius = (5 + age * 35) * scale;
+    const flash = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    flash.addColorStop(0, '#ffedb2'); flash.addColorStop(0.35, '#e6b16aac'); flash.addColorStop(1, '#dca35a00');
+    ctx.fillStyle = flash; ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
+  }
+  for (let grain = 0; grain < 9; grain++) {
+    const angle = grain * 2.4;
+    const spread = Math.min(1, age * 2.5);
+    const dx = Math.cos(angle) * (10 + grain * 1.7) * spread * scale;
+    const dy = Math.sin(angle) * 8 * spread * scale - Math.sin(spread * Math.PI) * (9 + grain) * scale;
+    ctx.fillStyle = grain % 2 ? '#70603e' : '#b5a17c';
+    ctx.fillRect(x + dx, y + dy, 2 * scale, 2 * scale);
+  }
+  for (let puff = 0; puff < 4; puff++) {
+    const radius = (5 + Math.sqrt(age) * 17) * scale;
+    const sx = x + (puff - 1.5) * age * 14 * scale, sy = y - age * (12 + puff * 3) * scale;
+    const dust = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
+    dust.addColorStop(0, '#b7a57a90'); dust.addColorStop(0.55, '#aa99776a'); dust.addColorStop(1, '#9b906e00');
+    ctx.fillStyle = dust; ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
 /** Gunfire comes from participating regiments, never every unit in the source square. */
 function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: number, gridTop: number, flipped: boolean): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   const result = animation.attack!;
   const before = troopPoses(animation.before, flipped);
   const moving = new Map(animatedTroops(animation, t, flipped).map(p => [p.unit.id, p]));
-  const target = gridCellScreen(rc, result.targetSquare, gridTop, flipped);
-  const tx = target.x + cellSize / 2, ty = target.y + cellSize * GROUND_SCALE / 2;
+  const target = boardToScreen(rc, (flipped ? 2 - result.targetSquare.col : result.targetSquare.col) + 0.5,
+    (flipped ? result.targetSquare.row : 3 - result.targetSquare.row) + 0.58);
+  const tx = target.x, ty = target.y;
+  const effectScale = Math.max(0.8, Math.min(1.6, cellSize / 140));
   ctx.save();
   for (const [index, id] of result.attackerIds.entries()) {
     const pose = moving.get(id) ?? before.get(id);
@@ -643,7 +693,9 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       const muzzleX = x + (facesRight ? 1 : -1) * pose.size * cellSize * 0.55 * 0.34;
       const muzzleY = y - pose.size * cellSize * 0.55 * (pose.unit.type === 'artillery' ? 0.1 : 0.18);
       const shotAt = volleyTime(index, figure);
-      const firing = (t - shotAt) / (IMPACT_TIME - shotAt);
+      // Musket balls cross the field in about 100 ms at normal playback speed.
+      const travelTime = pose.unit.type === 'infantry' ? 0.045 : IMPACT_TIME - shotAt;
+      const firing = (t - shotAt) / travelTime;
       if (pose.unit.type === 'cavalry') {
         if (t > 0.25 && t < 0.55) {
           ctx.strokeStyle = '#fff2bc'; ctx.lineWidth = 2;
@@ -657,24 +709,23 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
         ctx.fillStyle = '#f9bc4b'; ctx.fillRect(muzzleX - flash, muzzleY - 3, flash * 2, 6);
         ctx.fillStyle = '#fff1b1'; ctx.fillRect(muzzleX - 3, muzzleY - flash, 6, flash * 2);
       }
-      if (firing >= 0 && t < 0.78) {
-        const smoke = Math.min(1, firing);
-        for (let puff = 0; puff < (cannon ? 8 : 5); puff++) {
-          ctx.globalAlpha = Math.max(0, (0.78 - t) * 0.9);
-          const size = (cannon ? 7 : 4) + smoke * 6;
-          const sx = muzzleX + ((puff * 17) % 23 - 11) * smoke;
-          const sy = muzzleY - smoke * 18 + ((puff * 11) % 13 - 6);
-          const haze = ctx.createRadialGradient(sx, sy, 0, sx, sy, size);
-          haze.addColorStop(0, '#e4e0d3cc'); haze.addColorStop(0.6, '#c2c2b580'); haze.addColorStop(1, '#b9beae00');
-          ctx.fillStyle = haze; ctx.beginPath(); ctx.arc(sx, sy, size, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.globalAlpha = 1;
+      renderPowderSmoke(ctx, muzzleX, muzzleY, (t - shotAt) / (0.98 - shotAt), effectScale, cannon);
+      // Each ball has its own fixed landing point, shared by its trajectory and impact.
+      const landX = tx + (cannon ? ((figure + index) % 5 - 2) * cellSize * 0.035 : 0);
+      const landY = ty + (cannon ? (figure % 3 - 1) * cellSize * 0.035 : 0);
+      if (cannon) renderCannonImpact(ctx, landX, landY, (t - IMPACT_TIME) / (1 - IMPACT_TIME), effectScale);
+      if (!cannon && firing > 1 && firing < 1.7) {
+        ctx.save(); ctx.globalAlpha = (1.7 - firing) / 0.7;
+        ctx.fillStyle = '#d6c9a0';
+        ctx.beginPath(); ctx.arc(landX, landY, (2 + (firing - 1) * 5) * effectScale, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
       }
       if (firing >= 0 && firing <= 1) {
-        const px = muzzleX + (tx - muzzleX) * firing;
-        const py = muzzleY + (ty - muzzleY) * firing - (cannon ? Math.sin(firing * Math.PI) * cellSize * 0.16 : 0);
+        const px = muzzleX + (landX - muzzleX) * firing;
+        const py = muzzleY + (landY - muzzleY) * firing - (cannon ? Math.sin(firing * Math.PI) * cellSize * 0.16 : 0);
         if (cannon) {
-          ctx.fillStyle = '#1e241e'; ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
+          ctx.fillStyle = '#20231f'; ctx.beginPath(); ctx.arc(px, py, 2.5 * effectScale, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#777967'; ctx.beginPath(); ctx.arc(px - effectScale, py - effectScale, effectScale, 0, Math.PI * 2); ctx.fill();
         } else {
           ctx.strokeStyle = '#fff3b9'; ctx.lineWidth = 1.5;
           ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx / length * 12, py - dy / length * 12); ctx.stroke();
@@ -957,7 +1008,9 @@ export function screenToGrid(
       const center = boardToScreen(rc, displayCol + slot.x, displayRow + slot.y);
       const dx = (screenX - center.x) / cellSize, dy = (screenY - center.y) / cellSize;
       const distance = dx * dx + dy * dy;
-      if (Math.abs(dx) <= slot.size * 0.47 && Math.abs(dy) <= slot.size * 0.5 && distance < nearest) {
+      // Compact selection bounds leave generous ground for moving into occupied tiles.
+      const hitSize = 1 / 3;
+      if (Math.abs(dx) <= hitSize * 0.47 && Math.abs(dy) <= hitSize * 0.5 && distance < nearest) {
         nearest = distance;
         unitIndex = i;
       }
