@@ -449,18 +449,18 @@ function isEngaged(state, pos, owner) {
 
 // src/horde.ts
 var CARDS = [
-  { id: "infantry-power", title: "Drilled Infantry", description: "+3 damage per figure for all infantry, new recruits too." },
+  { id: "infantry-power", title: "Drilled Musketeers", description: "+3 damage per figure for all musketeers, new recruits too." },
   { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
   { id: "artillery-power", title: "Improved Guns", description: "+3 damage per figure for all guns, new recruits too." },
-  { id: "figures", title: "Expanded Regiments", description: "+1 figure for every regiment, new recruits too. Max 5." },
-  { id: "infantry-reinforcements", title: "Fresh Infantry", description: "2 infantry regiments join." },
+  { id: "figures", title: "Expanded Regiments", description: "+1 figure for every regiment, new recruits too. Max 5 figures." },
+  { id: "infantry-reinforcements", title: "Fresh Musketeers", description: "2 musketeer regiments join." },
   { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "1 cavalry and 1 field gun join." },
   { id: "orders", title: "Staff Officers", description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
   { id: "guard-cavalry", title: "Guard Cuirassiers", description: "An Elite heavy cavalry regiment joins. Once per run." },
   { id: "artillery-reinforcements", title: "Grand Battery", description: "2 field guns join." },
-  { id: "conscript-reinforcements", title: "Conscription", description: "3 one-figure infantry regiments join. Numbers, not quality." },
+  { id: "conscript-reinforcements", title: "Conscription", description: "3 one-figure musketeer regiments join. Numbers, not quality." },
   { id: "barrage", title: "Opening Barrage", description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
-  { id: "canister", title: "Canister Shot", description: `Guns deal ${CANISTER_POWER} damage per figure at point-blank range, up from 6.` }
+  { id: "canister", title: "Canister Shot", description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` }
 ];
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
@@ -682,17 +682,17 @@ function previewAttack(state, fromSquares, target, unitIds) {
       const training = troopPowerBonus(unit);
       if (training) {
         unitPower += training;
-        modifiers.push(`training +${training}`);
+        modifiers.push(`Horde rank & upgrades +${training}`);
       }
       pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
   if (square && allAttackers.some((u) => u.type === "cavalry"))
-    roleNotes.push(`Infantry square: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
+    roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
   if (square && allAttackers.some((u) => u.type === "artillery"))
-    roleNotes.push(`Infantry square: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
+    roleNotes.push(`Square formation: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some((p) => p.modifiers.includes(`canister ${CANISTER_POWER}`)))
-    roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
+    roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
   if (pools.some((p) => p.modifiers.includes("woods prevent charge bonus")))
     roleNotes.push("Woods at either end prevent the cavalry charge bonus.");
   if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
@@ -1039,8 +1039,8 @@ function refereeTurn(initial, blue, red, turns, proposed) {
   return applyTurn(reconstructBattle(initial, blue, red, turns), proposed).state;
 }
 export {
-  RULES_VERSION,
-  rankedInitialState,
+  validateRankedReveal,
   refereeTurn,
-  validateRankedReveal
+  rankedInitialState,
+  RULES_VERSION
 };
