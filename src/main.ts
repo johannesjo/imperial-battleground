@@ -16,7 +16,7 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
-import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime } from './renderer';
+import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
@@ -26,7 +26,7 @@ import type { HordeRun } from './horde';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = pixelRatio();
   const bounds = document.getElementById('stage')!.getBoundingClientRect();
   canvas.width = bounds.width * dpr;
   canvas.height = bounds.height * dpr;
@@ -684,14 +684,14 @@ function handleAction(action: GameAction) {
         break;
       }
 
-      // If units selected and tapping a valid move target, anywhere in that square (including on
-      // friendly troops already there) plans the move. While assembling an assault, tapping a
-      // friendly regiment still adds it to the attack instead.
+      // Tapping open ground (or the MOVE HERE label) in a valid destination previews the move.
+      // Tapping a friendly regiment there selects it, so groups and assaults can still be built
+      // across squares; once the move is previewed, a tap anywhere in that square confirms it.
       if (selectedUnitIds.length >= 1 && selectedSquares.length === 1 && validMoves.some(m => samePos(m, pos))) {
         const targetSq = getSquare(state, pos);
         const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
         const tappedExistingUnit = friendlyUnits[action.unitIndex];
-        if (!tappedExistingUnit || !plannedTarget) {
+        if (!tappedExistingUnit || (plannedMove && samePos(plannedMove, pos))) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
@@ -854,9 +854,12 @@ function needsAnimation(): boolean {
   if (validMoves.length > 0 || validAttacks.length > 0) return true;
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') return true;
   if (state.phase === 'game-over') return true;
-  if (state.phase === 'scenario-select') return true;
   return false;
 }
+
+// Highlights and banners only pulse gently, so idle redraws are throttled to save battery.
+const IDLE_FRAME_MS = 1000 / 20;
+let lastIdleFrame = 0;
 
 function startAnimLoop(): void {
   if (animLoopRunning) return;
@@ -873,9 +876,11 @@ function animTick(timestamp: number): void {
     activeAnimation = null;
     launchQueuedCharge();
     computeSquarePreviews();
+    draw();
+  } else if (activeAnimation || timestamp - lastIdleFrame >= IDLE_FRAME_MS) {
+    lastIdleFrame = timestamp;
+    draw();
   }
-
-  draw();
 
   if (needsAnimation()) {
     requestAnimationFrame(animTick);
@@ -941,8 +946,6 @@ setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
   p2: state.p2Reserve.length,
 }), () => state.phase === 'scenario-select', () => deploymentView(state));
 draw();
-// Start animation loop for initial screen (scenario select has subtle effects)
-startAnimLoop();
 
 void loadArt().then(draw);
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);

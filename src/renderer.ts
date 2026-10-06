@@ -19,6 +19,9 @@ import {
 export let animTime = 0;
 export function setAnimTime(t: number): void { animTime = t; }
 
+/** Pixel density for the canvas, capped at 2: sharper 3× screens cost more than twice the fill work for no visible gain. */
+export function pixelRatio(): number { return Math.min(2, window.devicePixelRatio || 1); }
+
 export interface RenderContext {
   deployment: boolean;
   mobile: boolean;
@@ -37,7 +40,7 @@ export interface RenderContext {
 
 export function createRenderContext(canvas: HTMLCanvasElement, deployment = false): RenderContext {
   const ctx = canvas.getContext('2d')!;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = pixelRatio();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const w = canvas.width / dpr;
@@ -1137,6 +1140,10 @@ export function screenToGrid(
     const row = flipped ? displayRow : GRID_ROWS - 1 - displayRow;
     const units = state?.grid[row]?.[col]?.units ?? [];
     const layout = regimentLayout(units.length);
+    // The bottom strip holds the MOVE HERE label (sized as in drawBottomLabel), so it always counts as open ground.
+    const labelCell = cellSize * (0.9 + 0.1 * (displayRow + 0.5) / GRID_ROWS);
+    const labelTop = boardToScreen(rc, displayCol + 0.5, displayRow + 1).y - clamp(labelCell * 0.14, 12, 16) - 6;
+    if (screenY >= labelTop) return { type: 'grid', pos: { col, row }, unitIndex: -1 };
     let unitIndex = -1;
     let nearest = Infinity;
     layout.slice(0, units.length).forEach((slot, i) => {
