@@ -47,10 +47,10 @@ export function getArtilleryThreshold(distance: number): number {
 }
 
 /** Roll totalDice d40s and count hits (roll <= threshold). */
-export function rollD40Attack(totalDice: number, threshold: number): number {
+export function rollD40Attack(totalDice: number, threshold: number, random = Math.random): number {
   let hits = 0;
   for (let i = 0; i < totalDice; i++) {
-    const roll = Math.floor(Math.random() * D40) + 1; // 1-40
+    const roll = Math.floor(random() * D40) + 1; // 1-40
     if (roll <= threshold) {
       hits++;
     }
@@ -62,14 +62,15 @@ export function rollD40Attack(totalDice: number, threshold: number): number {
 export function distributeDamage(
   totalHits: number,
   _attackers: Unit[],
-  defenders: Unit[]
+  defenders: Unit[],
+  random = Math.random
 ): Array<{ unitId: string; damage: number; destroyed: boolean }> {
   const defenderState = defenders.map(d => ({ id: d.id, remainingHp: d.level, totalDmg: 0 }));
 
   for (let i = 0; i < totalHits; i++) {
     const alive = defenderState.filter(d => d.remainingHp > 0);
     if (alive.length === 0) break;
-    const target = alive[Math.floor(Math.random() * alive.length)]!;
+    const target = alive[Math.floor(random() * alive.length)]!;
     target.remainingHp -= 1;
     target.totalDmg += 1;
   }

@@ -1,5 +1,6 @@
 import { isEngaged } from './rules';
 import { regimentLayout } from './art';
+import type { FigureMotion } from './art';
 import type { AttackResult, GameState, Unit } from './types';
 
 export interface BattleAnimation {
@@ -16,6 +17,7 @@ export interface TroopPose {
   size: number;
   opacity: number;
   casualties?: { count: number; progress: number };
+  motion?: FigureMotion;
 }
 export const IMPACT_TIME = 0.48;
 export const BATTLE_DURATION = 2400;
@@ -42,7 +44,7 @@ export function battlePhase(animation: BattleAnimation, progress: number): strin
   if (progress < 0.18) return 'Taking aim';
   if (progress < IMPACT_TIME) return 'Volley & charge';
   if (progress < 0.67) return 'Impact';
-  return 'Casualties & fallback';
+  return 'Reload & fallback';
 }
 
 /** Pure timeline: casualties remain visible until impact; retreat follows the volley. */
@@ -95,7 +97,9 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const unit = attack && t < IMPACT_TIME ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
     const losses = start.unit.level - unit.level;
     result.push({ ...start, unit, x, y, size: start.size + (end.size - start.size) * travel, opacity,
-      casualties: losses > 0 ? { count: losses, progress: clamp((t - IMPACT_TIME) / 0.28) } : undefined });
+      casualties: losses > 0 ? { count: losses, progress: clamp((t - IMPACT_TIME) / 0.28) } : undefined,
+      motion: attack?.attackerIds.includes(id) ? { kind: 'attack', progress: t, volleyIndex: attack.attackerIds.indexOf(id) }
+        : !attack && (start.x !== end.x || start.y !== end.y) ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined });
   }
   return result;
 }

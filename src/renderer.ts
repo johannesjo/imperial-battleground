@@ -2,8 +2,8 @@
 import type { GameState, Player, Position, Scenario, SquarePreview, UnitType } from './types';
 import { animatedTroops, troopPoses, IMPACT_TIME } from './battle-animation';
 import type { BattleAnimation, TroopPose } from './battle-animation';
-import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentLayout } from './art';
+import { coordinate, chanceLabel } from './feedback';
+import { drawTerrain, drawRegiment, regimentLayout, FIGURE_SLOTS, volleyTime } from './art';
 import { GRID_COLS, GRID_ROWS } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
@@ -272,8 +272,21 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const expected = preview.expectedDamage ?? 0;
-    drawBottomLabel(ctx, `≈${expected.toFixed(1)} hits`, '#ffe2a0', x, y, cellSize);
+    const range = preview.casualtyRange ?? [0, 0];
+    const lines = [`${range[0]}–${range[1]} losses likely`, `${chanceLabel(preview.fallbackChancePct ?? 0)} fallback`];
+    const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +15 pts'
+      : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −10 pts'
+      : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +10 pts'
+      : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
+    if (note) lines.push(note);
+    const fontSize = Math.max(7, Math.min(10, cellSize / 11));
+    const h = lines.length * (fontSize + 3) + 4;
+    ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
+    ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    lines.forEach((line, i) => {
+      ctx.fillStyle = i === 0 ? '#fff1ca' : '#ddc898';
+      ctx.fillText(line, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3));
+    });
   } else if (preview.type === 'selected') {
     const meleeDice = preview.meleeDice ?? 0;
     const artDice = preview.artilleryDice ?? 0;
@@ -363,7 +376,7 @@ function renderGrid(
   const gridHeight = cellSize * GRID_ROWS;
   drawTerrain(ctx, gridOffsetX - cellSize * 0.18, gridTop - cellSize * 0.16,
     gridWidth + cellSize * 0.36, gridHeight + cellSize * 0.32);
-  ctx.fillStyle = '#161c1512';
+  ctx.fillStyle = '#81845db0';
   ctx.fillRect(gridOffsetX, gridTop, gridWidth, gridHeight);
 
   for (let r = 0; r < GRID_ROWS; r++) {
@@ -373,6 +386,23 @@ function renderGrid(
 
       const x = gridOffsetX + displayCol * cellSize;
       const y = gridTop + (GRID_ROWS - 1 - displayRow) * cellSize;
+      const terrain = state.grid[r]![c]!.terrain;
+      if (terrain === 'woods') {
+        ctx.fillStyle = '#3e604b60'; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+        // Border groves leave the formation's center clear.
+        for (const side of [0, 1]) for (let tree = 0; tree < 3; tree++) {
+          const tx = x + (side ? cellSize - 13 : 5), ty = y + 26 + tree * cellSize * 0.2;
+          ctx.fillStyle = '#61482d'; ctx.fillRect(tx + 4, ty + 9, 3, 8);
+          ctx.fillStyle = '#284739'; ctx.fillRect(tx, ty + 3, 12, 9); ctx.fillRect(tx + 3, ty, 7, 15);
+          ctx.fillStyle = '#77905a'; ctx.fillRect(tx + 2, ty + 3, 5, 4);
+        }
+      } else if (terrain === 'hill') {
+        ctx.fillStyle = '#b49a6355'; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+        ctx.strokeStyle = '#d4bf8780'; ctx.lineWidth = 2;
+        for (const inset of [0.12, 0.25]) {
+          ctx.beginPath(); ctx.ellipse(x + cellSize / 2, y + cellSize * 0.58, cellSize * (0.5 - inset), cellSize * (0.38 - inset / 2), -0.2, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
 
       // Move/attack overlays
       const isMove = validMoves.some(p => p.col === c && p.row === r);
@@ -424,6 +454,13 @@ function renderGrid(
       ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       ctx.fillStyle = '#142119b0'; ctx.fillRect(x + 3, y + 3, 20, 12);
       ctx.fillStyle = '#d7d4ae'; ctx.fillText(coordinate({ col: c, row: r }), x + 5, y + 4);
+      if (terrain && terrain !== 'plain') {
+        const label = terrain === 'woods' ? 'WOODS −10%' : 'HILL +10%';
+        ctx.font = monoFont(Math.max(7, Math.min(9, cellSize / 12)), 'bold'); ctx.textAlign = 'right';
+        const w = ctx.measureText(label).width;
+        ctx.fillStyle = '#17251ee0'; ctx.fillRect(x + cellSize - w - 7, y + 3, w + 4, 12);
+        ctx.fillStyle = '#f0e3b7'; ctx.fillText(label, x + cellSize - 5, y + 5);
+      }
 
     }
   }
@@ -496,7 +533,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
       ctx.fillStyle = '#78f3ff'; ctx.fill();
     }
     ctx.globalAlpha = pose.opacity * (selected ? 1 : spent ? 0.65 : selectedUnitIds.length ? 0.75 : 1);
-    drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, (unit.owner === 2) !== flipped, unit.level, pose.casualties);
+    drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, (unit.owner === 2) !== flipped, unit.level, pose.casualties, pose.motion);
     ctx.globalAlpha = pose.opacity;
     const hpY = Math.min(gridTop + cellSize * GRID_ROWS - 7, cy + size * 0.43);
     if (spent) {
@@ -534,44 +571,49 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
   for (const [index, id] of result.attackerIds.entries()) {
     const pose = moving.get(id) ?? before.get(id);
     if (!pose) continue;
-    const x = gridOffsetX + pose.x * cellSize, y = gridTop + pose.y * cellSize;
-    const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
     const facesRight = (pose.unit.owner === 2) !== flipped;
-    const muzzleX = x + (facesRight ? 1 : -1) * pose.size * cellSize * 0.34;
-    const muzzleY = y - pose.size * cellSize * (pose.unit.type === 'artillery' ? 0.1 : 0.18);
-    const firing = (t - 0.18 - (index % 3) * 0.025) / 0.24;
-    if (pose.unit.type === 'cavalry') {
-      if (t > 0.25 && t < 0.55) {
-        ctx.strokeStyle = '#fff2bc'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(x - 5, y - 12); ctx.lineTo(x + 7, y + 2); ctx.stroke();
+    for (let figure = 0; figure < pose.unit.level; figure++) {
+      const slot = FIGURE_SLOTS[figure]!;
+      const x = gridOffsetX + (pose.x + slot[0] * pose.size * (facesRight ? -1 : 1)) * cellSize;
+      const y = gridTop + (pose.y + slot[1] * pose.size) * cellSize;
+      const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
+      const muzzleX = x + (facesRight ? 1 : -1) * pose.size * cellSize * 0.55 * 0.34;
+      const muzzleY = y - pose.size * cellSize * 0.55 * (pose.unit.type === 'artillery' ? 0.1 : 0.18);
+      const shotAt = volleyTime(index, figure);
+      const firing = (t - shotAt) / (IMPACT_TIME - shotAt);
+      if (pose.unit.type === 'cavalry') {
+        if (t > 0.25 && t < 0.55) {
+          ctx.strokeStyle = '#fff2bc'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x - 5, y - 12); ctx.lineTo(x + 7, y + 2); ctx.stroke();
+        }
+        continue;
       }
-      continue;
-    }
-    const cannon = pose.unit.type === 'artillery';
-    if (firing >= 0 && firing < 0.38) {
-      const flash = cannon ? 10 : 6;
-      ctx.fillStyle = '#f9bc4b'; ctx.fillRect(muzzleX - flash, muzzleY - 3, flash * 2, 6);
-      ctx.fillStyle = '#fff1b1'; ctx.fillRect(muzzleX - 3, muzzleY - flash, 6, flash * 2);
-    }
-    if (firing >= 0 && t < 0.78) {
-      const smoke = Math.min(1, firing);
-      for (let puff = 0; puff < (cannon ? 8 : 5); puff++) {
-        ctx.globalAlpha = Math.max(0, (0.78 - t) * 0.9);
-        const size = (cannon ? 7 : 4) + smoke * 6;
-        ctx.fillStyle = puff % 2 ? '#dfdbc1' : '#aaa996';
-        ctx.fillRect(Math.round(muzzleX + ((puff * 17) % 23 - 11) * smoke),
-          Math.round(muzzleY - smoke * 15 + ((puff * 11) % 13 - 6)), size, size);
+      const cannon = pose.unit.type === 'artillery';
+      if (t >= shotAt && t < shotAt + 0.035) {
+        const flash = cannon ? 6 : 3;
+        ctx.fillStyle = '#f9bc4b'; ctx.fillRect(muzzleX - flash, muzzleY - 3, flash * 2, 6);
+        ctx.fillStyle = '#fff1b1'; ctx.fillRect(muzzleX - 3, muzzleY - flash, 6, flash * 2);
       }
-      ctx.globalAlpha = 1;
-    }
-    if (firing >= 0 && firing <= 1) {
-      const px = muzzleX + (tx - muzzleX) * firing;
-      const py = muzzleY + (ty - muzzleY) * firing - (cannon ? Math.sin(firing * Math.PI) * cellSize * 0.16 : 0);
-      if (cannon) {
-        ctx.fillStyle = '#1e241e'; ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
-      } else {
-        ctx.strokeStyle = '#fff3b9'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx / length * 12, py - dy / length * 12); ctx.stroke();
+      if (firing >= 0 && t < 0.78) {
+        const smoke = Math.min(1, firing);
+        for (let puff = 0; puff < (cannon ? 8 : 5); puff++) {
+          ctx.globalAlpha = Math.max(0, (0.78 - t) * 0.9);
+          const size = (cannon ? 7 : 4) + smoke * 6;
+          ctx.fillStyle = puff % 2 ? '#dfdbc1' : '#aaa996';
+          ctx.fillRect(Math.round(muzzleX + ((puff * 17) % 23 - 11) * smoke),
+            Math.round(muzzleY - smoke * 15 + ((puff * 11) % 13 - 6)), size, size);
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (firing >= 0 && firing <= 1) {
+        const px = muzzleX + (tx - muzzleX) * firing;
+        const py = muzzleY + (ty - muzzleY) * firing - (cannon ? Math.sin(firing * Math.PI) * cellSize * 0.16 : 0);
+        if (cannon) {
+          ctx.fillStyle = '#1e241e'; ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
+        } else {
+          ctx.strokeStyle = '#fff3b9'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx / length * 12, py - dy / length * 12); ctx.stroke();
+        }
       }
     }
   }

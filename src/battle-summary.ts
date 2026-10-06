@@ -1,0 +1,33 @@
+import { confirmHandoff, endTurn } from './actions';
+import { getReserve, getHomeRow, getSquare } from './game-state';
+import { getValidMoves } from './rules';
+import type { GameState, Player } from './types';
+
+export function armyTotals(state: GameState, player: Player) {
+  const field = state.grid.flat().flatMap(sq => sq.units).filter(u => u.owner === player);
+  const reserve = getReserve(state, player);
+  return { regiments: field.length + reserve.length, strength: [...field, ...reserve].reduce((n, u) => n + u.level, 0), reserves: reserve.length };
+}
+
+/** Warn only when the opponent has a legal direct capture on their next turn. */
+export function flagExposed(state: GameState, player: Player): boolean {
+  const reply = confirmHandoff(endTurn({ ...state, currentPlayer: player }));
+  const flag = { col: 1, row: getHomeRow(player) };
+  return reply.grid.flat().some(sq => sq.units.some(u => u.owner === reply.currentPlayer &&
+    getValidMoves(reply, u, sq.position).some(p => p.col === flag.col && p.row === flag.row)));
+}
+
+export function victoryReason(state: GameState): string {
+  if (!state.winner) return '';
+  const enemy = state.winner === 1 ? 2 : 1;
+  if (getSquare(state, { col: 1, row: getHomeRow(enemy) })?.units.some(u => u.owner === state.winner)) return 'The enemy standard was captured.';
+  return armyTotals(state, enemy).regiments ? 'The opposing army conceded.' : 'The opposing army was eliminated.';
+}
+
+export function battleReport(initial: GameState, final: GameState): string[] {
+  const amount = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  return ([1, 2] as const).map(player => {
+    const before = armyTotals(initial, player), after = armyTotals(final, player);
+    return `${player === 1 ? 'Blue' : 'Red'} army: ${amount(before.strength - after.strength, 'figure')} lost, ${amount(before.regiments - after.regiments, 'regiment')} destroyed. ${amount(after.strength, 'figure')} survived, with ${amount(after.reserves, 'regiment')} still in reserve.`;
+  });
+}

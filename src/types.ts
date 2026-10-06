@@ -22,6 +22,7 @@ export interface Position {
 export interface Square {
   readonly position: Position;
   readonly units: Unit[];
+  readonly terrain?: 'plain' | 'woods' | 'hill';
 }
 
 export type GridRow = readonly [Square, Square, Square];
@@ -168,4 +169,7 @@ export interface SquarePreview {
   readonly expectedDamage?: number;
   readonly missChancePct?: number;
   readonly attackerSquares?: Position[];
+  readonly casualtyRange?: readonly [number, number];
+  readonly fallbackChancePct?: number;
+  readonly terrainNotes?: string[];
 }

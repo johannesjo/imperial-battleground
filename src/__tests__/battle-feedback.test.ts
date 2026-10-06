@@ -54,6 +54,8 @@ describe('readable battle timeline', () => {
     const firing = animatedTroops(animation, 0.3, false).find(p => p.unit.id === cavalry.id)!;
     expect(firing.x).toBe(start.x);
     expect(firing.y).toBe(start.y);
+    expect(firing.motion).toBeUndefined();
+    expect(animatedTroops(animation, 0.3, false).find(p => p.unit.id === musketeers.id)!.motion).toEqual({ kind: 'attack', progress: 0.3, volleyIndex: 0 });
   });
   test('cavalry animates around enemy control rather than through it diagonally', () => {
     const unit = createUnit('cavalry', 1, 3);

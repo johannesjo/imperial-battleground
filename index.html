@@ -24,6 +24,30 @@
     #tactical-tags span { font-size: 9px; padding: 2px 5px; color: #ded6b0; background: #344232; }
     #command-actions { display: flex; gap: 6px; }
     #command-actions button { padding: 5px 8px; font-size: 10px; }
+    #regiment-list { display: flex; gap: 5px; overflow-x: auto; min-height: 30px; }
+    #regiment-list button { flex-shrink: 0; font-size: 10px; padding: 5px 7px; background: #233229; }
+    #regiment-list button[aria-pressed="true"] { border: 2px solid #78f3ff; background: #14404b; color: #fff; }
+    #army-overview { font-size: 10px; line-height: 16px; color: #bfccb8; white-space: nowrap; overflow-x: auto; }
+    #command-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #command-panel { height: 182px; grid-template-rows: 16px 18px 30px 19px 30px 28px; }
+    body.choosing #command-panel { display: none; }
+    #close-info, #close-help { position: sticky; bottom: 0; background: #26382b; box-shadow: 0 -5px 12px #18231e; }
+    @media (min-width: 900px) and (min-height: 600px) {
+      body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: 48px minmax(0, 1fr); }
+      header { grid-column: 1 / -1; }
+      #stage { height: 100%; max-width: none; }
+      #command-panel { height: 100%; padding: 28px 20px; display: flex; flex-direction: column; gap: 18px; border-top: 0; border-left: 1px solid #c9b17a45; }
+      #command-title { font-size: 17px; line-height: 24px; white-space: normal; }
+      #battle-hint { max-height: none; min-height: 48px; font-size: 13px; line-height: 20px; }
+      #tactical-tags { height: auto; min-height: 22px; flex-wrap: wrap; white-space: normal; }
+      #regiment-list { flex-direction: column; overflow-y: auto; min-height: 0; }
+      #regiment-list button { text-align: left; padding: 10px; font-size: 12px; }
+      #command-actions { flex-wrap: wrap; margin-top: auto; }
+      #command-actions button { padding: 10px; font-size: 12px; }
+      #army-overview { line-height: 20px; font-size: 12px; white-space: normal; }
+      body.choosing #stage { grid-column: 1 / -1; }
+      body.choosing #command-panel { display: none; }
+    }
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
     button:disabled { opacity: .4; cursor: default; }
     #info-list { padding-left: 18px; font-size: 13px; }
@@ -42,12 +66,16 @@
     <button id="mode">Solo · vs computer</button>
     <button id="rules">How to play</button>
     <button id="sound">Sound off</button>
+    <button id="speed" hidden>Speed 1×</button>
+    <button id="undo" hidden disabled>Undo</button>
   </header>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
+    <p id="army-overview"></p>
     <strong id="command-title">Choose a battle</strong>
     <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy standard.</p>
     <div id="tactical-tags"></div>
+    <div id="regiment-list" aria-label="Your regiments"></div>
     <div id="command-actions">
       <button id="launch-attack" hidden>LAUNCH ASSAULT</button>
       <button id="cancel-selection" hidden>Cancel</button>
@@ -56,19 +84,22 @@
     </div>
   </section>
   <dialog id="battle-info">
-    <h2 id="info-title"></h2><p id="info-summary"></p><ul id="info-list"></ul>
+    <h2 id="info-title" tabindex="-1"></h2><p id="info-summary"></p><ul id="info-list"></ul>
     <button id="close-info">Back to battle</button>
   </dialog>
   <dialog id="help">
     <h2>Command the field</h2>
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders. Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
+    <p><strong>Controls:</strong> the regiment picker selects troops without precise battlefield taps. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N selects the next ready regiment, Enter launches a planned assault, E ends your turn, and Escape clears selection. Combat rolls cannot be undone.</p>
     <p><strong>Musketeers</strong> moves one square or fires a musket volley at an adjacent square. <strong>Cavalry</strong> moves one and charges, or moves two. <strong>Field guns</strong> moves along its home row or fires down its column; range two is its sweet spot.</p>
     <p><strong>Hold the line:</strong> infantry and cavalry control adjacent squares. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
     <p><strong>Assault:</strong> tap an enemy to select all eligible attackers. Tap friendly regiments to adjust the force, then press Launch assault or tap the target again to commit. Why / details explains the exact odds and restrictions. Mixed arms and multiple attacking squares improve your odds. Alternatively, select your regiments first.</p>
     <p><strong>Move:</strong> select a regiment, then tap green ground. To move into a friendly square, tap the empty ground around its regiments. Select several regiments in one square to move them together.</p>
     <p><strong>Strength and morale:</strong> each visible musketeer, rider, or cannon with its crew represents one strength and one attack die. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two or more strength in one assault falls back one square if there is room. Screen your artillery: only unescorted guns are easier to hit.</p>
-    <p>Terrain is decorative. Cyan rings and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Damage labels appear on the regiments hit. The battle log preserves the last 40 actions. End your turn when ready.</p>
+    <p><strong>Terrain:</strong> woods reduce incoming accuracy by 10 percentage points (minimum 5%). Hills give field guns +10 percentage points; other troops receive no hill bonus. Terrain does not change movement. Both sides have mirrored terrain.</p>
+    <p><strong>Forecasts:</strong> target labels show likely figure losses (the 10th–90th percentile range) and the chance that at least one surviving regiment falls back. Other outcomes remain possible. Why / details explains cover, range, bonuses, and blocked retreats.</p>
+    <p>Cyan rings and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Individual volleys, reloads, and galloping charges show the action; optional sound follows the shots and impacts. The battle log preserves the last 40 actions. End your turn when ready.</p>
     <button id="close-help">Back to battle</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>
