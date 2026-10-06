@@ -48,6 +48,12 @@ describe('terrain and exact forecasts', () => {
       expect(forecast.casualties).toBe(2);
       expect(forecast.retreatCount).toBe(blocked ? 0 : 1);
       expect(forecast.retreats).toEqual(result.attackResult.retreats ?? []);
+      expect(forecast.retreatGhosts).toHaveLength(blocked ? 0 : 1);
+      for (const ghost of forecast.retreatGhosts) {
+        const destination = result.state.grid[ghost.to.row]![ghost.to.col]!;
+        expect(ghost.unit).toEqual(destination.units[ghost.slotIndex]!);
+        expect(ghost.formationSize).toBe(destination.units.length);
+      }
     }
   });
   test('repeated attacks retain partial wounds without RNG or mutating the original', () => {

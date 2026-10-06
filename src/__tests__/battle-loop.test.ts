@@ -149,6 +149,18 @@ describe('formations and solo opponent', () => {
     expect(computerStep(state)!.attackResult).toBeDefined();
     expect(computerStep({ ...state, actionPoints: 0 })).toBeNull();
   });
+  test('Veteran screens threatened guns while Recruit uses simpler forward movement', () => {
+    const gun = { ...createUnit('artillery', 1, 3), hasAttacked: true };
+    const infantry = createUnit('infantry', 1, 3);
+    const state = battlefield([[0, 0, gun], [1, 1, infantry], [0, 2, createUnit('cavalry', 2, 3)], [2, 3, createUnit('infantry', 2, 2)]]);
+    const veteran = computerStep(state, 'veteran')!, recruit = computerStep(state, 'recruit')!;
+    expect(veteran.state.grid[1]![0]!.units.some(u => u.id === infantry.id)).toBe(true);
+    expect(recruit.state.grid[2]![1]!.units.some(u => u.id === infantry.id)).toBe(true);
+    expect(computerStep(state, 'veteran')).toEqual(veteran);
+    expect(computerStep(state, 'recruit')).toEqual(recruit);
+    expect(veteran.state.actionPoints).toBe(recruit.state.actionPoints);
+    expect(veteran.state.grid[0]![0]!.units[0]!.level).toBe(gun.level);
+  });
   test.each([...SCENARIOS])('computer completes $name without RNG, illegal stacks or mixed ownership', (scenario) => {
     Math.random = () => { throw Error('Unexpected RNG'); };
     let state = createBattleState(scenario);

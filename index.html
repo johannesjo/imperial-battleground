@@ -13,6 +13,8 @@
     body { display: flex; flex-direction: column; color: #f0e7d1; font-family: system-ui, sans-serif; }
     header { height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #101a17; border-bottom: 1px solid #8c86552b; }
     button { color: #e9dfc6; background: transparent; border: 1px solid #827c514f; border-radius: 0; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+    #difficulty-label { font-size: 12px; }
+    #difficulty { background: #203326; color: #e9dfc6; padding: 7px; border: 1px solid #827c514f; }
     button:hover { background: #344334; }
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
@@ -87,6 +89,10 @@
       body.commands-open #regiment-list button { min-height: 40px; text-align: left; }
       body.commands-open #command-actions { flex-wrap: wrap; flex-shrink: 0; }
     }
+    #nearby-regiments { position: fixed; z-index: 5; width: min(270px, calc(100vw - 16px)); padding: 8px;
+      background: #15291ff5; border: 1px solid #b4bc8c; box-shadow: 0 6px 24px #0009; }
+    #nearby-regiments button { display: block; width: 100%; min-height: 44px; margin-top: 4px; text-align: left; font-size: 12px; }
+    #nearby-regiments button[aria-pressed="true"] { border-color: #78f3ff; color: #b9f7ff; }
     #confirm-move { background: #a9c68e; color: #18221b; font-weight: bold; }
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
     button:disabled { opacity: .4; cursor: default; }
@@ -105,8 +111,10 @@
   <header aria-label="Game options">
     <button id="mode">Solo · vs computer</button>
     <div id="options-menu">
+    <label id="difficulty-label">Opponent <select id="difficulty" aria-label="Computer difficulty"><option value="recruit">Recruit</option><option value="veteran" selected>Veteran</option></select></label>
     <button id="rules">How to play</button>
     <button id="sound">Sound off</button>
+    <button id="export-replay" disabled>Save replay</button>
     <button id="speed" hidden>Speed 1×</button>
     </div>
     <button id="toggle-options" class="mobile-only" aria-expanded="false" aria-controls="options-menu">Options</button>
@@ -132,6 +140,7 @@
       <button id="toggle-commands" class="mobile-only" aria-expanded="false" aria-controls="regiment-list">More</button>
     </div>
   </section>
+  <div id="nearby-regiments" role="group" aria-label="Choose a regiment" hidden></div>
   <dialog id="battle-info">
     <h2 id="info-title" tabindex="-1"></h2><p id="info-summary"></p><ul id="info-list"></ul>
     <button id="close-info">Back to battle</button>
@@ -139,9 +148,10 @@
   <dialog id="help">
     <h2>Command the field</h2>
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
-    <p><strong>Deployment:</strong> select troops in the three reserve bays and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
+    <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders. Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
-    <p><strong>Controls:</strong> the regiment picker selects troops without precise battlefield taps. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
+    <p><strong>Solo opponent:</strong> choose Recruit or Veteran under Options before starting. Both use the same deterministic combat rules; Veteran considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
+    <p><strong>Controls:</strong> on mobile, tapping a friendly stack opens a nearby regiment selector with remaining actions. The full regiment picker is also available under More. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
     <p><strong>Musketeers hold ground:</strong> move one square or fire adjacent. Steady front musketeers reduce incoming cavalry damage by 6 per rider; attacks from multiple squares bypass this held line. <strong>Cavalry exploit openings:</strong> move one and charge, or move two. The +6 charge bonus belongs only to charging riders, and woods at either end prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range two is strongest. A volley contributing 40+ gun damage forces survivors back after one figure lost.</p>
     <p><strong>Hold the line:</strong> infantry and cavalry control adjacent squares. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
     <p><strong>Assault:</strong> tap an enemy to select all eligible attackers. Tap friendly regiments to adjust the force, then press Launch assault or tap the target again to commit. Why / details explains the exact outcome and restrictions. Mixed arms and multiple attacking squares increase damage. Alternatively, select your regiments first.</p>
@@ -150,7 +160,7 @@
     <p><strong>Deterministic combat:</strong> each figure has 40 health. Musketeers and cavalry deal 16 damage per figure. Combined arms adds +6/+10 and attacks from two/three squares add +10/+20; a charge adds +6 to charging riders on open ground. Line damage caps at 36 before cover. Guns deal 6 / 20 / 6 damage each at ranges 1 / 2 / 3. Every attack deals its shown damage—there are no dice rolls.</p>
     <p><strong>Defence order:</strong> musketeers take damage first, then cavalry, then guns. Within a type, arrival order in the square breaks ties. Damage spills into the next regiment only when the front regiment is destroyed. The picker marks the front regiment. Wounds persist between attacks and turns; the small wounded-figure label shows its remaining health out of 40.</p>
     <p><strong>Terrain:</strong> woods subtract 4 damage from each incoming shot (minimum 2). Hills add 4 damage per gun. Terrain does not change movement. Both sides have mirrored terrain.</p>
-    <p><strong>Previews:</strong> target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and retreat destinations. A surviving regiment falls back after losing two figures in one assault, if its rear square has room.</p>
+    <p><strong>Previews:</strong> gold firing lines start at participating regiments; their badges show shots × damage per shot. OUT marks selected regiments unable to attack that target. Faded surviving troops mark fallback positions. target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and retreat destinations. A surviving regiment falls back after losing two figures in one assault, if its rear square has room.</p>
     <p>Cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Troops face nearby enemies, aim toward planned targets, and turn along movement routes. Front, rear, and side views keep walking infantry, trotting riders, and moving gun crews facing their maneuvers and fallbacks. Individual volleys, drifting powder smoke, cannon impacts, reloads, and galloping charges show combat; optional sound follows footsteps, hoofbeats, gun carriages, volleys, impacts, reloads, and battle signals. Enable it under Options → Sound; muting also stops queued effects. The battle log preserves the last 40 actions. End your turn when ready.</p>
     <button id="close-help">Back to battle</button>
   </dialog>

@@ -7,8 +7,14 @@ import type { GameState, Position } from './types';
 /** Preview and execution use the same pure resolver, including retreat capacity. */
 export function forecastAttack(state: GameState, sources: Position[], target: Position, ids?: string[]) {
   const plan = previewAttack(state, sources, target, ids);
-  const outcome = attackSquare(state, sources, target, ids).attackResult;
-  return { ...plan, unitDamage: outcome.unitDamage,
+  const resolved = attackSquare(state, sources, target, ids);
+  const outcome = resolved.attackResult;
+  const retreatGhosts = (outcome.retreatMoves ?? []).map(move => {
+    const units = getSquare(resolved.state, move.to)!.units;
+    return { unit: units.find(u => u.id === move.unitId)!, to: move.to,
+      slotIndex: units.findIndex(u => u.id === move.unitId), formationSize: units.length };
+  });
+  return { ...plan, retreatGhosts, unitDamage: outcome.unitDamage,
     healthDamage: outcome.damagePoints,
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
     retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [] };
