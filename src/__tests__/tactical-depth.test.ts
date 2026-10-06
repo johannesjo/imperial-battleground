@@ -175,8 +175,8 @@ test('horde training and elite experience affect forecasts and resolved damage f
     const basic = field([[0, 1, { ...attacker, experience: 0, powerBonus: 0 }], [0, 2, defender]]);
     const from = [{ col: 0, row: 1 }], target = { col: 0, row: 2 };
     const forecast = forecastAttack(state, from, target);
-    expect(forecast.damagePoints).toBe(forecastAttack(basic, from, target).damagePoints + 12);
+    expect(forecast.damagePoints).toBe(forecastAttack(basic, from, target).damagePoints + 16);
     expect(forecast.unitDamage).toEqual(attackSquare(state, from, target).attackResult.unitDamage);
-    expect(forecast.pools[0]!.modifiers).toContain('training +6');
+    expect(forecast.pools[0]!.modifiers).toContain('training +8');
   }
 });

@@ -102,11 +102,11 @@ describe('horde campaign', () => {
     run = applyHordeCard(run, 'infantry-reinforcements');
     expect(run.wave).toBe(4);
     expect(run.army).toHaveLength(5);
-    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === 2)).toBe(true);
+    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === 3)).toBe(true);
     expect(run.army[0]!.maxLevel).toBe(3);
-    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: 2 });
+    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: 3 });
     const recovered = completeHordeWave(run, victory(createHordeBattle(run)));
-    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: 2 });
+    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: 3 });
     expect(original.buffs.power.infantry).toBe(0);
     expect(original.army[0]!.level).toBe(2);
     const twiceExpanded = applyHordeCard(run, 'figures');
@@ -122,7 +122,7 @@ describe('horde campaign', () => {
   test('specialist rewards use their own upgrades and army size never exceeds 24', () => {
     let run = applyHordeCard(startHorde(), 'cavalry-power');
     run = applyHordeCard(run, 'combined-reinforcements');
-    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: 2 });
+    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: 3 });
     expect(run.army.at(-1)).toMatchObject({ type: 'artillery', powerBonus: 0 });
     while (run.army.length < 24) run = applyHordeCard(run, 'infantry-reinforcements');
     expect(run.army).toHaveLength(24);
@@ -135,8 +135,8 @@ describe('horde campaign', () => {
     expect(troopRank({ ...unit, experience: 2 })).toBe('Veteran');
     expect(troopRank({ ...unit, experience: 4 })).toBe('Elite');
     expect(troopPowerBonus({ ...unit, experience: 1 })).toBe(6);
-    expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(8);
-    expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(10);
+    expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(9);
+    expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(12);
   });
 });
 

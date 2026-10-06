@@ -14,10 +14,15 @@ export interface HordeCard {
   readonly description: string;
 }
 
+/** Damage per figure from each power card and from the Veteran and Elite ranks. */
+const CARD_POWER = 3;
+const VETERAN_POWER = 3;
+const ELITE_POWER = 6;
+
 const CARDS: readonly HordeCard[] = [
-  { id: 'infantry-power', title: 'Drilled Infantry', description: 'All current and future infantry gain +2 attack power.' },
-  { id: 'cavalry-power', title: 'Heavy Cavalry', description: 'All current and future cavalry gain +2 attack power.' },
-  { id: 'artillery-power', title: 'Improved Guns', description: 'All current and future artillery gain +2 attack power.' },
+  { id: 'infantry-power', title: 'Drilled Infantry', description: 'All current and future infantry gain +3 attack power.' },
+  { id: 'cavalry-power', title: 'Heavy Cavalry', description: 'All current and future cavalry gain +3 attack power.' },
+  { id: 'artillery-power', title: 'Improved Guns', description: 'All current and future artillery gain +3 attack power.' },
   { id: 'figures', title: 'Expanded Regiments', description: 'All current and future regiments gain one figure, up to five.' },
   { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: 'Recruit up to two upgraded infantry regiments. Army limit: 24.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: 'Recruit upgraded cavalry and artillery. Army limit: 24.' },
@@ -92,8 +97,8 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   const buffs = { power: { ...run.buffs.power }, figures: run.buffs.figures, orders: run.buffs.orders ?? 0 };
   const type = (['infantry', 'cavalry', 'artillery'] as const).find(type => id === `${type}-power`);
   if (type) {
-    buffs.power[type] += 2;
-    army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + 2 } : unit);
+    buffs.power[type] += CARD_POWER;
+    army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + CARD_POWER } : unit);
   } else if (id === 'orders') {
     buffs.orders++;
   } else if (id === 'figures') {
@@ -116,5 +121,5 @@ export function troopRank(unit: Unit): string {
 
 export function troopPowerBonus(unit: Unit): number {
   const experience = unit.experience ?? 0;
-  return (unit.powerBonus ?? 0) + (experience >= 4 ? 4 : experience >= 2 ? 2 : 0);
+  return (unit.powerBonus ?? 0) + (experience >= 4 ? ELITE_POWER : experience >= 2 ? VETERAN_POWER : 0);
 }
