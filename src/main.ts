@@ -194,6 +194,20 @@ function planAssault(target: Position): AssaultPlan | null {
   return best;
 }
 
+/** Why selected regiments take no part in the planned assault; they stay selected for other orders. */
+function excludedFromAssault(target: Position, plan: AssaultPlan | null): string[] {
+  return selectedUnitIds.filter(id => !plan?.ids.includes(id)).flatMap(id => {
+    const pos = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
+    const unit = pos && getSquare(state, pos)!.units.find(u => u.id === id);
+    if (!pos || !unit) return [];
+    // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
+    const reason = chargeApproach(state, [id], pos, target)
+      ? plan?.ride ? 'only one cavalry formation can ride per order' : 'the regiments in range already destroy the target'
+      : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
+    return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
+  });
+}
+
 /** Ready regiments that could attack `target` this order, directly or by riding one square first. */
 function candidatesFor(target: Position): string[] {
   if (state.actionPoints <= 0) return [];
@@ -236,17 +250,20 @@ function computeSquarePreviews(): void {
       tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] });
   } else if (plannedTarget) {
     const plan = planAssault(plannedTarget);
+    const excluded = excludedFromAssault(plannedTarget, plan);
     if (!plan) {
-      const count = assaultCandidates.length;
-      setFeedback({ title: `Target ${coordinate(plannedTarget)} · choose attackers`,
-        summary: count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
-          : 'No ready regiment can reach this target.',
-        reasons: ['Nothing is selected automatically, so regiments you leave out stay free to move or attack elsewhere.',
+      const count = assaultCandidates.filter(id => !selectedUnitIds.includes(id)).length;
+      setFeedback({ title: `Target ${coordinate(plannedTarget)} · ${selectedUnitIds.length ? 'selection cannot attack' : 'choose attackers'}`,
+        summary: (selectedUnitIds.length ? 'None of the selected regiments can attack this target. ' : '')
+          + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
+          : 'No other ready regiment can reach this target.'),
+        reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
           'Cavalry one ride away can join: they ride one square and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
-      setFeedback(plan.ride ? { ...feedback, title: `Ride to ${coordinate(plan.ride)} and charge ${coordinate(plannedTarget)} · 1 order`,
-        reasons: [`Cavalry ride one square to ${coordinate(plan.ride)}, then attack in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback);
+      const withRide = plan.ride ? { ...feedback, title: `Ride to ${coordinate(plan.ride)} and charge ${coordinate(plannedTarget)} · 1 order`,
+        reasons: [`Cavalry ride one square to ${coordinate(plan.ride)}, then attack in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
     }
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
@@ -753,11 +770,11 @@ function handleAction(action: GameAction) {
 
       plannedMove = null; movePreview = null;
 
-      // First tap on an enemy targets it; a second tap commits the assault. If the current selection
-      // cannot reach it, the selection is dropped and the regiments that could join are only marked.
+      // First tap on an enemy targets it; a second tap commits the assault. The selection is never
+      // changed for the player: regiments that could join are marked, and ones that cannot are explained.
       const enemy = getSquare(state, pos)?.units.some(u => u.owner !== state.currentPlayer);
       if (enemy && state.actionPoints > 0 && (!plannedTarget || !samePos(plannedTarget, pos))) {
-        if (!planAssault(pos)) clearSelection();
+        plannedMove = null; movePreview = null;
         plannedTarget = pos;
         recalcMoves();
         recalcAttacks();
@@ -797,8 +814,6 @@ function handleAction(action: GameAction) {
       const tappedUnit = myUnits[action.unitIndex];
 
       if (tappedUnit) {
-        // While targeting, a regiment that cannot join starts a fresh selection for other orders.
-        if (plannedTarget && !selectedUnitIds.includes(tappedUnit.id) && !assaultCandidates.includes(tappedUnit.id)) clearSelection();
         // Toggle unit in/out of selection
         const idx = selectedUnitIds.indexOf(tappedUnit.id);
         if (idx >= 0) {
@@ -816,14 +831,6 @@ function handleAction(action: GameAction) {
             selectedSquares = selectedSquares.filter(s => !samePos(s, pos));
           }
         } else {
-          // Only one cavalry formation can ride per order, so adding a rider releases riders from other squares.
-          const rides = (id: string, at: Position) => !!plannedTarget && getSquare(state, at)?.units.find(u => u.id === id)?.type === 'cavalry'
-            && !getValidAttacks(state, at, id).some(t => samePos(t, plannedTarget!));
-          if (rides(tappedUnit.id, pos)) {
-            const others = selectedSquares.filter(p => !samePos(p, pos));
-            selectedUnitIds = selectedUnitIds.filter(id => !others.some(p => getSquare(state, p)?.units.some(u => u.id === id) && rides(id, p)));
-            selectedSquares = selectedSquares.filter(p => getSquare(state, p)?.units.some(u => selectedUnitIds.includes(u.id)));
-          }
           // Add this unit to selection
           selectedUnitIds.push(tappedUnit.id);
           if (!selectedSquares.some(s => samePos(s, pos))) {
