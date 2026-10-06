@@ -152,6 +152,63 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.restore();
 }
 
+/** Horde honours: Elites glow; the Guard also wears gilded armour and carries a standard. */
+export type RegimentFlair = 'elite' | 'guard';
+
+const gilded = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** Guard dress: pale trim and metal turn to gold and bay horses to dark chargers; coats keep the team colour. */
+function gild(sprite: HTMLCanvasElement): HTMLCanvasElement {
+  let gold = gilded.get(sprite);
+  if (gold) return gold;
+  gold = document.createElement('canvas'); gold.width = sprite.width; gold.height = sprite.height;
+  const ctx = gold.getContext('2d')!;
+  ctx.drawImage(sprite, 0, 0);
+  const image = ctx.getImageData(0, 0, gold.width, gold.height), px = image.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3]! < 8) continue;
+    const r = px[i]!, g = px[i + 1]!, b = px[i + 2]!;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), light = (max + min) / 510, chroma = (max - min) / 255;
+    const pale = Math.max(0, Math.min(1, (light - 0.55) / 0.25)) * Math.max(0, 1 - chroma / 0.25);
+    const bay = r > g && g >= b && r - b > 50 && light < 0.6 ? Math.min(1, (r - b - 50) / 40) : 0;
+    if (pale > 0) {
+      px[i] = r + (255 * light * 1.05 - r) * pale;
+      px[i + 1] = g + (205 * light - g) * pale;
+      px[i + 2] = b + (80 * light - b) * pale;
+    } else if (bay > 0) {
+      const dark = 1 - 0.68 * bay;
+      px[i] = r * dark; px[i + 1] = g * dark * 0.95; px[i + 2] = b * dark * 0.95;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  gilded.set(sprite, gold);
+  return gold;
+}
+
+/** A crimson swallow-tailed guidon with a gold disc, carried by the lead rider and streaming behind.
+ *  Drawn in the figure's own frame, so it mirrors with the sprite. */
+function drawGuidon(ctx: CanvasRenderingContext2D, size: number, wave: number): void {
+  const poleX = size * 0.1, top = -size * 0.72, base = -size * 0.12;
+  const w = size * 0.26, h = size * 0.15, sway = Math.sin(wave) * size * 0.012;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#2b1d10'; ctx.lineWidth = Math.max(2, size * 0.022);
+  ctx.beginPath(); ctx.moveTo(poleX, base); ctx.lineTo(poleX, top); ctx.stroke();
+  ctx.strokeStyle = '#d9a63a'; ctx.lineWidth = Math.max(1, size * 0.012); ctx.stroke();
+  ctx.fillStyle = '#ffd36e'; ctx.beginPath(); ctx.arc(poleX, top - size * 0.012, Math.max(1.5, size * 0.016), 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(poleX, top + size * 0.01);
+  ctx.quadraticCurveTo(poleX + w * 0.5, top + sway, poleX + w, top + size * 0.01 + sway);
+  ctx.lineTo(poleX + w * 0.72, top + h / 2 + size * 0.01);
+  ctx.lineTo(poleX + w, top + h + size * 0.01 - sway);
+  ctx.quadraticCurveTo(poleX + w * 0.5, top + h + size * 0.01 - sway, poleX, top + h + size * 0.01);
+  ctx.closePath();
+  ctx.fillStyle = '#9c1d24'; ctx.fill();
+  ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = Math.max(1, size * 0.008); ctx.stroke();
+  ctx.fillStyle = '#ffd36e';
+  ctx.beginPath(); ctx.arc(poleX + w * 0.36, top + h / 2 + size * 0.01, h * 0.24, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
 /** Visible idle figures only: transparent atlas padding and vacant slots do not count. */
 export function regimentBounds(type: UnitType, owner: Player, size: number, facing: TroopFacing, strength: number) {
   const view = facing === 'north' || facing === 'south' ? `-${facing}` : '';
@@ -170,7 +227,7 @@ export function regimentBounds(type: UnitType, owner: Player, size: number, faci
   return strength > 0 ? { left, top, right, bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
 }
 
-export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number; hp: number }): void {
+export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number; hp: number }, flair?: RegimentFlair): void {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -225,11 +282,17 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     }
     const sprite = sprites.get(`${owner}-${type}-${frame}${view}`) ?? sprites.get(`${owner}-${type}-0${view}`) ?? sprites.get(`${owner}-${type}-${frame}`) ?? sprites.get(`${owner}-${type}-0`);
     if (forecast && i >= forecast.remaining) ctx.globalAlpha *= 0.5;
-    if (sprite) ctx.drawImage(sprite, -Math.round(figureSize / 2), -Math.round(figureSize / 2), figureSize, figureSize);
+    if (flair && !fallen) {
+      ctx.shadowColor = flair === 'guard' ? '#ffcf5acc' : '#ffe1a080';
+      ctx.shadowBlur = figureSize * (flair === 'guard' ? 0.1 : 0.07);
+    }
+    if (sprite) ctx.drawImage(flair === 'guard' ? gild(sprite) : sprite, -Math.round(figureSize / 2), -Math.round(figureSize / 2), figureSize, figureSize);
     else {
       ctx.fillStyle = owner === 1 ? '#72bce5' : '#ed826a';
       ctx.fillRect(-figureSize / 4, -figureSize / 4, figureSize / 2, figureSize / 2);
     }
+    ctx.shadowBlur = 0;
+    if (flair === 'guard' && i === 0 && !fallen) drawGuidon(ctx, figureSize, (motion?.progress ?? 0) * Math.PI * 6);
     if (forecast && !fallen) {
       ctx.globalAlpha = 1;
       const doomed = i >= forecast.remaining;

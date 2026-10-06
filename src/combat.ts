@@ -62,6 +62,10 @@ export const figureHp = (unit: Unit) => {
 /** Elite regiments never fall back from heavy losses. */
 export const isElite = (unit: Unit) => (unit.experience ?? 0) >= ELITE_XP;
 
+/** Guard regiments are marked by their id, so saves and replays need no new field. */
+export const GUARD_ID_PREFIX = 'guard-';
+export const isGuard = (unit: Unit) => unit.id.startsWith(GUARD_ID_PREFIX);
+
 export const remainingHealth = (unit: Unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 
 /** Apply integer health damage to the front regiment, spilling over only on destruction. */

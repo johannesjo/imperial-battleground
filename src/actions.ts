@@ -205,7 +205,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           modifiers.push('charge +6');
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
         } else if (charging) modifiers.push('woods prevent charge bonus');
-        if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
+        if (heldLine && isElite(unit)) modifiers.push('Elite breaks held line');
+        else if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
       }
       if (cover) modifiers.push('woods −4');
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
@@ -218,6 +219,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
     }
   }
   if (pools.some(p => p.modifiers.includes('held line −6'))) roleNotes.push('Held line: steady front musketeers reduce cavalry damage by 6 per rider. Attack from multiple squares to bypass it.');
+  if (pools.some(p => p.modifiers.includes('Elite breaks held line'))) roleNotes.push('Elite cavalry rides through the musketeers’ held line at full strength.');
   if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1) roleNotes.push('Flanking bypasses the musketeers’ held line.');
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;

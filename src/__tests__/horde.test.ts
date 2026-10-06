@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
+import { isGuard } from '../combat';
 import { applyHordeCard, chooseHordeCards, completeHordeWave, createHordeBattle, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow } from '../types';
 import { confirmHandoff, endTurn } from '../actions';
@@ -191,5 +192,28 @@ describe('staff officers', () => {
     const blue = endTurn(red);
     recording.capture(red, blue);
     expect(replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!.maxActionPoints).toBe(3);
+  });
+
+  test('Guard Cuirassiers are a rare, once-per-run Elite cavalry reward', () => {
+    const early = { ...startHorde(), wave: 4 };
+    const ids = (run: typeof early) => [0, 0.2, 0.4, 0.6, 0.8, 0.99].flatMap(r => chooseHordeCards(run, () => r).map(card => card.id));
+    expect(ids(early)).not.toContain('guard-cavalry');
+    expect(applyHordeCard(early, 'guard-cavalry')).toBe(early);
+    const late = { ...early, wave: 5, buffs: { ...early.buffs, power: { ...early.buffs.power, cavalry: 3 } } };
+    expect(ids(late)).toContain('guard-cavalry');
+    const run = applyHordeCard(late, 'guard-cavalry');
+    const guard = run.army.at(-1)!;
+    expect(isGuard(guard)).toBe(true);
+    expect(guard).toMatchObject({ type: 'cavalry', level: 3, maxLevel: 3, experience: 6, powerBonus: 3 });
+    expect(troopRank(guard)).toBe('Guard');
+    expect(troopPowerBonus(guard)).toBe(13);
+    expect(ids(run)).not.toContain('guard-cavalry');
+    expect(applyHordeCard(run, 'guard-cavalry')).toBe(run);
+    // A fallen Guard is replaced by ordinary recruit cavalry.
+    const battle = createHordeBattle(run);
+    const lost = victory({ ...battle, p1Reserve: battle.p1Reserve.filter(unit => !isGuard(unit)) });
+    const next = completeHordeWave(run, lost);
+    expect(next.army.some(isGuard)).toBe(false);
+    expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0 });
   });
 });
