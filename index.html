@@ -2,15 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Imperial Battleground</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&display=swap" rel="stylesheet">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    /* Capacitor's SystemBars plugin injects --safe-area-inset-* on Android WebViews whose env() values are unreliable. */
+    :root {
+      --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+      --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+      --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+      --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #111b18; }
-    body { display: flex; flex-direction: column; color: #f0e7d1; font-family: system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; padding: var(--sat) var(--sar) var(--sab) var(--sal); color: #f0e7d1; font-family: system-ui, sans-serif; }
     header { height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #101a17; border-bottom: 1px solid #8c86552b; }
     button { color: #e9dfc6; background: transparent; border: 1px solid #827c514f; border-radius: 0; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px; }
     #difficulty-label { font-size: 12px; }
@@ -59,17 +66,16 @@
     .mobile-only, .button-icon { display: none; }
     #options-menu { display: contents; }
     @media (max-width: 899px) {
-      body { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
-      body.choosing { padding-bottom: 0; }
+      body { height: 100dvh; }
       body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 96px; }
       #command-actions #quick-formation { display: none !important; }
       header { height: 40px; padding: 0 10px; justify-content: flex-end; gap: 6px; position: relative; z-index: 3; }
       header button { padding: 7px 10px; }
       #mode { margin-right: auto; }
       .mobile-only { display: block; }
-      #options-menu { display: none; position: fixed; right: 8px; top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
+      #options-menu { display: none; position: fixed; right: calc(8px + var(--sar)); top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
-      #command-panel { position: fixed; top: 0; left: 0; z-index: 2; height: 96px; max-width: none;
+      #command-panel { position: fixed; top: var(--sat); left: var(--sal); right: var(--sar); width: auto; z-index: 2; height: 96px; max-width: none;
         border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 5px 52px 5px 10px; grid-template-rows: 18px 30px 30px; gap: 3px; }
       #command-panel #army-overview, #command-panel #tactical-tags, #command-panel #attack-breakdown, #command-panel #regiment-list,
       #command-panel #inspect, #command-panel #battle-log { display: none !important; }

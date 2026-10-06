@@ -10,6 +10,11 @@ const config: CapacitorConfig = {
     url: 'https://johannesjo.github.io/imperial-battleground/',
     cleartext: false,
   },
+  plugins: {
+    // Android 15+ draws the WebView edge-to-edge; the page offsets itself with the injected safe-area insets.
+    // DARK keeps the status bar icons light on the dark app background.
+    SystemBars: { style: 'DARK', insetsHandling: 'css' },
+  },
 };
 
 export default config;
