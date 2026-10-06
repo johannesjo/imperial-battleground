@@ -1,19 +1,21 @@
 // src/renderer.ts
-import type { GameState, Player, Position, Scenario, SquarePreview, UnitType } from './types';
+import type { GameState, Player, Position, Scenario, SquarePreview, Unit, UnitType } from './types';
 import { animatedTroops, troopPoses, troopFacing, IMPACT_TIME } from './battle-animation';
 import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
 import type { MoveForecast } from './forecast';
-import { defenceOrder } from './combat';
+import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision } from './art';
-import { GRID_COLS, GRID_ROWS, FIGURE_HP } from './types';
+import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
+import { GRID_COLS, GRID_ROWS, VETERAN_XP } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
   drawRadialGradientBg, drawLaurelWreath, drawShieldEmblem, drawDecorativeLine,
 } from './theme';
+
+const flairOf = (unit: Unit): RegimentFlair | undefined => isGuard(unit) ? 'guard' : isElite(unit) ? 'elite' : undefined;
 
 // Animation state (set from main.ts)
 export let animTime = 0;
@@ -250,7 +252,7 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
     const forward = top ? 'south' : 'north';
     const facing = moving ? troopFacing(dx, dy, forward) : forward;
     drawRegiment(ctx, unit.type, player, x, cy, size, facing, unit.level, undefined,
-      moving ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined);
+      moving ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined, undefined, flairOf(unit));
     if (selectedUnitIds.includes(unit.id)) {
       const bounds = regimentBounds(unit.type, player, size, facing, unit.level);
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 2;
@@ -634,7 +636,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity * (selected || candidate ? 1 : spent ? 0.65 : selectedUnitIds.length || candidates.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
-      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
+      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined, flairOf(unit));
     if (preview && selected) {
       const pool = preview.pools?.find(p => p.unitId === unit.id);
       const label = pool ? `${pool.shots}×${pool.power}` : 'OUT';
@@ -653,17 +655,18 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     }
     ctx.globalAlpha = pose.opacity;
     const hpY = Math.min(gridTop + cellSize * GRID_ROWS * rc.groundScale - 7, cy + size * 0.43);
-    if ((unit.experience ?? 0) >= 2) {
-      ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffe1a0'; ctx.strokeStyle = '#18231e'; ctx.lineWidth = 3;
-      const rank = unit.experience! >= 4 ? '★★' : '★';
+    if ((unit.experience ?? 0) >= VETERAN_XP) {
+      const guard = isGuard(unit);
+      ctx.font = monoFont(guard ? 12 : 9, 'bold'); ctx.textAlign = 'center';
+      ctx.fillStyle = guard ? '#ffd36e' : '#ffe1a0'; ctx.strokeStyle = guard ? '#4a1414' : '#18231e'; ctx.lineWidth = 3;
+      const rank = guard ? '♛' : isElite(unit) ? '★★' : '★';
       ctx.strokeText(rank, cx + size * 0.36, cy - size * 0.3);
       ctx.fillText(rank, cx + size * 0.36, cy - size * 0.3);
     }
     if (unit.level > 0 && unit.wounds) {
       ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       ctx.fillStyle = '#251e17'; ctx.fillRect(cx - 16, hpY - 1, 32, 11);
-      ctx.fillStyle = '#ffd597'; ctx.fillText(`${FIGURE_HP - unit.wounds}/${FIGURE_HP}`, cx, hpY);
+      ctx.fillStyle = '#ffd597'; ctx.fillText(`${figureHp(unit) - unit.wounds}/${figureHp(unit)}`, cx, hpY);
     }
     if (spent) {
       ctx.font = monoFont(9, 'bold'); ctx.fillStyle = '#f9e8bc'; ctx.textAlign = 'center';
@@ -715,7 +718,7 @@ function renderRetreatPreview(rc: RenderContext, poses: TroopPose[], preview: Sq
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-9, -5); ctx.lineTo(-9, 5); ctx.closePath(); ctx.fill(); ctx.restore();
     if (ghost) {
       ctx.save(); ctx.globalAlpha = 0.4;
-      drawRegiment(ctx, ghost.unit.type, ghost.unit.owner, to.x, to.y, slot.size * cellSize, pose.facing, ghost.unit.level);
+      drawRegiment(ctx, ghost.unit.type, ghost.unit.owner, to.x, to.y, slot.size * cellSize, pose.facing, ghost.unit.level, undefined, undefined, undefined, flairOf(ghost.unit));
       ctx.restore();
     }
     ctx.font = monoFont(Math.max(8, Math.min(11, cellSize / 12)), 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

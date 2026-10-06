@@ -2,6 +2,7 @@ import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, m
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
 import { DEFAULT_AP, MAX_EXTRA_ORDERS } from './types';
+import { figureHp } from './combat';
 
 export type BattleCommand =
   | { type: 'move'; ids: string[]; from: Position; to: Position }
@@ -107,7 +108,7 @@ function validSnapshot(value: unknown): value is GameState {
   const units = (list: unknown, owner?: number): boolean => Array.isArray(list) && list.length <= 36 && list.every(u => {
     if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || seen.has(u.id)
         || (typeof u.type !== 'string' || !['infantry', 'cavalry', 'artillery'].includes(u.type)) || (u.owner !== 1 && u.owner !== 2)
-        || (owner && u.owner !== owner) || !integer(u.level, 1, 5) || !integer(u.wounds ?? 0, 0, 39)
+        || (owner && u.owner !== owner) || !integer(u.level, 1, 5) || !integer(u.wounds ?? 0, 0, figureHp(u as unknown as Unit) - 1)
         || (u.experience !== undefined && !integer(u.experience, 0, Number.MAX_SAFE_INTEGER))
         || (u.maxLevel !== undefined && !integer(u.maxLevel, Number(u.level), 5))
         || (u.powerBonus !== undefined && !integer(u.powerBonus, 0, Number.MAX_SAFE_INTEGER))

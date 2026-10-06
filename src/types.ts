@@ -12,7 +12,7 @@ export interface Unit {
   experience?: number; // Horde victories survived while deployed.
   maxLevel?: number; // Full strength restored between horde waves.
   powerBonus?: number; // Permanent horde upgrades, damage per figure.
-  wounds?: number; // Persistent damage to the next figure, from 0 to FIGURE_HP - 1.
+  wounds?: number; // Persistent damage to the next figure, from 0 to figureHp(unit) - 1.
   hasMoved: boolean; // reset each turn
   hasAttacked: boolean; // reset each turn
   movedSquares: number; // how many squares moved this turn (for cavalry charge)
@@ -114,7 +114,7 @@ export interface AttackResult {
   readonly power: number;
   readonly damagePoints: number;
   readonly bonuses: BonusType[];
-  readonly unitDamage: Array<{ unitId: string; damage: number; healthDamage: number; remainingHealth: number; wounds: number; destroyed: boolean }>;
+  readonly unitDamage: Array<{ unitId: string; damage: number; healthDamage: number; remainingHealth: number; wounds: number; figureHp: number; destroyed: boolean }>;
   readonly hasMelee: boolean;
   readonly hasArtillery: boolean;
   readonly retreats?: Position[];
@@ -139,6 +139,13 @@ export const BASE_POWER = 16;
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
 export const FIGURE_HP = 40;
+/** Horde ranks: XP needed, extra damage and extra health per figure. Elites are rare and hold their ground. */
+export const VETERAN_XP = 2;
+export const ELITE_XP = 6;
+export const VETERAN_POWER = 3;
+export const ELITE_POWER = 10;
+export const VETERAN_FIGURE_HP = 5;
+export const ELITE_FIGURE_HP = 20;
 
 export const UNIT_STACK_COST: Record<UnitType, number> = {
   infantry: 1,

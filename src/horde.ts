@@ -1,11 +1,12 @@
 import { createDeploymentState } from './deployment';
 import { createUnit } from './game-state';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, SCENARIOS, type GameState, type Unit, type UnitType } from './types';
+import { GUARD_ID_PREFIX, isGuard } from './combat';
+import { DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
   readonly wave: number;
   readonly army: Unit[];
-  readonly buffs: { power: Record<UnitType, number>; figures: number; orders?: number };
+  readonly buffs: { power: Record<UnitType, number>; figures: number; orders?: number; guard?: boolean };
 }
 
 export interface HordeCard {
@@ -14,14 +15,18 @@ export interface HordeCard {
   readonly description: string;
 }
 
+/** Damage per figure from each power card. */
+const CARD_POWER = 3;
+
 const CARDS: readonly HordeCard[] = [
-  { id: 'infantry-power', title: 'Drilled Infantry', description: 'All current and future infantry gain +2 attack power.' },
-  { id: 'cavalry-power', title: 'Heavy Cavalry', description: 'All current and future cavalry gain +2 attack power.' },
-  { id: 'artillery-power', title: 'Improved Guns', description: 'All current and future artillery gain +2 attack power.' },
+  { id: 'infantry-power', title: 'Drilled Infantry', description: 'All current and future infantry gain +3 attack power.' },
+  { id: 'cavalry-power', title: 'Heavy Cavalry', description: 'All current and future cavalry gain +3 attack power.' },
+  { id: 'artillery-power', title: 'Improved Guns', description: 'All current and future artillery gain +3 attack power.' },
   { id: 'figures', title: 'Expanded Regiments', description: 'All current and future regiments gain one figure, up to five.' },
   { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: 'Recruit up to two upgraded infantry regiments. Army limit: 24.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: 'Recruit upgraded cavalry and artillery. Army limit: 24.' },
   { id: 'orders', title: 'Staff Officers', description: 'Gain one extra attack order every turn, up to four.' },
+  { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'Once per run: an Elite heavy cavalry regiment joins. Elite cavalry breaks held lines. Army limit: 24.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: 'Recruit up to two upgraded field guns. Army limit: 24.' },
 ];
 
@@ -72,10 +77,17 @@ export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRu
   return { ...run, army: army.length < 24 ? [...army, recruit(run, lost?.type ?? 'infantry')] : army };
 }
 
+/** The Guard is a rare late reward: offered after wave 5, at most once per run, never as a replacement.
+ *  Even then it joins the card pool only GUARD_CHANCE of the time. */
+const GUARD_WAVE = 5;
+const GUARD_CHANCE = 0.25;
+const guardAvailable = (run: HordeRun) => run.wave >= GUARD_WAVE && !run.buffs.guard && run.army.length < 24;
+
 export function chooseHordeCards(run: HordeRun, random: () => number = Math.random): HordeCard[] {
   const choices = CARDS.filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
     && (card.id !== 'orders' || (run.buffs.orders ?? 0) < MAX_EXTRA_ORDERS)
-    && (!card.id.endsWith('reinforcements') || run.army.length < 24));
+    && (!card.id.endsWith('reinforcements') || run.army.length < 24)
+    && (card.id !== 'guard-cavalry' || (guardAvailable(run) && random() < GUARD_CHANCE)));
   for (let i = choices.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [choices[i], choices[j]] = [choices[j]!, choices[i]!];
@@ -87,15 +99,20 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
 export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   if (!CARDS.some(card => card.id === id) || (id === 'figures' && run.buffs.figures >= 3)
     || (id === 'orders' && (run.buffs.orders ?? 0) >= MAX_EXTRA_ORDERS)
-    || (id.endsWith('reinforcements') && run.army.length >= 24)) return run;
+    || (id.endsWith('reinforcements') && run.army.length >= 24)
+    || (id === 'guard-cavalry' && !guardAvailable(run))) return run;
   let army = run.army.map(unit => ({ ...unit }));
-  const buffs = { power: { ...run.buffs.power }, figures: run.buffs.figures, orders: run.buffs.orders ?? 0 };
+  const buffs = { power: { ...run.buffs.power }, figures: run.buffs.figures, orders: run.buffs.orders ?? 0, guard: run.buffs.guard ?? false };
   const type = (['infantry', 'cavalry', 'artillery'] as const).find(type => id === `${type}-power`);
   if (type) {
-    buffs.power[type] += 2;
-    army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + 2 } : unit);
+    buffs.power[type] += CARD_POWER;
+    army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + CARD_POWER } : unit);
   } else if (id === 'orders') {
     buffs.orders++;
+  } else if (id === 'guard-cavalry') {
+    buffs.guard = true;
+    const guard = recruit(run, 'cavalry', 3);
+    army.push({ ...guard, id: `${GUARD_ID_PREFIX}${guard.id}`, experience: ELITE_XP });
   } else if (id === 'figures') {
     buffs.figures++;
     army = army.map(unit => {
@@ -111,10 +128,11 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
 }
 
 export function troopRank(unit: Unit): string {
-  return (unit.experience ?? 0) >= 4 ? 'Elite' : (unit.experience ?? 0) >= 2 ? 'Veteran' : 'Recruit';
+  if (isGuard(unit)) return 'Guard';
+  return (unit.experience ?? 0) >= ELITE_XP ? 'Elite' : (unit.experience ?? 0) >= VETERAN_XP ? 'Veteran' : 'Recruit';
 }
 
 export function troopPowerBonus(unit: Unit): number {
   const experience = unit.experience ?? 0;
-  return (unit.powerBonus ?? 0) + (experience >= 4 ? 4 : experience >= 2 ? 2 : 0);
+  return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
 }
