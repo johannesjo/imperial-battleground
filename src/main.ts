@@ -49,6 +49,7 @@ let animationPhase = '';
 let solo = true;
 let horde: HordeRun | null = null;
 let waveSettled = false;
+let bestHordeScore = 0;
 let computerRunning = false;
 let playbackSpeed = 1;
 let maneuverHistory: GameState[] = [];
@@ -398,13 +399,16 @@ let announcedWinner: 1 | 2 | null = null;
 const hordeButton = document.getElementById('start-horde') as HTMLButtonElement;
 const hordeCamp = document.getElementById('horde-camp') as HTMLDialogElement;
 hordeCamp.addEventListener('cancel', event => event.preventDefault());
-hordeButton.onclick = () => {
+function beginHordeRun() {
+  hordeCamp.close();
   solo = true;
   modeButton.textContent = 'Solo · vs computer';
   horde = startHorde();
   startBattle(createHordeBattle(horde));
   draw();
-};
+}
+hordeButton.onclick = beginHordeRun;
+document.getElementById('horde-retry')!.onclick = beginHordeRun;
 function startBattle(next: GameState) {
   recording.reset(); recordingFailed = false;
   announcedWinner = null; waveSettled = false;
@@ -424,24 +428,25 @@ function startBattle(next: GameState) {
 function showHordeCamp() {
   if (!horde) return;
   waveSettled = true;
-  const won = state.winner === 1;
+  if (state.winner !== 1) { showHordeFinal(horde.wave - 1); return; }
   const previousArmy = horde.army;
-  if (won) horde = completeHordeWave(horde, state);
-  document.getElementById('horde-title')!.textContent = won ? `Wave ${horde.wave} cleared` : `Run ended · Wave ${horde.wave}`;
-  document.getElementById('horde-summary')!.textContent = won
-    ? 'Survivors restored. Deployed survivors earned 1 XP. One fresh infantry regiment joins you (army limit: 24). Choose one permanent upgrade for the next battle.'
-    : `You cleared ${horde.wave - 1} waves. Your army’s last stand is over.`;
-  const report = document.getElementById('horde-report')!;
-  report.replaceChildren(...(won ? horde.army.filter(unit => {
+  horde = completeHordeWave(horde, state);
+  hordeCamp.dataset.screen = 'reward';
+  document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
+  const reinforced = horde.army.some(unit => !previousArmy.some(previous => previous.id === unit.id));
+  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforced ? ' · +1 infantry' : ''}`;
+  const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
-  }).map(unit => {
-    const li = document.createElement('li');
-    li.textContent = `${UNIT_NAMES[unit.type]} promoted to ${troopRank(unit)} · ${unit.experience} XP · +${troopPowerBonus(unit)} damage per figure`;
-    return li;
-  }) : []));
+  });
+  const report = document.getElementById('horde-report')!;
+  report.hidden = !promotions.length;
+  report.textContent = promotions.length
+    ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
+    : '';
+  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1}`;
   const cards = document.getElementById('horde-cards')!;
-  cards.replaceChildren(...(won ? chooseHordeCards(horde).map(card => {
+  cards.replaceChildren(...chooseHordeCards(horde).map(card => {
     const button = document.createElement('button');
     const title = document.createElement('strong'); title.textContent = card.title;
     const description = document.createElement('span'); description.textContent = card.description;
@@ -454,11 +459,27 @@ function showHordeCamp() {
       draw();
     };
     return button;
-  }) : []));
-  document.getElementById('horde-leave')!.textContent = won ? 'End run' : 'Back to battles';
+  }));
+  document.getElementById('horde-leave')!.textContent = 'End run';
   hordeCamp.showModal();
 }
+function showHordeFinal(cleared: number) {
+  const newBest = cleared > bestHordeScore;
+  bestHordeScore = Math.max(bestHordeScore, cleared);
+  hordeCamp.dataset.screen = 'final';
+  document.getElementById('horde-title')!.textContent = newBest ? 'A new personal best' : 'Your next stand awaits';
+  document.getElementById('horde-summary')!.textContent = cleared
+    ? 'You held the line. Now take it one wave further.'
+    : 'Every commander starts somewhere. Regroup and conquer your first wave.';
+  document.getElementById('horde-score')!.textContent = String(cleared);
+  document.getElementById('horde-best')!.textContent = `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
+  document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
+  document.getElementById('horde-leave')!.textContent = 'Back to battles';
+  if (!hordeCamp.open) hordeCamp.showModal();
+  document.getElementById('horde-retry')!.focus();
+}
 document.getElementById('horde-leave')!.onclick = () => {
+  if (horde && hordeCamp.dataset.screen === 'reward') { showHordeFinal(horde.wave); return; }
   hordeCamp.close(); horde = null;
   state = createInitialState(); lastEvent = null;
   clearSelection(); draw();

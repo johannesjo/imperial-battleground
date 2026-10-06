@@ -113,17 +113,35 @@
     dialog h2 { font-family: Cinzel, serif; margin-bottom: 12px; }
     dialog p { margin-bottom: 12px; }
     #start-horde { background: #c9b17a; color: #18221b; font-weight: bold; }
-    #horde-camp { max-width: min(760px, 94vw); width: 760px; }
-    #horde-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
-    #horde-cards button { text-align: left; padding: 22px 16px; background: #263b2c; border-color: #bfa974; }
+    #horde-camp { max-width: min(760px, 96vw); width: 760px; max-height: 96dvh; padding: 20px; }
+    #horde-camp h2 { font-size: 23px; margin-bottom: 8px; }
+    #horde-camp p { margin-bottom: 8px; font-size: 13px; }
+    #horde-choice { color: #ffe1a0; font-weight: bold; }
+    #horde-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+    #horde-cards button { text-align: left; padding: 16px; background: #263b2c; border-color: #bfa974; }
     #horde-cards button:hover { background: #3b5138; }
-    #horde-cards strong { display: block; font: bold 17px Cinzel, serif; color: #ffe1a0; margin-bottom: 12px; }
-    #horde-cards span { display: block; line-height: 1.6; }
-    #horde-report { padding-left: 20px; color: #d8c68a; }
+    #horde-cards strong { display: block; font: bold 16px Cinzel, serif; color: #ffe1a0; margin-bottom: 6px; }
+    #horde-cards span { display: block; line-height: 1.4; }
+    #horde-report { color: #d8c68a; }
+    #horde-leave, #horde-retry { min-height: 44px; }
+    #horde-result { text-align: center; padding: 20px 0; }
+    #horde-score { display: block; font: bold 72px Cinzel, serif; color: #ffe1a0; line-height: 1.1; }
+    #horde-result > span { display: block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; }
+    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin-top: 16px; }
+    #horde-camp[data-screen="reward"] #horde-result,
+    #horde-camp[data-screen="final"] :is(#horde-report, #horde-choice, #horde-cards) { display: none; }
     @media (max-width: 560px) {
-      #horde-cards { grid-template-columns: 1fr; gap: 8px; }
-      #horde-cards button { padding: 14px; }
-      #horde-cards strong { margin-bottom: 5px; }
+      #horde-camp { padding: 16px; }
+      #horde-camp h2 { font-size: 21px; }
+      #horde-cards { grid-template-columns: 1fr; gap: 7px; margin: 10px 0; }
+      #horde-cards button { padding: 10px 12px; }
+      #horde-cards strong { font-size: 14px; margin-bottom: 3px; }
+      #horde-cards span { font-size: 12px; }
+    }
+    @media (max-height: 480px) and (min-width: 561px) {
+      #horde-camp { padding: 12px 16px; }
+      #horde-result { padding: 0; }
+      #horde-score { font-size: 42px; }
     }
     @media (max-height: 540px) { html, body { overflow: auto; } #stage { min-height: 440px; } }
     /* Brass, ink and parchment: shared chrome for the campaign and battlefield. */
@@ -230,9 +248,14 @@
   <dialog id="horde-camp" aria-labelledby="horde-title">
     <h2 id="horde-title"></h2>
     <p id="horde-summary"></p>
-    <p>Veteran: 2 XP, +2 power · Elite: 4 XP, +4 power. Upgrades last for this run.</p>
-    <ul id="horde-report"></ul>
+    <p id="horde-report"></p>
+    <p id="horde-choice"></p>
     <div id="horde-cards" aria-label="Choose one upgrade"></div>
+    <div id="horde-result">
+      <strong id="horde-score"></strong><span>Waves cleared</span>
+      <p id="horde-best"></p>
+      <button id="horde-retry">Rally again → New run</button>
+    </div>
     <button id="horde-leave">End run</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>
