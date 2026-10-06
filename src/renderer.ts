@@ -45,12 +45,12 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const mobile = window.innerWidth < 900;
   const statusBarHeight = mobile ? 28 : 36;
   const buttonBarHeight = 48;
-  const reserveHeight = deployment ? (mobile ? 72 : 90) : (mobile ? 38 : 48);
+  const reserveHeight = mobile ? 72 : 90;
 
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
   const availableWidth = w - (mobile ? 8 : 28);
   // Use extra height on tall phones without shrinking troops on shorter screens.
-  const groundScale = mobile ? Math.max(deployment ? 0.56 : GROUND_SCALE, Math.min(deployment ? 0.84 : 1.05,
+  const groundScale = mobile ? Math.max(0.56, Math.min(0.84,
     availableHeight / (GRID_ROWS * Math.max(1, Math.floor(availableWidth / GRID_COLS))))) : GROUND_SCALE;
 
   const cellSize = Math.min(
@@ -232,8 +232,7 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
   ctx.save(); ctx.beginPath();
   corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
   ctx.closePath(); ctx.clip();
-  drawTerrain(ctx, corners[3]!.x, y, corners[2]!.x - corners[3]!.x, rc.reserveHeight);
-  ctx.fillStyle = '#17271d66'; ctx.fill();
+  ctx.fillStyle = '#17271d30'; ctx.fill();
   ctx.strokeStyle = '#c4ba8270'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
   const reserve = player === 1 ? state.p1Reserve : state.p2Reserve;
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
@@ -390,7 +389,7 @@ function renderGround(rc: RenderContext, state: GameState, moves: Position[], at
   groundBuffer ??= document.createElement('canvas');
   projectedGround ??= document.createElement('canvas');
   if (key !== groundCacheKey) {
-    const pad = Math.ceil(rc.cellSize * 0.2), width = rc.cellSize * GRID_COLS + pad * 2, height = rc.cellSize * GRID_ROWS + pad * 2;
+    const pad = Math.ceil(Math.max(rc.cellSize * 0.2, rc.reserveHeight / rc.groundScale)), width = rc.cellSize * GRID_COLS + pad * 2, height = rc.cellSize * GRID_ROWS + pad * 2;
     groundBuffer.width = Math.ceil(width * dpr); groundBuffer.height = Math.ceil(height * dpr);
     const ctx = groundBuffer.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -413,7 +412,11 @@ function renderGround(rc: RenderContext, state: GameState, moves: Position[], at
     groundCacheKey = key;
   }
   rc.ctx.save(); rc.ctx.beginPath();
-  rc.ctx.rect(0, rc.gridOffsetY + rc.reserveHeight, rc.width, rc.cellSize * GRID_ROWS * rc.groundScale);
+  const reserveDepth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
+  [[0, -reserveDepth], [GRID_COLS, -reserveDepth], [GRID_COLS, GRID_ROWS + reserveDepth], [0, GRID_ROWS + reserveDepth]]
+    .map(([x, y]) => boardToScreen(rc, x!, y!))
+    .forEach((p, i) => i ? rc.ctx.lineTo(p.x, p.y) : rc.ctx.moveTo(p.x, p.y));
+  rc.ctx.closePath();
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height); rc.ctx.restore();
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
@@ -437,8 +440,9 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
   const { ctx, cellSize, gridOffsetX } = rc;
   const gridWidth = cellSize * GRID_COLS;
   const gridHeight = cellSize * GRID_ROWS;
-  drawTerrain(ctx, gridOffsetX - cellSize * 0.18, gridTop - cellSize * 0.16,
-    gridWidth + cellSize * 0.36, gridHeight + cellSize * 0.32);
+  const reserveDepth = rc.reserveHeight / rc.groundScale;
+  // One continuous texture shares the same scale and projection across field and reserves.
+  drawTerrain(ctx, gridOffsetX, gridTop - reserveDepth, gridWidth, gridHeight + reserveDepth * 2);
   ctx.fillStyle = '#b1af8b24';
   ctx.fillRect(gridOffsetX, gridTop, gridWidth, gridHeight);
 
@@ -473,12 +477,43 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
           }
         }
       } else if (terrain === 'hill') {
-        const ridge = ctx.createRadialGradient(x + cellSize * 0.42, y + cellSize * 0.42, cellSize * 0.05,
-          x + cellSize * 0.52, y + cellSize * 0.58, cellSize * 0.52);
-        ridge.addColorStop(0, '#ded0a256'); ridge.addColorStop(0.65, '#a7976930'); ridge.addColorStop(1, '#34422b28');
-        ctx.fillStyle = ridge; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-        ctx.strokeStyle = '#d6c99760'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.ellipse(x + cellSize * 0.49, y + cellSize * 0.56, cellSize * 0.36, cellSize * 0.28, -0.2, 0.1, 2.8); ctx.stroke();
+        ctx.save(); ctx.translate(x, y); ctx.scale(cellSize, cellSize);
+        // A broad grassy summit, with a lit upper-left slope and a steeper near face.
+        ctx.beginPath(); ctx.moveTo(0.07, 0.72);
+        ctx.bezierCurveTo(0.13, 0.55, 0.2, 0.3, 0.39, 0.24);
+        ctx.bezierCurveTo(0.48, 0.2, 0.5, 0.28, 0.59, 0.29);
+        ctx.bezierCurveTo(0.71, 0.31, 0.75, 0.38, 0.83, 0.47);
+        ctx.bezierCurveTo(0.89, 0.58, 0.92, 0.7, 0.95, 0.81);
+        ctx.bezierCurveTo(0.73, 0.9, 0.53, 0.88, 0.34, 0.85);
+        ctx.bezierCurveTo(0.21, 0.82, 0.12, 0.79, 0.07, 0.72);
+        ctx.closePath();
+        const slope = ctx.createLinearGradient(0.28, 0.22, 0.65, 0.89);
+        slope.addColorStop(0, '#b4b37b'); slope.addColorStop(0.35, '#999c62');
+        slope.addColorStop(0.6, '#7b8150'); slope.addColorStop(0.82, '#59653d');
+        slope.addColorStop(1, '#59653d40');
+        ctx.fillStyle = slope; ctx.fill();
+        ctx.save(); ctx.clip(); ctx.globalAlpha = 0.44;
+        drawTerrain(ctx, 0, 0, 1, 1); ctx.restore();
+        // Broken ridges describe the slope without a circular outline or tile tint.
+        ctx.lineCap = 'round'; ctx.lineWidth = 0.007;
+        ctx.strokeStyle = '#d1cd9638';
+        ctx.beginPath(); ctx.moveTo(0.19, 0.49);
+        ctx.bezierCurveTo(0.3, 0.32, 0.43, 0.25, 0.59, 0.32); ctx.stroke();
+        ctx.strokeStyle = '#d4cd8c38'; ctx.lineWidth = 0.009;
+        ctx.beginPath(); ctx.moveTo(0.13, 0.64);
+        ctx.bezierCurveTo(0.22, 0.53, 0.3, 0.44, 0.4, 0.4); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0.63, 0.4);
+        ctx.bezierCurveTo(0.73, 0.5, 0.75, 0.61, 0.82, 0.68); ctx.stroke();
+        // Small rough grass edges break up the near slope's silhouette.
+        for (let tuft = 0; tuft < 24; tuft++) {
+          const tx = 0.18 + tuft * 0.029;
+          const ty = 0.74 + Math.sin(tuft * 2.4) * 0.028 + Math.sin(tuft * 0.13) * 0.07;
+          ctx.strokeStyle = tuft % 3 ? '#66734470' : '#b5ad7160'; ctx.lineWidth = 0.006;
+          ctx.beginPath(); ctx.moveTo(tx, ty);
+          ctx.lineTo(tx - 0.009, ty - 0.018); ctx.moveTo(tx, ty);
+          ctx.lineTo(tx + 0.007, ty - 0.027); ctx.stroke();
+        }
+        ctx.restore();
       }
 
       // Grid lines
@@ -520,7 +555,7 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
 
 // --- Unit rendering in grid ---
 
-/** Planted standards use the same pixel scale as the battlefield. */
+/** Upright cloth standards with folds, a slender pole, and a ground shadow. */
 function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean): void {
   const { ctx, cellSize } = rc;
   ctx.save();
@@ -535,19 +570,35 @@ function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean): void
     ctx.fillStyle = '#17201840'; ctx.filter = 'blur(0.8px)';
     ctx.fillRect(-1, -42, 3, 42); ctx.beginPath(); ctx.moveTo(3, -39); ctx.lineTo(31, -39);
     ctx.lineTo(31, -19); ctx.lineTo(3, -20); ctx.closePath(); ctx.fill(); ctx.restore();
-    ctx.fillStyle = '#342a1c'; ctx.fillRect(-2, 5, 5, 41);
-    ctx.fillStyle = '#d2ad67'; ctx.fillRect(-1, 5, 2, 40);
-    ctx.fillStyle = '#6e4d28'; ctx.fillRect(1, 5, 1, 40);
-    // A curved cloth edge and shaded folds keep the standard planted in the scene.
-    ctx.beginPath(); ctx.moveTo(3, 7); ctx.bezierCurveTo(13, 2, 22, 10, 31, 7);
-    ctx.lineTo(31, 27); ctx.bezierCurveTo(21, 30, 13, 21, 3, 26); ctx.closePath();
-    ctx.fillStyle = owner === 1 ? '#398cce' : '#c94e43'; ctx.fill();
-    ctx.strokeStyle = '#302b21'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = owner === 1 ? '#1c507d' : '#7d2b29'; ctx.fillRect(16, 7, 4, 16);
-    ctx.fillStyle = '#e6c67b'; ctx.fillRect(4, 24, 12, 2); ctx.fillRect(20, 24, 10, 2);
-    // A small gold diamond rather than a UI symbol or label.
-    ctx.fillRect(9, 11, 4, 11); ctx.fillRect(6, 14, 10, 5);
-    ctx.fillStyle = '#f7dda0'; ctx.fillRect(-2, 1, 5, 5); ctx.fillRect(-1, -1, 3, 2);
+    const pole = ctx.createLinearGradient(-1, 0, 1.5, 0);
+    pole.addColorStop(0, '#58432c'); pole.addColorStop(0.45, '#d0b982'); pole.addColorStop(1, '#746040');
+    ctx.fillStyle = pole; ctx.fillRect(-1, 3, 2.5, 43);
+    // A shaped fly edge and continuous lighting read as folded cloth, not a flat icon.
+    ctx.beginPath(); ctx.moveTo(2, 7);
+    ctx.bezierCurveTo(11, 3, 20, 12, 31, 7);
+    ctx.bezierCurveTo(29, 13, 30, 21, 31, 27);
+    ctx.bezierCurveTo(21, 32, 12, 22, 2, 26); ctx.closePath();
+    const cloth = ctx.createLinearGradient(2, 0, 31, 2);
+    const shades = owner === 1 ? ['#36658a', '#6ba8ca', '#2c618a', '#204869', '#528bb0']
+      : ['#8d3832', '#d78367', '#a44439', '#702d2b', '#b85f4c'];
+    shades.forEach((color, i) => cloth.addColorStop(i / 4, color));
+    ctx.fillStyle = cloth; ctx.fill();
+    ctx.strokeStyle = '#ead7a37a'; ctx.lineWidth = 0.65; ctx.stroke();
+    ctx.save(); ctx.clip();
+    ctx.strokeStyle = '#ecd59d99'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(3, 24);
+    ctx.bezierCurveTo(13, 20, 22, 30, 30, 25); ctx.stroke();
+    // Small embroidered diamond and branches remain legible without blocky symbols.
+    ctx.fillStyle = '#ead7a0'; ctx.beginPath();
+    ctx.moveTo(12, 10); ctx.lineTo(15, 16); ctx.lineTo(12, 22); ctx.lineTo(9, 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#e5cb8c'; ctx.lineWidth = 0.55;
+    for (const side of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(12 + side * 2, 22);
+      ctx.quadraticCurveTo(12 + side * 8, 18, 12 + side * 5, 12); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#d9bd77'; ctx.beginPath(); ctx.moveTo(0.2, -2);
+    ctx.lineTo(2.2, 2); ctx.lineTo(0.2, 5); ctx.lineTo(-1.8, 2); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
   ctx.restore();

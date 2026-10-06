@@ -141,7 +141,13 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  if (field) ctx.drawImage(field, x, y, width, height);
+  if (field) {
+    // Crop to cover instead of squeezing the grass into each destination's proportions.
+    const scale = Math.max(width / field.width, height / field.height);
+    const sourceWidth = width / scale, sourceHeight = height / scale;
+    ctx.drawImage(field, (field.width - sourceWidth) / 2, (field.height - sourceHeight) / 2,
+      sourceWidth, sourceHeight, x, y, width, height);
+  }
   else { ctx.fillStyle = '#79764b'; ctx.fillRect(x, y, width, height); }
   ctx.restore();
 }
