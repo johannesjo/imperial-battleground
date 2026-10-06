@@ -140,6 +140,9 @@ export class BattleRecording {
   private commands: CommandEnvelope[] = [];
   private fingerprints: string[] = [];
   get hasCommands(): boolean { return this.commands.length > 0; }
+  get commandCount(): number { return this.commands.length; }
+  /** Orders recorded since `start`, e.g. the current turn's for online submission. */
+  commandsFrom(start: number): BattleCommand[] { return structuredClone(this.commands.slice(start).map(e => e.command)); }
   reset(): void { this.initial = null; this.commands = []; this.fingerprints = []; }
   rewind(state: GameState): void {
     const index = this.fingerprints.lastIndexOf(stateFingerprint(state));

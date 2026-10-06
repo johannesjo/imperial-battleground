@@ -23,7 +23,8 @@
   },
   "dependencies": {
     "@capacitor/android": "8.1.0",
-    "@capacitor/core": "8.1.0"
+    "@capacitor/core": "8.1.0",
+    "@supabase/supabase-js": "^2.117.2"
   },
   "version": "1.0.1"
 }

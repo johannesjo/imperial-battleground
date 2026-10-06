@@ -1,6 +1,6 @@
 // src/main.ts
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { AttackResult, GameState, Position, SquarePreview } from './types';
+import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
 import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack } from './actions';
@@ -11,7 +11,7 @@ import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, s
 import type { Feedback } from './feedback';
 import { loadArt } from './art';
 import { BattleSound } from './sound';
-import { BattleRecording, replayBattle } from './commands';
+import { BattleRecording, replayBattle, stateFingerprint } from './commands';
 import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
 import type { AIDifficulty } from './ai';
@@ -24,6 +24,11 @@ import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, troopRank, troopPowerBonus } from './horde';
 import type { HordeRun } from './horde';
+import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
+import { applyTurn, battleStart, extractFormation, isFairInitialState, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from './online-core';
+import type { TurnRecord } from './online-core';
+import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from './online-match';
+import type { MatchRecord, MatchSnapshot } from './online-match';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
@@ -90,7 +95,20 @@ window.addEventListener('resize', () => {
 });
 
 function isFlipped(): boolean {
-  return !solo && state.currentPlayer === 2;
+  return online ? online.seat === 2 : !solo && state.currentPlayer === 2;
+}
+
+/** The army this screen commands when only one side is local (solo or online). */
+function localArmy(): Player | null {
+  return online ? online.seat : solo ? 1 : null;
+}
+
+/** Orders come from elsewhere: the computer is thinking, or the online opponent holds the turn. */
+function inputLocked(): boolean {
+  if (computerRunning) return true;
+  if (!online) return false;
+  return online.busy || online.phase === 'committed' || online.phase === 'connecting'
+    || (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat);
 }
 
 function samePos(a: Position, b: Position): boolean {
@@ -223,6 +241,8 @@ function candidatesFor(target: Position): string[] {
 
 function computeSquarePreviews(): void {
   squarePreviews = new Map();
+  const waiting = onlineWaitFeedback();
+  if (waiting) { validMoves = []; validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null; setFeedback(waiting); return; }
   if (state.phase === 'deployment') {
     validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null;
     const selected = regimentEntries().find(e => selectedUnitIds.includes(e.unit.id));
@@ -309,7 +329,9 @@ function setFeedback(feedback: Feedback) {
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget);
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
   quickButton.hidden = state.phase !== 'deployment';
-  reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length;
+  reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();
+  quickButton.hidden ||= inputLocked();
+  inviteButton.hidden = online?.phase !== 'waiting';
   updateArmyPanel();
 }
 function regimentEntries() {
@@ -325,7 +347,7 @@ function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): str
     state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : ''].filter(Boolean);
 }
 function selectNextReady() {
-  if (activeAnimation || computerRunning || !['playing', 'deployment'].includes(state.phase)) return;
+  if (activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
   const ready = regimentEntries().filter(entry => availableOrders(entry).length);
   if (!ready.length) return;
   const next = ready[(ready.findIndex(entry => selectedUnitIds.includes(entry.unit.id)) + 1) % ready.length]!;
@@ -334,17 +356,17 @@ function selectNextReady() {
     : { type: 'selectGrid', ...next.position, unitIndex: next.index });
 }
 function updateArmyPanel() {
-  nextButton.disabled = !!activeAnimation || computerRunning || !['playing', 'deployment'].includes(state.phase) || !regimentEntries().some(entry => availableOrders(entry).length);
+  nextButton.disabled = !!activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase) || !regimentEntries().some(entry => availableOrders(entry).length);
   const visibleState = activeAnimation?.attack && animationProgress() < IMPACT_TIME ? activeAnimation.before : state;
   const blue = armyTotals(visibleState, 1), red = armyTotals(visibleState, 2);
-  const flagOwner = solo ? 1 : state.currentPlayer;
+  const flagOwner = localArmy() ?? state.currentPlayer;
   const warning = visibleState.phase === 'playing' && flagExposed(visibleState, flagOwner);
   document.getElementById('army-overview')!.textContent = warning
     ? `${armyName(flagOwner)}: flag exposed — enemy can capture next turn!`
     : `Blue ${blue.strength} figures · Red ${red.strength} figures`;
   document.getElementById('army-overview')!.style.color = warning ? '#ffc090' : '';
   const picker = document.getElementById('regiment-list')!;
-  if (!['playing', 'deployment'].includes(state.phase) || activeAnimation || computerRunning) { picker.replaceChildren(); return; }
+  if (!['playing', 'deployment'].includes(state.phase) || activeAnimation || inputLocked()) { picker.replaceChildren(); return; }
   const entries = regimentEntries();
   picker.replaceChildren(...entries.map(entry => {
     const { unit, position, index, reserve } = entry;
@@ -379,11 +401,11 @@ function showInfo(feedback: Feedback) {
   info.scrollTop = 0;
 }
 quickButton.onclick = () => {
-  if (activeAnimation || state.phase !== 'deployment') return;
+  if (activeAnimation || inputLocked() || state.phase !== 'deployment') return;
   animateDeployment(quickDeployment(state)); computeSquarePreviews(); draw();
 };
 reserveButton.onclick = () => {
-  if (activeAnimation || state.phase !== 'deployment' || !selectedUnitIds[0]) return;
+  if (activeAnimation || inputLocked() || state.phase !== 'deployment' || !selectedUnitIds[0]) return;
   state = returnToReserve(state, selectedUnitIds[0]); clearSelection(); computeSquarePreviews(); draw();
 };
 const replayExport = registerPlugin<{ save(options: { data: string; filename: string }): Promise<{ cancelled: boolean }> }>('ReplayExport');
@@ -416,7 +438,7 @@ launchButton.onclick = () => {
 moveButton.onclick = () => {
   if (plannedMove) handleAction({ type: 'selectGrid', ...plannedMove, unitIndex: -1 });
 };
-cancelButton.onclick = () => { if (!activeAnimation && !computerRunning) { clearSelection(); computeSquarePreviews(); draw(); } };
+cancelButton.onclick = () => { if (!activeAnimation && !inputLocked()) { clearSelection(); computeSquarePreviews(); draw(); } };
 
 const commandToggle = document.getElementById('toggle-commands')!;
 commandToggle.onclick = () => {
@@ -449,7 +471,7 @@ speedButton.onclick = () => {
   speedButton.textContent = `Speed ${playbackSpeed}×`;
 };
 undoButton.onclick = () => {
-  if (activeAnimation || computerRunning || state.phase !== 'playing') return;
+  if (activeAnimation || inputLocked() || state.phase !== 'playing') return;
   const previous = maneuverHistory.pop();
   if (!previous) return;
   recording.rewind(previous);
@@ -457,7 +479,7 @@ undoButton.onclick = () => {
   clearSelection(); computeSquarePreviews(); draw();
 };
 window.addEventListener('keydown', event => {
-  if (document.querySelector('dialog[open]') || activeAnimation || computerRunning || !['playing', 'deployment'].includes(state.phase)) return;
+  if (document.querySelector('dialog[open]') || activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   if (event.target instanceof HTMLButtonElement && ['Enter', ' '].includes(event.key)) return;
   if (event.key === 'Escape') { clearSelection(); computeSquarePreviews(); draw(); }
@@ -466,9 +488,13 @@ window.addEventListener('keydown', event => {
   else if (event.key === 'Enter' && plannedTarget) { event.preventDefault(); launchButton.click(); }
   else if (event.key.toLowerCase() === 'n') { event.preventDefault(); selectNextReady(); }
 });
+// Solo → pass & play → online, then back to solo.
+let onlineMode = false;
 modeButton.onclick = () => {
-  solo = !solo;
-  modeButton.textContent = solo ? 'Solo · vs computer' : 'Two players · pass & play';
+  if (solo) solo = false;
+  else if (!onlineMode) onlineMode = true;
+  else { onlineMode = false; solo = true; }
+  modeButton.textContent = solo ? 'Solo · vs computer' : onlineMode ? 'Online · invite a friend' : 'Two players · pass & play';
   draw();
 };
 const help = document.getElementById('help') as HTMLDialogElement;
@@ -510,7 +536,8 @@ const hordeCamp = document.getElementById('horde-camp') as HTMLDialogElement;
 hordeCamp.addEventListener('cancel', event => event.preventDefault());
 function beginHordeRun() {
   hordeCamp.close();
-  solo = true;
+  leaveOnline();
+  solo = true; onlineMode = false;
   modeButton.textContent = 'Solo · vs computer';
   horde = startHorde();
   startBattle(createHordeBattle(horde));
@@ -594,6 +621,275 @@ document.getElementById('horde-leave')!.onclick = () => {
   state = createInitialState(); lastEvent = null;
   clearSelection(); draw();
 };
+// --- Online matches ---
+// The durable log is the source of truth: deployment commitments, then one row per turn. This screen
+// plays its own seat; the opponent's turns are replayed through the command authority and animated
+// like the computer's.
+interface OnlineSession {
+  id: string;
+  seat: Player;
+  match: MatchRecord;
+  phase: 'connecting' | 'waiting' | 'deploying' | 'committed' | 'battle' | 'over';
+  /** Turns already reflected in `state`. */
+  applied: number;
+  /** recording.commandCount when this seat's current turn began. */
+  turnStart: number;
+  /** Our finished turn, until the server confirms it. */
+  pending: { index: number; turn: TurnRecord } | null;
+  busy: boolean;
+  revealing: boolean;
+  latest: MatchSnapshot | null;
+  error: string | null;
+  stop: () => void;
+}
+let online: OnlineSession | null = null;
+const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
+const onlineDialog = document.getElementById('online-dialog') as HTMLDialogElement;
+
+function showOnlineDialog(title: string, text: string, link?: string) {
+  document.getElementById('online-title')!.textContent = title;
+  document.getElementById('online-text')!.textContent = text;
+  document.getElementById('online-link-row')!.hidden = !link;
+  (document.getElementById('online-link') as HTMLInputElement).value = link ?? '';
+  document.getElementById('online-share')!.hidden = !link || !navigator.share;
+  if (!onlineDialog.open) onlineDialog.showModal();
+  document.getElementById('online-title')!.focus({ preventScroll: true });
+}
+function showInvite() {
+  if (!online) return;
+  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
+}
+inviteButton.onclick = showInvite;
+document.getElementById('online-close')!.onclick = () => onlineDialog.close();
+document.getElementById('online-copy')!.onclick = async () => {
+  const input = document.getElementById('online-link') as HTMLInputElement;
+  try { await navigator.clipboard.writeText(input.value); document.getElementById('online-copy')!.textContent = 'Copied'; }
+  catch { input.select(); }
+};
+document.getElementById('online-share')!.onclick = () => {
+  void navigator.share?.({ title: 'Imperial Battleground', text: 'Join my battle!', url: (document.getElementById('online-link') as HTMLInputElement).value }).catch(() => {});
+};
+
+function onlineWaitFeedback(): Feedback | null {
+  if (!online || state.phase === 'game-over') return null;
+  const enemy = armyName(online.seat === 1 ? 2 : 1);
+  if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
+  if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
+  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return with the same link.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  if (online.pending) return { title: 'Sending orders…', summary: 'Your turn is being saved.', reasons: [], tags: ['Online'] };
+  if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
+    return { title: `${enemy} · planning`, summary: 'Your opponent is planning their turn. You can close the game; it resumes from the same link.', reasons: [], tags: ['Online', 'Enemy turn'] };
+  }
+  return null;
+}
+
+function setOnlineError(message: string | null) {
+  if (!online || online.error === message) return;
+  online.error = message;
+  if (!activeAnimation) computeSquarePreviews();
+  draw();
+}
+
+async function hostOnline(scenario: number) {
+  showOnlineDialog('Raising the battle…', 'Creating an online battle.');
+  const initial = createDeploymentState(SCENARIOS[scenario]!);
+  const match = await createMatch(scenario, initial);
+  if (!match) { showOnlineDialog('Could not create the battle', 'Online play is unavailable right now. Check your connection and try again.'); return; }
+  enterOnline(match, 1);
+  showInvite();
+}
+
+async function joinOnline(id: string) {
+  showOnlineDialog('Joining battle…', 'Connecting to the battlefield.');
+  const result = await openMatch(id);
+  if ('error' in result) { setMatchInUrl(null); showOnlineDialog('Could not join', result.error); return; }
+  if (!isFairInitialState(result.match.initialState, result.match.scenario)) {
+    setMatchInUrl(null); showOnlineDialog('Could not join', 'This battle’s armies do not match its scenario.'); return;
+  }
+  onlineDialog.close();
+  enterOnline(result.match, result.seat);
+}
+
+function enterOnline(match: MatchRecord, seat: Player) {
+  leaveOnline();
+  horde = null; solo = false; onlineMode = true;
+  modeButton.textContent = 'Online · invite a friend';
+  setMatchInUrl(match.id);
+  online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, revealing: false, latest: null, error: null, stop: () => {} };
+  startBattle({ ...match.initialState, currentPlayer: seat });
+  const session = online;
+  session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); });
+  draw();
+}
+
+function leaveOnline() {
+  if (!online) return;
+  online.stop();
+  if (online.phase === 'over' || ['host_won', 'guest_won', 'abandoned'].includes(online.match.status)) forgetFormation(online.id);
+  online = null;
+  setMatchInUrl(null);
+  inviteButton.hidden = true;
+}
+
+/** Reconcile local play with the durable log. Runs on every Realtime change and poll. */
+function onSnapshot(snapshot: MatchSnapshot) {
+  const session = online!;
+  session.latest = snapshot;
+  session.match = snapshot.match;
+  if (session.busy) return; // replayed again once the current animation finishes
+
+  const status = snapshot.match.status;
+  if (status === 'abandoned' || statusWinner(status)) {
+    // Results from the turn log are applied below; a resignation or timeout ends the battle here.
+    const logged = snapshot.turns.length > session.applied;
+    if (!logged && state.phase !== 'game-over') {
+      const winner = statusWinner(status) ?? session.seat;
+      state = { ...state, phase: 'game-over', winner };
+      session.phase = 'over';
+      lastEvent = null; clearSelection(); computeSquarePreviews();
+      showOnlineDialog(status === 'abandoned' ? 'Battle abandoned' : winner === session.seat ? 'Your opponent conceded' : 'Battle lost',
+        status === 'abandoned' ? 'This battle was idle for too long and has ended.' : `${armyName(winner)} wins.`);
+      draw(); return;
+    }
+  }
+
+  if (session.phase !== 'battle' && session.phase !== 'over') { void syncDeployment(snapshot); return; }
+  if (session.pending) { flushOnlineTurn(); return; }
+  if (snapshot.turns.length > session.applied) void playOnlineTurns();
+}
+
+async function syncDeployment(snapshot: MatchSnapshot) {
+  const session = online!;
+  const mine = snapshot.deployments.find(d => d.seat === session.seat);
+  const theirs = snapshot.deployments.find(d => d.seat !== session.seat);
+  const previous = session.phase;
+  if (!snapshot.match.guestPlayer) session.phase = 'waiting';
+  else if (!mine) session.phase = 'deploying';
+  else session.phase = 'committed';
+  if (previous === 'waiting' && session.phase !== 'waiting') {
+    battleSound.cue('turn');
+    if (onlineDialog.open) onlineDialog.close();
+  }
+  if (mine && theirs && !mine.formation && !session.revealing) {
+    session.revealing = true;
+    if (!await revealDeployment(session.id, session.seat)) {
+      setOnlineError(storedFormation(session.id) ? 'Could not reveal your formation. Retrying…'
+        : 'Your sealed formation was lost from this device, so it cannot be revealed. Open the battle on the device you deployed from.');
+    }
+    session.revealing = false;
+    return; // the reveal itself triggers the next snapshot
+  }
+  if (mine?.formation && theirs?.formation) {
+    if (!theirs.salt || !await verifyFormation(theirs.formation, theirs.salt, theirs.commitHash)) {
+      setOnlineError('Your opponent’s formation does not match their sealed commitment.'); return;
+    }
+    // Phase may have moved on while we awaited: a concurrent sync already started the battle.
+    if (online !== session || ['battle', 'over'].includes(session.phase as string)) return;
+    const [blue, red] = session.seat === 1 ? [mine, theirs] : [theirs, mine];
+    try {
+      const initial = snapshot.match.initialState;
+      startBattle(reconstructBattle(initial, blue.formation, red.formation, snapshot.turns));
+      openingState = battleStart(initial, blue.formation, red.formation);
+    } catch (error) { setOnlineError(`This battle’s record is inconsistent (${String(error)}).`); return; }
+    session.phase = 'battle';
+    session.applied = snapshot.turns.length;
+    session.turnStart = recording.commandCount;
+    if (state.phase === 'game-over') session.phase = 'over';
+    battleSound.cue('turn');
+  }
+  if (session.phase !== previous || session.phase === 'battle') { clearSelection(); computeSquarePreviews(); draw(); }
+}
+
+async function sealFormation() {
+  const session = online!;
+  if (!session.match.guestPlayer) {
+    setFeedback({ title: 'Waiting for your opponent', summary: 'Nobody has joined yet. Send the invite link, then press Ready once they arrive.', reasons: [], tags: ['Online'] });
+    showInvite(); return;
+  }
+  battleSound.cue('ready');
+  clearSelection();
+  session.phase = 'committed';
+  computeSquarePreviews(); draw();
+  if (!await commitDeployment(session.id, session.seat, extractFormation(state, session.seat))) {
+    session.phase = 'deploying';
+    computeSquarePreviews();
+    setFeedback({ title: 'Could not seal your formation', summary: 'Check your connection and press Ready again.', reasons: [], tags: ['Online'] });
+    draw();
+  }
+}
+
+/** Queue our finished turn (ended, or won mid-turn) and send it. */
+function sendOnlineTurn() {
+  const session = online;
+  if (!session || session.phase !== 'battle' || session.pending) return;
+  if (recordingFailed) { setOnlineError('Your orders could not be recorded, so this turn cannot be sent. Reload to resume from the last saved turn.'); return; }
+  const commands = turnCommands(recording.commandsFrom(session.turnStart));
+  if (!commands.length) return;
+  session.pending = { index: session.applied, turn: { seat: session.seat, commands, fingerprint: stateFingerprint(state) } };
+  flushOnlineTurn();
+}
+
+let flushing = false;
+async function flushOnlineTurn() {
+  const session = online;
+  if (!session?.pending || flushing) return;
+  flushing = true;
+  const { index, turn } = session.pending;
+  const ok = await submitTurn(session.id, index, turn);
+  flushing = false;
+  if (online !== session) return;
+  if (!ok) { setOnlineError('Could not send your orders. Retrying…'); setTimeout(() => void flushOnlineTurn(), 5000); return; }
+  session.pending = null;
+  session.applied = index + 1;
+  session.turnStart = recording.commandCount;
+  if (state.phase === 'game-over' && state.winner) { session.phase = 'over'; void finishMatch(session.id, winnerStatus(state.winner)); }
+  setOnlineError(null);
+  if (session.latest && session.latest.turns.length > session.applied) { void playOnlineTurns(); return; }
+  if (!activeAnimation) computeSquarePreviews();
+  draw();
+}
+
+/** Animate every logged turn we have not shown yet. */
+async function playOnlineTurns() {
+  const session = online!;
+  session.busy = true;
+  try {
+    while (online === session && session.latest && session.applied < session.latest.turns.length) {
+      const turn = session.latest.turns[session.applied]!;
+      if (turn.seat === session.seat) {
+        // Our own turn from another device or tab: rebuild without animation.
+        const { match, deployments, turns } = session.latest;
+        const blue = deployments.find(d => d.seat === 1)!.formation, red = deployments.find(d => d.seat === 2)!.formation;
+        startBattle(reconstructBattle(match.initialState, blue, red, turns.slice(0, session.applied + 1)));
+        session.applied++;
+        session.turnStart = recording.commandCount;
+        continue;
+      }
+      const { steps } = applyTurn(state, turn); // validates the whole turn before showing any of it
+      for (const step of steps) {
+        if (step.after.phase === 'handoff') {
+          state = recordedHandoff(recordedEndTurn(state));
+          battleSound.cue('turn');
+          continue;
+        }
+        beginAnimation(state, step.after, step.attack);
+        draw();
+        await new Promise(resolve => setTimeout(resolve, activeAnimation!.duration + 60));
+      }
+      if (stateFingerprint(state) !== turn.fingerprint) throw new Error('Replayed turn diverged');
+      session.applied++;
+      session.turnStart = recording.commandCount;
+      if (state.phase === 'game-over' && state.winner) { session.phase = 'over'; void finishMatch(session.id, winnerStatus(state.winner)); }
+    }
+    setOnlineError(null);
+  } catch (error) {
+    setOnlineError(`Your opponent’s orders could not be verified (${String(error)}).`);
+  } finally {
+    session.busy = false;
+    if (online === session) { lastEvent = null; clearSelection(); computeSquarePreviews(); draw(); }
+  }
+}
+
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
@@ -612,7 +908,8 @@ function animateDeployment(after: GameState) {
 function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
   document.body.classList.remove('commands-open');
   commandToggle.setAttribute('aria-expanded', 'false');
-  if (attack || (solo && before.currentPlayer === 2)) maneuverHistory = [];
+  const remote = online ? before.currentPlayer !== online.seat : solo && before.currentPlayer === 2;
+  if (attack || remote) maneuverHistory = [];
   else maneuverHistory.push(before);
   const event = battleEvent(before, after, attack);
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
@@ -624,6 +921,7 @@ function beginAnimation(before: GameState, after: GameState, attack?: AttackResu
   battleSound.battle(activeAnimation, isFlipped());
   finishAction();
   recordTransition(before, state, attack);
+  if (online && !remote && state.phase === 'game-over') sendOnlineTurn();
   startAnimLoop();
 }
 async function runComputer() {
@@ -650,7 +948,7 @@ async function runComputer() {
 }
 
 function handleAction(action: GameAction) {
-  if (computerRunning || activeAnimation || hordeCamp.open) return;
+  if (inputLocked() || activeAnimation || hordeCamp.open) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
   else if (action.type === 'tap') battleSound.cue('cancel');
@@ -659,7 +957,8 @@ function handleAction(action: GameAction) {
   if (state.phase === 'scenario-select') {
     if (action.type === 'tap') {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
-      if (idx != null) {
+      if (idx != null && onlineMode) void hostOnline(idx);
+      else if (idx != null) {
         horde = null;
         startBattle(createDeploymentState(SCENARIOS[idx]!));
       }
@@ -671,6 +970,7 @@ function handleAction(action: GameAction) {
   if (state.phase === 'game-over') {
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
       horde = null;
+      leaveOnline();
       state = createInitialState();
       activeAnimation = null;
       lastEvent = null;
@@ -699,6 +999,7 @@ function handleAction(action: GameAction) {
         setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] });
         draw(); return;
       }
+      if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
       document.body.classList.remove('commands-open');
@@ -895,7 +1196,8 @@ function handleAction(action: GameAction) {
       maneuverHistory = [];
       state = recordedEndTurn(state);
       clearSelection();
-      if (solo) { state = recordedHandoff(state); void runComputer(); }
+      if (online) { state = recordedHandoff(state); sendOnlineTurn(); }
+      else if (solo) { state = recordedHandoff(state); void runComputer(); }
       break;
     }
 
@@ -903,7 +1205,8 @@ function handleAction(action: GameAction) {
       if (!window.confirm('Concede this battle?')) break;
       const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
       state = { ...state, phase: 'game-over', winner };
-      recordTransition(beforeAction, state);
+      if (online) { void finishMatch(online.id, resignStatus(online.seat)); online.phase = 'over'; }
+      else recordTransition(beforeAction, state);
       clearSelection();
       break;
     }
@@ -994,7 +1297,8 @@ function animTick(timestamp: number): void {
 function draw() {
   if (state.phase === 'game-over' && state.winner && !announcedWinner) {
     announcedWinner = state.winner;
-    battleSound.cue(solo && state.winner === 2 ? 'defeat' : 'victory',
+    const local = localArmy();
+    battleSound.cue(local && state.winner !== local ? 'defeat' : 'victory',
       activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0);
   }
   if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
@@ -1014,7 +1318,7 @@ function draw() {
       width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
   } else undoButton.removeAttribute('style');
   speedButton.disabled = !!activeAnimation;
-  undoButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !maneuverHistory.length;
+  undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || !maneuverHistory.length;
   commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
   if (activeAnimation && state.phase !== 'deployment') {
     const t = animationProgress();
@@ -1040,7 +1344,7 @@ function draw() {
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }
-  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview, plannedTarget ? assaultCandidates : []);
+  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : []);
 }
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
@@ -1052,4 +1356,6 @@ draw();
 void document.fonts?.ready.then(draw);
 
 void loadArt().then(draw);
+const sharedMatch = matchIdFromUrl();
+if (sharedMatch) void joinOnline(sharedMatch);
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);
