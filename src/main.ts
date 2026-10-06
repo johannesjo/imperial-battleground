@@ -7,7 +7,8 @@ import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './batt
 import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
-import { loadArt, volleyTime } from './art';
+import { loadArt } from './art';
+import { BattleSound } from './sound';
 import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
@@ -334,63 +335,26 @@ modeButton.onclick = () => {
 const help = document.getElementById('help') as HTMLDialogElement;
 document.getElementById('rules')!.onclick = () => help.showModal();
 document.getElementById('close-help')!.onclick = () => help.close();
+const battleSound = new BattleSound();
 let sound = false;
-let audioContext: AudioContext | null = null;
-let audioOutput: GainNode | null = null;
-document.getElementById('sound')!.onclick = () => {
-  sound = !sound;
-  document.getElementById('sound')!.textContent = sound ? 'Sound on' : 'Sound off';
-  if (sound) {
-    audioContext ??= new AudioContext();
-    if (!audioOutput) { audioOutput = audioContext.createGain(); audioOutput.connect(audioContext.destination); }
-    void audioContext.resume();
-  }
-  if (audioOutput) audioOutput.gain.value = sound ? 1 : 0;
+const soundButton = document.getElementById('sound') as HTMLButtonElement;
+soundButton.setAttribute('aria-pressed', 'false');
+soundButton.onclick = async () => {
+  soundButton.disabled = true;
+  sound = await battleSound.setEnabled(!sound);
+  soundButton.textContent = sound ? 'Sound on' : 'Sound off';
+  soundButton.setAttribute('aria-pressed', String(sound));
+  soundButton.disabled = false;
+  if (sound) battleSound.cue('ready');
 };
-function playImpact(result: AttackResult, before: GameState, animationDuration: number) {
-  if (!sound || !audioContext) return;
-  const context = audioContext;
-  const troops = before.grid.flat().flatMap(sq => sq.units);
-  const start = context.currentTime;
-  const duration = animationDuration / 1000;
-  const length = Math.floor(context.sampleRate * 0.2);
-  const buffer = context.createBuffer(1, length, context.sampleRate);
-  const samples = buffer.getChannelData(0);
-  let seed = 12345;
-  for (let i = 0; i < length; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    samples[i] = seed / 2147483648 - 1;
-  }
-  const thump = (at: number, frequency: number, gain: number, seconds: number) => {
-    const oscillator = context.createOscillator(), volume = context.createGain();
-    oscillator.frequency.setValueAtTime(frequency, at);
-    oscillator.frequency.exponentialRampToValueAtTime(28, at + seconds);
-    volume.gain.setValueAtTime(gain, at);
-    volume.gain.exponentialRampToValueAtTime(0.001, at + seconds);
-    oscillator.connect(volume).connect(audioOutput!);
-    oscillator.start(at); oscillator.stop(at + seconds);
-  };
-  result.attackerIds.forEach((id, regiment) => {
-    const unit = troops.find(u => u.id === id)!;
-    if (unit.type === 'cavalry') {
-      for (let beat = 0; beat < 5; beat++) thump(start + duration * (0.18 + beat * 0.065), 110, 0.035, 0.06);
-      return;
-    }
-    for (let figure = 0; figure < unit.level; figure++) {
-      const at = start + duration * volleyTime(regiment, figure, unit.type);
-      const source = context.createBufferSource(); source.buffer = buffer;
-      const volume = context.createGain();
-      const cannon = unit.type === 'artillery', tail = cannon ? 0.18 : 0.065;
-      volume.gain.setValueAtTime((cannon ? 0.045 : 0.025) / Math.sqrt(result.attackerIds.length), at);
-      volume.gain.exponentialRampToValueAtTime(0.001, at + tail);
-      const filter = context.createBiquadFilter();
-      filter.type = cannon ? 'lowpass' : 'highpass'; filter.frequency.value = cannon ? 900 : 1500;
-      source.connect(filter).connect(volume).connect(audioOutput!); source.start(at); source.stop(at + tail);
-      if (unit.type === 'artillery') thump(at, 95, 0.08, 0.4);
-    }
-  });
-  if (result.damagePoints) thump(start + duration * IMPACT_TIME, result.hasArtillery ? 70 : 180, result.hasArtillery ? 0.06 : 0.025, result.hasArtillery ? 0.2 : 0.07);
-}
+document.addEventListener('visibilitychange', () => { if (document.hidden) battleSound.stop(); else battleSound.resume(); });
+document.addEventListener('pointerdown', () => battleSound.resume());
+document.addEventListener('click', event => {
+  const button = (event.target as Element).closest('button');
+  if (button && button !== soundButton && !button.disabled) battleSound.cue(
+    ['cancel-selection', 'return-reserve', 'undo', 'close-info', 'close-help'].includes(button.id) ? 'cancel' : 'select');
+});
+let announcedWinner: 1 | 2 | null = null;
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
@@ -403,6 +367,7 @@ function animateDeployment(after: GameState) {
   // Setup remains private and never creates combat events, undo entries, or victory checks.
   activeAnimation = { before: deploymentView(before), after: deploymentView(after),
     startedAt: performance.now(), duration: MOVE_DURATION / playbackSpeed };
+  battleSound.battle(activeAnimation, isFlipped());
   startAnimLoop();
 }
 function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
@@ -417,7 +382,7 @@ function beginAnimation(before: GameState, after: GameState, attack?: AttackResu
   activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? BATTLE_DURATION : MOVE_DURATION) / playbackSpeed };
   animationPhase = '';
   clearSelection();
-  if (attack) playImpact(attack, before, activeAnimation.duration);
+  battleSound.battle(activeAnimation, isFlipped());
   finishAction();
   startAnimLoop();
 }
@@ -436,6 +401,7 @@ async function runComputer() {
     }
     if (state.phase === 'playing') {
       state = confirmHandoff(endTurn(state));
+      battleSound.cue('turn');
       clearSelection();
       lastEvent = null;
       computeSquarePreviews();
@@ -446,12 +412,15 @@ async function runComputer() {
 function handleAction(action: GameAction) {
   if (computerRunning || activeAnimation) return;
   const beforeAction = state;
+  if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
+  else if (action.type === 'tap') battleSound.cue('cancel');
   let resolvedAttack: AttackResult | undefined;
   let feedbackOverride: Feedback | null = null;
   if (state.phase === 'scenario-select') {
     if (action.type === 'tap') {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null) {
+        announcedWinner = null; battleSound.cue('ready');
         state = createDeploymentState(SCENARIOS[idx]!);
         if (solo) {
           // Commit the computer's private formation before the human makes any choices.
@@ -482,6 +451,7 @@ function handleAction(action: GameAction) {
 
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
+      battleSound.cue('turn');
       state = state.phase === 'deployment-handoff' ? { ...state, phase: 'deployment' } : confirmHandoff(state);
       clearSelection();
       lastEvent = null;
@@ -494,9 +464,11 @@ function handleAction(action: GameAction) {
   if (state.phase === 'deployment') {
     if (action.type === 'endTurn') {
       if (!canReadyDeployment(state)) {
+        battleSound.cue('invalid');
         setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] });
         draw(); return;
       }
+      battleSound.cue('ready');
       state = readyDeployment(state);
       document.body.classList.remove('commands-open');
       commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
@@ -505,6 +477,7 @@ function handleAction(action: GameAction) {
     } else if (action.type === 'quickFormation') {
       animateDeployment(quickDeployment(state));
     } else if (action.type === 'retreat') {
+      battleSound.cue('cancel');
       state = resetDeployment(state); clearSelection();
     } else if (action.type === 'selectReserve' && action.player === state.currentPlayer) {
       const unit = getReserve(state, state.currentPlayer)[action.unitIndex];
@@ -675,6 +648,7 @@ function handleAction(action: GameAction) {
     }
 
     case 'endTurn': {
+      battleSound.cue('turn');
       maneuverHistory = [];
       state = endTurn(state);
       clearSelection();
@@ -698,7 +672,7 @@ function handleAction(action: GameAction) {
   if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack);
   else if (state.phase === 'playing') finishAction();
   if (!computerRunning && !activeAnimation) computeSquarePreviews();
-  if (feedbackOverride) setFeedback(feedbackOverride);
+  if (feedbackOverride) { battleSound.cue('invalid'); setFeedback(feedbackOverride); }
   draw();
   if (needsAnimation()) startAnimLoop();
 }
@@ -747,6 +721,11 @@ function animTick(timestamp: number): void {
 }
 
 function draw() {
+  if (state.phase === 'game-over' && state.winner && !announcedWinner) {
+    announcedWinner = state.winner;
+    battleSound.cue(solo && state.winner === 2 ? 'defeat' : 'victory',
+      activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0);
+  }
   if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
   document.body.classList.toggle('deploying', state.phase === 'deployment');
   document.body.classList.toggle('choosing', state.phase === 'scenario-select');
