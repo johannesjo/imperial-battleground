@@ -23,6 +23,14 @@ function hit(count: number, x: number, y: number, flipped = false) {
 }
 
 describe('perspective formation input', () => {
+  test('the MOVE HERE strip counts as ground only on valid destinations', () => {
+    const shallow = { ...rc, cellSize: 90, groundScale: 0.6 };
+    const point = boardToScreen(shallow, 0.5, 3 + 0.52);
+    const y = point.y + 90 / 6 - 1; // lower edge of the middle regiment's hit box, inside the label strip
+    const state = stateWithRegiments(3);
+    expect(screenToGrid(shallow, point.x, y, false, undefined, state)).toMatchObject({ unitIndex: 1 });
+    expect(screenToGrid(shallow, point.x, y, false, undefined, state, [{ col: 0, row: 0 }])).toMatchObject({ unitIndex: -1 });
+  });
   test('each strength point renders one same-size figure, including zero survivors', () => {
     for (let strength = 0; strength <= 5; strength++) {
       const widths: number[] = [];

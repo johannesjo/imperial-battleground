@@ -877,7 +877,7 @@ function animTick(timestamp: number): void {
     launchQueuedCharge();
     computeSquarePreviews();
     draw();
-  } else if (activeAnimation || timestamp - lastIdleFrame >= IDLE_FRAME_MS) {
+  } else if (activeAnimation || timestamp - lastIdleFrame >= IDLE_FRAME_MS - 2) {
     lastIdleFrame = timestamp;
     draw();
   }
@@ -944,8 +944,10 @@ function draw() {
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
   p1: state.p1Reserve.length,
   p2: state.p2Reserve.length,
-}), () => state.phase === 'scenario-select', () => deploymentView(state));
+}), () => state.phase === 'scenario-select', () => deploymentView(state), () => validMoves);
 draw();
+// Canvas text does not wait for web fonts, so repaint once they arrive.
+void document.fonts?.ready.then(draw);
 
 void loadArt().then(draw);
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);

@@ -1110,7 +1110,8 @@ export function screenToGrid(
   screenY: number,
   flipped: boolean,
   reserveCounts?: { p1: number; p2: number },
-  state?: GameState
+  state?: GameState,
+  moveSquares: Position[] = []
 ): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
   const { cellSize, reserveHeight } = rc;
 
@@ -1140,10 +1141,13 @@ export function screenToGrid(
     const row = flipped ? displayRow : GRID_ROWS - 1 - displayRow;
     const units = state?.grid[row]?.[col]?.units ?? [];
     const layout = regimentLayout(units.length);
-    // The bottom strip holds the MOVE HERE label (sized as in drawBottomLabel), so it always counts as open ground.
-    const labelCell = cellSize * (0.9 + 0.1 * (displayRow + 0.5) / GRID_ROWS);
-    const labelTop = boardToScreen(rc, displayCol + 0.5, displayRow + 1).y - clamp(labelCell * 0.14, 12, 16) - 6;
-    if (screenY >= labelTop) return { type: 'grid', pos: { col, row }, unitIndex: -1 };
+    // On a valid destination the bottom strip holds the MOVE HERE label (sized as in drawBottomLabel),
+    // so a tap there counts as open ground even where it overlaps a regiment.
+    if (moveSquares.some(m => m.col === col && m.row === row)) {
+      const labelCell = cellSize * (0.9 + 0.1 * (displayRow + 0.5) / GRID_ROWS);
+      const labelTop = boardToScreen(rc, displayCol + 0.5, displayRow + 1).y - clamp(labelCell * 0.14, 12, 16) - 6;
+      if (screenY >= labelTop) return { type: 'grid', pos: { col, row }, unitIndex: -1 };
+    }
     let unitIndex = -1;
     let nearest = Infinity;
     layout.slice(0, units.length).forEach((slot, i) => {
