@@ -133,10 +133,12 @@ describe('horde campaign', () => {
     const unit = { ...startHorde().army[0]!, powerBonus: 6 };
     expect(troopRank({ ...unit, experience: 1 })).toBe('Recruit');
     expect(troopRank({ ...unit, experience: 2 })).toBe('Veteran');
-    expect(troopRank({ ...unit, experience: 4 })).toBe('Elite');
+    expect(troopRank({ ...unit, experience: 5 })).toBe('Veteran');
+    expect(troopRank({ ...unit, experience: 6 })).toBe('Elite');
     expect(troopPowerBonus({ ...unit, experience: 1 })).toBe(6);
     expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(9);
-    expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(12);
+    expect(troopPowerBonus({ ...unit, experience: 5 })).toBe(9);
+    expect(troopPowerBonus({ ...unit, experience: 6 })).toBe(16);
   });
 });
 

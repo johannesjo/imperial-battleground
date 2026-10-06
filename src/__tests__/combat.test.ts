@@ -123,12 +123,13 @@ describe('deterministic damage allocation', () => {
   });
   test('Horde Veterans and Elites have hardier figures', () => {
     const recruit = createUnit('infantry', 1, 3);
-    const veteran = { ...recruit, experience: 2 }, elite = { ...recruit, experience: 4 };
-    expect([recruit, veteran, elite].map(figureHp)).toEqual([40, 45, 50]);
-    expect(remainingHealth({ ...elite, wounds: 10 })).toBe(140);
+    const veteran = { ...recruit, experience: 2 }, elite = { ...recruit, experience: 6 };
+    expect([recruit, veteran, elite].map(figureHp)).toEqual([40, 45, 60]);
+    expect(figureHp({ ...recruit, experience: 5 })).toBe(45);
+    expect(remainingHealth({ ...elite, wounds: 10 })).toBe(170);
     expect(distributeDamage(80, [recruit])[0]).toMatchObject({ damage: 2, wounds: 0, figureHp: 40 });
     expect(distributeDamage(80, [veteran])[0]).toMatchObject({ damage: 1, wounds: 35, remainingHealth: 55, figureHp: 45 });
-    expect(distributeDamage(80, [elite])[0]).toMatchObject({ damage: 1, wounds: 30, remainingHealth: 70, figureHp: 50 });
+    expect(distributeDamage(80, [elite])[0]).toMatchObject({ damage: 1, wounds: 20, remainingHealth: 100, figureHp: 60 });
   });
   test('arrival order breaks same-type ties and excess damage is capped', () => {
     const first = createUnit('infantry', 2, 1), second = createUnit('infantry', 2, 1);

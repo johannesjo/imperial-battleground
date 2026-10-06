@@ -1,6 +1,6 @@
 // src/combat.ts
 import type { Unit, BonusType } from './types';
-import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER, VETERAN_FIGURE_HP, ELITE_FIGURE_HP } from './types';
+import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER, VETERAN_FIGURE_HP, ELITE_FIGURE_HP, VETERAN_XP, ELITE_XP } from './types';
 
 /** Determine which combat bonuses apply based on attacking units grouped by source square. */
 export function calculateBonuses(attackersBySquare: Map<string, Unit[]>): BonusType[] {
@@ -56,8 +56,11 @@ export function defenceOrder(units: readonly Unit[]): Unit[] {
 /** Horde Veterans and Elites are hardier: each of their figures takes more damage to fall. */
 export const figureHp = (unit: Unit) => {
   const experience = unit.experience ?? 0;
-  return FIGURE_HP + (experience >= 4 ? ELITE_FIGURE_HP : experience >= 2 ? VETERAN_FIGURE_HP : 0);
+  return FIGURE_HP + (experience >= ELITE_XP ? ELITE_FIGURE_HP : experience >= VETERAN_XP ? VETERAN_FIGURE_HP : 0);
 };
+
+/** Elite regiments never fall back from heavy losses. */
+export const isElite = (unit: Unit) => (unit.experience ?? 0) >= ELITE_XP;
 
 export const remainingHealth = (unit: Unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 

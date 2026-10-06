@@ -139,9 +139,13 @@ export const BASE_POWER = 16;
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
 export const FIGURE_HP = 40;
-/** Extra health per figure for Horde Veterans (2+ XP) and Elites (4+ XP). */
+/** Horde ranks: XP needed, extra damage and extra health per figure. Elites are rare and hold their ground. */
+export const VETERAN_XP = 2;
+export const ELITE_XP = 6;
+export const VETERAN_POWER = 3;
+export const ELITE_POWER = 10;
 export const VETERAN_FIGURE_HP = 5;
-export const ELITE_FIGURE_HP = 10;
+export const ELITE_FIGURE_HP = 20;
 
 export const UNIT_STACK_COST: Record<UnitType, number> = {
   infantry: 1,

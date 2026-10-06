@@ -5,10 +5,10 @@ import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
 import type { MoveForecast } from './forecast';
-import { defenceOrder, figureHp } from './combat';
+import { defenceOrder, figureHp, isElite } from './combat';
 import { coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision } from './art';
-import { GRID_COLS, GRID_ROWS } from './types';
+import { GRID_COLS, GRID_ROWS, VETERAN_XP } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
@@ -653,10 +653,10 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     }
     ctx.globalAlpha = pose.opacity;
     const hpY = Math.min(gridTop + cellSize * GRID_ROWS * rc.groundScale - 7, cy + size * 0.43);
-    if ((unit.experience ?? 0) >= 2) {
+    if ((unit.experience ?? 0) >= VETERAN_XP) {
       ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'center';
       ctx.fillStyle = '#ffe1a0'; ctx.strokeStyle = '#18231e'; ctx.lineWidth = 3;
-      const rank = unit.experience! >= 4 ? '★★' : '★';
+      const rank = isElite(unit) ? '★★' : '★';
       ctx.strokeText(rank, cx + size * 0.36, cy - size * 0.3);
       ctx.fillText(rank, cx + size * 0.36, cy - size * 0.3);
     }

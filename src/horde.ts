@@ -1,6 +1,6 @@
 import { createDeploymentState } from './deployment';
 import { createUnit } from './game-state';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, SCENARIOS, type GameState, type Unit, type UnitType } from './types';
+import { DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
   readonly wave: number;
@@ -14,10 +14,8 @@ export interface HordeCard {
   readonly description: string;
 }
 
-/** Damage per figure from each power card and from the Veteran and Elite ranks. */
+/** Damage per figure from each power card. */
 const CARD_POWER = 3;
-const VETERAN_POWER = 3;
-const ELITE_POWER = 6;
 
 const CARDS: readonly HordeCard[] = [
   { id: 'infantry-power', title: 'Drilled Infantry', description: 'All current and future infantry gain +3 attack power.' },
@@ -116,10 +114,10 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
 }
 
 export function troopRank(unit: Unit): string {
-  return (unit.experience ?? 0) >= 4 ? 'Elite' : (unit.experience ?? 0) >= 2 ? 'Veteran' : 'Recruit';
+  return (unit.experience ?? 0) >= ELITE_XP ? 'Elite' : (unit.experience ?? 0) >= VETERAN_XP ? 'Veteran' : 'Recruit';
 }
 
 export function troopPowerBonus(unit: Unit): number {
   const experience = unit.experience ?? 0;
-  return (unit.powerBonus ?? 0) + (experience >= 4 ? ELITE_POWER : experience >= 2 ? VETERAN_POWER : 0);
+  return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
 }

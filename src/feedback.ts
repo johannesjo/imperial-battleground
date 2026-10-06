@@ -80,7 +80,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
   }
   reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}.`
     : 'No fallback: a survivor must lose two figures (one under bombardment) and have space in its rear square.');
-  reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 50). Partial wounds carry into later attacks. Excess damage is discarded after the entire square is eliminated.');
+  reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after the entire square is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 order`,

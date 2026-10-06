@@ -1,7 +1,7 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
 import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder } from './combat';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
 import { troopPowerBonus } from './horde';
@@ -284,7 +284,7 @@ export function attackSquare(
   for (const damage of unitDamage) {
     if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2)) continue;
     const unit = getSquare(newState, target)?.units.find(u => u.id === damage.unitId);
-    if (!unit) continue;
+    if (!unit || isElite(unit)) continue;
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
     const destination = getSquare(newState, to);
     if (!destination || destination.units.length >= MAX_UNITS_PER_SQUARE || destination.units.some(u => u.owner !== unit.owner)) continue;
