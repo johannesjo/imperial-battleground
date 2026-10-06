@@ -21,8 +21,8 @@ export const COLORS = {
   validAttackStroke: 'rgba(255, 100, 50, 0.6)',
   reserve: '#15201a',
   text: '#e8dcc8',
-  textMuted: '#90a4ae',
-  textGold: '#daa520',
+  textMuted: '#acb5a4',
+  textGold: '#ddc28a',
   textDark: '#333',
   button: '#2a5a1e',
   buttonLight: '#3a7a2e',
@@ -216,9 +216,9 @@ export function drawRadialGradientBg(
   const centerY = height / 2;
   const radius = Math.max(width, height) * 0.7;
   const grad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
-  grad.addColorStop(0, COLORS.bg);
-  grad.addColorStop(0.5, '#15221c');
-  grad.addColorStop(1, '#24372a');
+  grad.addColorStop(0, '#2b3c30');
+  grad.addColorStop(0.5, '#172620');
+  grad.addColorStop(1, '#090f10');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 }
