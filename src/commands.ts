@@ -1,6 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS } from './types';
 
 export type BattleCommand =
   | { type: 'move'; ids: string[]; from: Position; to: Position }
@@ -37,7 +38,9 @@ export function stateFingerprint(state: GameState): string {
   const unit = (u: Unit) => [u.id, u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares,
     ...(u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined
       ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : [])];
-  const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner,
+  // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
+  const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
+  const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -87,9 +90,18 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
   return { state: next, attackResult };
 }
 
+/** Each army has DEFAULT_AP orders plus up to MAX_EXTRA_ORDERS from Horde upgrades. */
+function validOrders(value: Record<string, unknown>): boolean {
+  const extra = value.extraOrders;
+  if (extra !== undefined && (!object(extra) || Object.keys(extra).some(key => key !== '1' && key !== '2')
+      || ![extra[1], extra[2]].every(n => n === undefined || integer(n, 0, MAX_EXTRA_ORDERS)))) return false;
+  const max = DEFAULT_AP + (extra ? Number(extra[value.currentPlayer as Player] ?? 0) : 0);
+  return value.maxActionPoints === max && integer(value.actionPoints, 0, max);
+}
+
 function validSnapshot(value: unknown): value is GameState {
   if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
-      || value.maxActionPoints !== 2 || !integer(value.actionPoints, 0, 2) || value.phase !== 'playing' || value.winner !== null
+      || !validOrders(value) || value.phase !== 'playing' || value.winner !== null
       || !Array.isArray(value.grid) || value.grid.length !== 4 || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
   const seen = new Set<string>();
   const units = (list: unknown, owner?: number): boolean => Array.isArray(list) && list.length <= 36 && list.every(u => {

@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
+import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
@@ -120,17 +120,23 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
+export function ordersPerTurn(state: GameState, player: Player): number {
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0);
+}
+
 /** End the current player's turn. Resets next player's unit flags, switches player. */
 export function endTurn(state: GameState): GameState {
   const nextPlayer: Player = state.currentPlayer === 1 ? 2 : 1;
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
 
   const newState = resetPlayerUnits(state, nextPlayer);
+  const orders = ordersPerTurn(state, nextPlayer);
 
   return {
     ...newState,
     currentPlayer: nextPlayer,
-    actionPoints: state.maxActionPoints,
+    actionPoints: orders,
+    maxActionPoints: orders,
     selectedSquare: null,
     phase: 'handoff',
     turnNumber: nextTurn,
