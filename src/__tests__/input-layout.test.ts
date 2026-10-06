@@ -36,6 +36,7 @@ describe('perspective formation input', () => {
   });
   test('regiments retain the same scale as squares fill or empty', () => {
     const loneSize = regimentLayout(1)[0]!.size;
+    expect(loneSize).toBe(0.46);
     for (const count of [2, 3]) {
       for (const slot of regimentLayout(count)) expect(slot.size).toBe(loneSize);
     }
@@ -68,7 +69,14 @@ describe('perspective formation input', () => {
     expect(hit(3, 0.5, 0.73)).toMatchObject({ unitIndex: 2 });
   });
   test('empty ground stays available for moving into a friendly cell', () => {
-    expect(hit(2, 0.5, 0.95)).toMatchObject({ type: 'grid', unitIndex: -1 });
+    for (const flipped of [false, true]) {
+      for (const count of [1, 2]) {
+        for (const [x, y] of [[0.15, 0.2], [0.85, 0.86], [0.5, 0.9]]) {
+          expect(hit(count, x!, y!, flipped)).toMatchObject({ type: 'grid', unitIndex: -1 });
+        }
+      }
+      expect(hit(2, 0.5, 0.52, flipped)).toMatchObject({ type: 'grid', unitIndex: -1 });
+    }
   });
   test('rotating the board preserves regiment selection and grid coordinates', () => {
     expect(hit(3, 0.5, 0.73, true)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 2 });

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { attackSquare, moveUnit } from '../actions';
+import { attackSquare, moveUnit, deployUnit } from '../actions';
 import { animatedTroops, BATTLE_DURATION, IMPACT_TIME, troopPoses } from '../battle-animation';
 import type { BattleAnimation } from '../battle-animation';
 import { assaultFeedback, attackRestriction, battleEvent, blockedMoveFeedback, selectionFeedback } from '../feedback';
 import { createInitialState, createUnit } from '../game-state';
-import type { GameState, GridRow, Unit } from '../types';
+import { figureFrame } from '../art';
+import type { GameState, GridRow, Unit, UnitType } from '../types';
 
 const originalRandom = Math.random;
 afterEach(() => { Math.random = originalRandom; });
@@ -21,6 +22,35 @@ function resolve(before: GameState, ids?: string[]): BattleAnimation {
 }
 
 describe('readable battle timeline', () => {
+  test('every troop type walks during movement and deployment and settles into its idle pose', () => {
+    for (const type of ['infantry', 'cavalry', 'artillery'] as UnitType[]) {
+      const unit = createUnit(type, 1, 3);
+      const before = field([[0, 0, unit]]);
+      const after = moveUnit(before, unit.id, { col: 0, row: 0 }, { col: 1, row: 0 });
+      expect(after).not.toBe(before);
+      const animation = { before, after, startedAt: 0, duration: 650 };
+      for (const flipped of [false, true]) {
+        const moving = animatedTroops(animation, 0.4, flipped).find(p => p.unit.id === unit.id)!;
+        expect(moving.motion?.kind).toBe('march');
+        expect(moving.facingRight).toBe(!flipped);
+        expect(animatedTroops(animation, 1, flipped).find(p => p.unit.id === unit.id)!.motion).toBeUndefined();
+      }
+      const reserve = { ...field([]), p1Reserve: [unit] };
+      const deployed = deployUnit(reserve, unit.id, { col: 0, row: 0 });
+      expect(animatedTroops({ before: reserve, after: deployed, startedAt: 0, duration: 650 }, 0.4, false)[0]!.motion?.kind).toBe('march');
+      expect(figureFrame(type, { kind: 'march', progress: 0.1, volleyIndex: 0 }, 0)).toBe(2);
+      expect(figureFrame(type, { kind: 'march', progress: 0.35, volleyIndex: 0 }, 0)).toBe(3);
+      expect(figureFrame(type, { kind: 'march', progress: 1, volleyIndex: 0 }, 0)).toBe(0);
+    }
+  });
+  test('fallback survivors march only during their retreat, not while awaiting impact', () => {
+    const victim = createUnit('infantry', 2, 3);
+    const animation = resolve(field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, victim]]));
+    const pose = (t: number) => animatedTroops(animation, t, false).find(p => p.unit.id === victim.id)!;
+    expect(pose(0.5).motion).toBeUndefined();
+    expect(pose(0.75).motion?.kind).toBe('march');
+    expect(pose(0.95).motion).toBeUndefined();
+  });
   test('destroyed defenders survive visually until the volley lands', () => {
     const victim = createUnit('infantry', 2, 1);
     const animation = resolve(field([[0, 1, createUnit('infantry', 1, 3)], [0, 2, victim]]));
