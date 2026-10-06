@@ -8,5 +8,5 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
   return { ...plan, unitDamage: outcome.unitDamage,
     healthDamage: outcome.damagePoints,
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
-    retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [] };
+    retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [] };
 }

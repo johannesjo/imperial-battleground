@@ -98,3 +98,65 @@ describe('opponent lookahead', () => {
     } finally { Math.random = original; }
   });
 });
+
+
+describe('distinct battlefield roles', () => {
+  test('steady front musketeers resist frontal cavalry, but movement and flanking remove protection', () => {
+    const riders = createUnit('cavalry', 1, 3), front = createUnit('infantry', 2, 3);
+    const musket = createUnit('infantry', 1, 2);
+    const state = field([[1, 1, riders], [1, 2, front], [0, 2, musket]]);
+    const target = { col: 1, row: 2 };
+    expect(previewAttack(state, [{ col: 1, row: 1 }], target).pools[0]!.power).toBe(10);
+    const flanked = previewAttack(state, [{ col: 1, row: 1 }, { col: 0, row: 2 }], target);
+    expect(flanked.pools.find(p => p.unitId === riders.id)!.modifiers).not.toContain('held line −6');
+    expect(flanked.roleNotes.join(' ')).toContain('Flanking bypasses');
+    const moved = field([[1, 1, riders], [1, 2, { ...front, hasMoved: true }]]);
+    expect(previewAttack(moved, [{ col: 1, row: 1 }], target).pools[0]!.power).toBe(16);
+    const distant = field([[1, 1, riders], [1, 2, front], [0, 0, musket]]);
+    expect(previewAttack(distant, [{ col: 1, row: 1 }, { col: 0, row: 0 }], target).pools[0]!.power).toBe(10);
+  });
+  test('charge belongs only to charging cavalry, regardless of attacker iteration order', () => {
+    const charging = { ...createUnit('cavalry', 1, 2), hasMoved: true, movedSquares: 1 };
+    const waiting = createUnit('cavalry', 1, 2), infantry = createUnit('infantry', 1, 2);
+    const enemy = createUnit('cavalry', 2, 5);
+    for (const units of [[charging, waiting, infantry], [infantry, waiting, charging]]) {
+      const state = field([...units.map(u => [1, 1, u] as [number, number, Unit]), [1, 2, enemy]]);
+      const plan = previewAttack(state, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+      expect(plan.pools.find(p => p.unitId === charging.id)!.power).toBe(28);
+      expect(plan.pools.find(p => p.unitId === waiting.id)!.power).toBe(22);
+      expect(plan.pools.find(p => p.unitId === infantry.id)!.power).toBe(22);
+      expect(plan.damagePoints).toBe(144);
+    }
+  });
+  test('woods at either end prevent charge; cover still applies at the target', () => {
+    const rider = { ...createUnit('cavalry', 1, 2), hasMoved: true, movedSquares: 1 };
+    for (const row of [1, 2]) {
+      const state = field([[1, 1, rider], [1, 2, createUnit('cavalry', 2, 3)]], [[1, row, 'woods']]);
+      const plan = previewAttack(state, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+      expect(plan.bonuses).not.toContain('cavalry-charge');
+      expect(plan.pools[0]!.power).toBe(row === 2 ? 12 : 16);
+      expect(plan.roleNotes.join(' ')).toContain('Woods at either end');
+    }
+  });
+  test('bombardment pushes a wounded survivor and breaks its held line; blocked fallback stays put', () => {
+    const guns = createUnit('artillery', 1, 3), enemy = createUnit('infantry', 2, 3);
+    for (const blocked of [false, true]) {
+      const placements: Array<[number, number, Unit]> = [[1, 0, guns], [1, 2, enemy]];
+      if (blocked) placements.push([1, 3, createUnit('infantry', 1, 1)]);
+      const state = field(placements), sources = [{ col: 1, row: 0 }], target = { col: 1, row: 2 };
+      const forecast = forecastAttack(state, sources, target);
+      const result = attackSquare(state, sources, target);
+      expect(forecast.healthDamage).toBe(60);
+      expect(forecast.casualties).toBe(1);
+      expect(forecast.retreatMoves).toEqual(blocked ? [] : [{ unitId: enemy.id, to: { col: 1, row: 3 } }]);
+      expect(result.attackResult.retreatMoves).toEqual(forecast.retreatMoves);
+      const survivor = result.state.grid.flat().flatMap(sq => sq.units).find(u => u.id === enemy.id)!;
+      expect(survivor).toMatchObject({ level: 2, wounds: 20, hasMoved: !blocked });
+    }
+  });
+  test('light distant cannon fire cannot trigger bombardment from a pre-existing wound', () => {
+    const state = field([[1, 0, createUnit('artillery', 1, 3)], [1, 3, { ...createUnit('infantry', 2, 3), wounds: 30 }]]);
+    const plan = forecastAttack(state, [{ col: 1, row: 0 }], { col: 1, row: 3 });
+    expect(plan.bombardment).toBe(false); expect(plan.casualties).toBe(1); expect(plan.retreatMoves).toEqual([]);
+  });
+});

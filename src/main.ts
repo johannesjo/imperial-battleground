@@ -158,6 +158,13 @@ const info = document.getElementById('battle-info') as HTMLDialogElement;
 let currentFeedback: Feedback = { title: 'Command the field', summary: 'Select a regiment or an enemy to see what works and why.', reasons: [], tags: [] };
 function setFeedback(feedback: Feedback) {
   currentFeedback = feedback;
+  const plan = plannedTarget && !activeAnimation ? squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`) : undefined;
+  const breakdown = document.getElementById('attack-breakdown')!;
+  document.body.classList.toggle('planning', !!plan);
+  breakdown.hidden = !plan;
+  breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
+  if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${40 - d.wounds}/40`).join(', ')}`;
+  if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
   commandTitle.textContent = feedback.title;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));

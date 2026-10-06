@@ -10,7 +10,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #111b18; }
-    body { display: flex; flex-direction: column; color: #f0e7d1; font-family: ui-monospace, monospace; }
+    body { display: flex; flex-direction: column; color: #f0e7d1; font-family: system-ui, sans-serif; }
     header { height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #101a17; border-bottom: 1px solid #8c86552b; }
     button { color: #e9dfc6; background: transparent; border: 1px solid #827c514f; border-radius: 0; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px; }
     button:hover { background: #344334; }
@@ -29,7 +29,9 @@
     #regiment-list button[aria-pressed="true"] { border: 2px solid #78f3ff; background: #14404b; color: #fff; }
     #army-overview { font-size: 10px; line-height: 16px; color: #bfccb8; white-space: nowrap; overflow-x: auto; }
     #command-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #command-panel { height: 182px; grid-template-rows: 16px 18px 30px 19px 30px 28px; }
+    #command-panel { height: 218px; grid-template-rows: 16px 18px 30px 19px 30px 30px 28px; }
+    #attack-breakdown { font: 11px/15px ui-monospace, monospace; color: #f0d79d; overflow-y: auto; }
+    #attack-breakdown[hidden] { display: block !important; visibility: hidden; }
     body.choosing #command-panel { display: none; }
     #close-info, #close-help { position: sticky; bottom: 0; background: #26382b; box-shadow: 0 -5px 12px #18231e; }
     @media (min-width: 900px) and (min-height: 600px) {
@@ -37,7 +39,9 @@
       header { grid-column: 1 / -1; }
       #stage { height: 100%; max-width: none; }
       #command-panel { height: 100%; padding: 28px 20px; display: flex; flex-direction: column; gap: 18px; border-top: 0; border-left: 1px solid #c9b17a45; }
-      #command-title { font-size: 17px; line-height: 24px; white-space: normal; }
+      #attack-breakdown[hidden] { display: none !important; }
+      #attack-breakdown { flex-shrink: 0; max-height: 90px; font-size: 12px; line-height: 18px; padding: 10px; border-left: 2px solid #c8b07a; background: #25342b; }
+      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; }
       #battle-hint { max-height: none; min-height: 48px; font-size: 13px; line-height: 20px; }
       #tactical-tags { height: auto; min-height: 22px; flex-wrap: wrap; white-space: normal; }
       #regiment-list { flex-direction: column; overflow-y: auto; min-height: 0; }
@@ -75,6 +79,7 @@
     <strong id="command-title">Choose a battle</strong>
     <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy standard.</p>
     <div id="tactical-tags"></div>
+    <p id="attack-breakdown" hidden></p>
     <div id="regiment-list" aria-label="Your regiments"></div>
     <div id="command-actions">
       <button id="launch-attack" hidden>LAUNCH ASSAULT</button>
@@ -92,16 +97,16 @@
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders. Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
     <p><strong>Controls:</strong> the regiment picker selects troops without precise battlefield taps. Undo reverses your maneuvers and deployments until you attack or end your turn. Speed changes playback between actions. Keyboard: N selects the next ready regiment, Enter launches a planned assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone.</p>
-    <p><strong>Musketeers</strong> moves one square or fires a musket volley at an adjacent square. <strong>Cavalry</strong> moves one and charges, or moves two. <strong>Field guns</strong> moves along its home row or fires down its column; range two is its sweet spot.</p>
+    <p><strong>Musketeers hold ground:</strong> move one square or fire adjacent. Steady front musketeers reduce incoming cavalry damage by 6 per rider; attacks from multiple squares bypass this held line. <strong>Cavalry exploit openings:</strong> move one and charge, or move two. The +6 charge bonus belongs only to charging riders, and woods at either end prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range two is strongest. A volley contributing 40+ gun damage forces survivors back after one figure lost.</p>
     <p><strong>Hold the line:</strong> infantry and cavalry control adjacent squares. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
     <p><strong>Assault:</strong> tap an enemy to select all eligible attackers. Tap friendly regiments to adjust the force, then press Launch assault or tap the target again to commit. Why / details explains the exact outcome and restrictions. Mixed arms and multiple attacking squares increase damage. Alternatively, select your regiments first.</p>
     <p><strong>Move:</strong> select a regiment, then tap green ground. To move into a friendly square, tap the empty ground around its regiments. Select several regiments in one square to move them together.</p>
-    <p><strong>Strength and morale:</strong> each visible musketeer, rider, or cannon with its crew represents one strength and one shot. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two or more strength in one assault falls back one square if there is room. Screen your artillery: unescorted guns take +4 damage per attacking line figure.</p>
-    <p><strong>Deterministic combat:</strong> each figure has 40 health. Musketeers and cavalry deal 16 damage per figure. Combined arms adds +6/+10 and attacks from two/three squares add +10/+20; a cavalry charge adds +6. Line damage caps at 36 before cover. Guns deal 6 / 20 / 6 damage each at ranges 1 / 2 / 3. Every attack deals its shown damage—there are no dice rolls.</p>
+    <p><strong>Strength and morale:</strong> each visible musketeer, rider, or cannon with its crew represents one strength and one shot. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two figures (one under bombardment) falls back one square if there is room. Fallback disrupts its held line until its next turn. Screen your artillery: unescorted guns take +4 damage per attacking line figure.</p>
+    <p><strong>Deterministic combat:</strong> each figure has 40 health. Musketeers and cavalry deal 16 damage per figure. Combined arms adds +6/+10 and attacks from two/three squares add +10/+20; a charge adds +6 to charging riders on open ground. Line damage caps at 36 before cover. Guns deal 6 / 20 / 6 damage each at ranges 1 / 2 / 3. Every attack deals its shown damage—there are no dice rolls.</p>
     <p><strong>Defence order:</strong> musketeers take damage first, then cavalry, then guns. Within a type, arrival order in the square breaks ties. Damage spills into the next regiment only when the front regiment is destroyed. The picker marks the front regiment. Wounds persist between attacks and turns; the small wounded-figure label shows its remaining health out of 40.</p>
     <p><strong>Terrain:</strong> woods subtract 4 damage from each incoming shot (minimum 2). Hills add 4 damage per gun. Terrain does not change movement. Both sides have mirrored terrain.</p>
     <p><strong>Previews:</strong> target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and retreat destinations. A surviving regiment falls back after losing two figures in one assault, if its rear square has room.</p>
-    <p>Cyan rings and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Individual volleys, reloads, and galloping charges show the action; optional sound follows the shots and impacts. The battle log preserves the last 40 actions. End your turn when ready.</p>
+    <p>Cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Individual volleys, reloads, and galloping charges show the action; optional sound follows the shots and impacts. The battle log preserves the last 40 actions. End your turn when ready.</p>
     <button id="close-help">Back to battle</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>

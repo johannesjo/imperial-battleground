@@ -26,7 +26,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const reasons = units.map((u, i) => {
     if (reserve) return `${UNIT_NAMES[u.type]}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
-    const role = u.type === 'infantry' ? 'Move one square OR fire at an adjacent enemy.' : u.type === 'cavalry' ? 'Move one and charge (+6 damage per figure), or move two without attacking.' : 'Fire down your column: range 1 = 6 damage, range 2 = 20, range 3 = 6 per gun. Move only along your home row.';
+    const role = u.type === 'infantry' ? 'Hold: steady musketeers screen guns and reduce frontal cavalry damage by 6. Move one square OR fire adjacent.' : u.type === 'cavalry' ? 'Exploit: move one and charge (+6 per rider on open ground), or move two. Flank steady musketeers to bypass their protection.' : 'Fire down your column: range 1 = 6 damage, range 2 = 20, range 3 = 6 per gun. 40+ gun damage forces fallback after one casualty. Move only along your home row.';
     return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one square: ready to charge. ' + role : role)} Strength ${u.level} = ${u.level} shots and ${remainingHealth(u)} remaining health.`;
   });
   if (!reserve) reasons.push('Each figure has 40 health. Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then cavalry, then guns; within each type, arrival order breaks ties.');
@@ -46,28 +46,29 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const summary = reserve ? 'Deploy on your home row. Reinforcements act next turn.' : units.length > 1
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} total strength. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
-      ? `Move 1 OR fire adjacent. Strength ${first.level}: ${first.level} shots and ${remainingHealth(first)} health.`
-      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge is still available (+6 damage per figure).' : 'Move 1 + charge, or move 2 without attacking.'
-      : 'Fire down column: 6 / 20 / 6 damage per gun at range 1 / 2 / 3.') : '';
+      ? `${first.hasMoved ? 'Line disrupted.' : 'Hold line: −6 frontal cavalry damage.'} Move 1 OR fire. ${remainingHealth(first)} health.`
+      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods.' : 'Exploit openings: move 1 + charge, or move 2. Flank steady musketeers.'
+      : 'Pressure the line: 6 / 20 / 6 per gun. 40+ gun damage can force a retreat.') : '';
   return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
 
 export function assaultFeedback(state: GameState, sources: Position[], target: Position, ids: string[]): Feedback {
   const plan = forecastAttack(state, sources, target, ids);
   const reasons: string[] = ['Combat is deterministic. Every shot deals fixed damage; there are no accuracy or casualty rolls.'];
-  const tags: string[] = ['Exact outcome'];
-  reasons.push(...plan.terrainNotes);
+  const tags: string[] = ['× falls · amber = wound · ① first hit'];
+  reasons.push(...plan.terrainNotes, ...plan.roleNotes);
+  if (plan.bombardment) tags.push('Bombardment');
   if (plan.lineShots) {
     reasons.push(`Musketeers and cavalry start at ${BASE_POWER} damage per figure.`);
     for (const bonus of plan.bonuses) {
       const name = bonus.startsWith('flanking') ? 'Flanking' : bonus.startsWith('combined') ? 'Combined arms' : 'Cavalry charge';
       tags.push(`${name} +${BONUS_VALUES[bonus]}`);
-      reasons.push(`${name}: +${BONUS_VALUES[bonus]} damage per line figure${bonus.startsWith('flanking') ? ` from ${plan.attackerSquares.length} attacking squares` : ''}. Guns use their own range-based damage.`);
+      reasons.push(`${name}: +${BONUS_VALUES[bonus]} damage per ${bonus === 'cavalry-charge' ? 'charging rider on open ground' : 'line figure'}${bonus.startsWith('flanking') ? ` from ${plan.attackerSquares.length} attacking squares` : ''}. Guns use their own range-based damage.`);
     }
     if (plan.defenders.every(u => u.type === 'artillery')) reasons.push('Unescorted guns take +4 damage per attacking line figure.');
-    reasons.push(`Final line damage: ${plan.power} per figure (maximum 36 before cover; minimum 2).`);
+    reasons.push(`Line damage before cavalry modifiers: ${plan.power} per figure (maximum 36 before cover; minimum 2).`);
   }
-  for (const pool of plan.pools) reasons.push(`${UNIT_NAMES[pool.type]}: ${pool.shots} × ${pool.power} = ${pool.shots * pool.power} damage${pool.type === 'artillery' ? ` at range ${pool.distance}` : ''}.`);
+  for (const pool of plan.pools) reasons.push(`${UNIT_NAMES[pool.type]}: ${pool.shots} × ${pool.power} = ${pool.shots * pool.power} damage${pool.type === 'artillery' ? ` at range ${pool.distance}` : ''}${pool.modifiers.length ? ` (${pool.modifiers.join(', ')})` : ''}.`);
   reasons.push('Defence order: musketeers → cavalry → guns. Within a type, arrival order breaks ties. Damage spills to the next regiment only after the front regiment is destroyed.');
   for (const [index, unit] of defenceOrder(plan.defenders).entries()) {
     const outcome = plan.unitDamage.find(d => d.unitId === unit.id);
@@ -78,7 +79,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     if (blocked) reasons.push(`Excluded ${UNIT_NAMES[unit.type]} at ${coordinate(from)}: ${blocked}`);
   }
   reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}.`
-    : 'No fallback: a survivor must lose two figures in this assault and have space in its rear square.');
+    : 'No fallback: a survivor must lose two figures (one under bombardment) and have space in its rear square.');
   reasons.push('Each figure has 40 health. Partial wounds carry into later attacks. Excess damage is discarded after the entire square is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');

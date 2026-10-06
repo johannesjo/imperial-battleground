@@ -1,7 +1,7 @@
 // src/actions.ts
-import type { AttackResult, GameState, GridRow, Player, Position, Unit } from './types';
+import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
 import { ARTILLERY_VULNERABILITY_POWER, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage } from './combat';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
 
@@ -169,21 +169,47 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   }
   const allAttackers = [...attackersBySquare.values()].flat();
   const defenders = getSquare(state, target)?.units.filter(u => u.owner !== state.currentPlayer) ?? [];
-  const bonuses = calculateBonuses(attackersBySquare);
+  const bonuses: BonusType[] = calculateBonuses(attackersBySquare).filter(b => b !== 'cavalry-charge');
+  const targetWoods = getSquare(state, target)?.terrain === 'woods';
+  const front = defenceOrder(defenders)[0];
+  const heldLine = front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size === 1;
+  const roleNotes: string[] = [];
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
   const cover = getSquare(state, target)?.terrain === 'woods' ? 4 : 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
   const terrainNotes: string[] = cover ? ['Woods cover: −4 damage per incoming shot.'] : [];
-  const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number }> = [];
+  const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
     if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +4 damage per shot.`);
     for (const unit of units) {
-      pools.push({ unitId: unit.id, type: unit.type, distance: Math.abs(target.row - Number(key.split(',')[1])), shots: unit.level, power: unit.type === 'artillery'
-        ? Math.max(MIN_POWER, Math.min(MAX_POWER, getArtilleryPower(Math.abs(target.row - row!)) + (hill ? 4 : 0) - cover)) : power });
+      const distance = Math.abs(target.row - row!);
+      const modifiers: string[] = [];
+      let unitPower = power;
+      if (unit.type === 'artillery') {
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, getArtilleryPower(distance) + (hill ? 4 : 0) - cover));
+        if (hill) modifiers.push('hill +4');
+      } else if (unit.type === 'cavalry') {
+        const charging = unit.hasMoved && unit.movedSquares === 1;
+        const openCharge = charging && !targetWoods && getSquare(state, { col: col!, row: row! })?.terrain !== 'woods';
+        if (openCharge) {
+          unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses.filter(b => b !== 'cavalry-charge')) + 6 + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
+          modifiers.push('charge +6');
+          if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
+        } else if (charging) modifiers.push('woods prevent charge bonus');
+        if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
+      }
+      if (cover) modifiers.push('woods −4');
+      if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
+      pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
+  if (pools.some(p => p.modifiers.includes('held line −6'))) roleNotes.push('Held line: steady front musketeers reduce cavalry damage by 6 per rider. Attack from multiple squares to bypass it.');
+  if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1) roleNotes.push('Flanking bypasses the musketeers’ held line.');
+  if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
+  const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
+  if (bombardment) roleNotes.push('Bombardment: 40+ gun damage forces survivors back after one figure lost, if their rear square has room.');
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -193,7 +219,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
     return { col: col!, row: row! };
   });
   return { allAttackers, attackerSquares, defenders, bonuses, power, pools, totalShots, lineShots, terrainNotes,
-    gunShots: totalShots - lineShots, damage, damagePoints };
+    gunShots: totalShots - lineShots, damage, damagePoints, roleNotes, bombardment };
 }
 
 /** Resolve one coordinated attack, spending one attack order. */
@@ -239,19 +265,21 @@ export function attackSquare(
     }),
   };
 
-  // Losing two strength in one assault breaks a surviving regiment's formation.
+  // Losing two figures breaks formation; substantial gunfire lowers this to one.
   // This is deterministic and shown in the rules; a blocked retreat stays in place.
   const retreats: Position[] = [];
+  const retreatMoves: Array<{ unitId: string; to: Position }> = [];
   for (const damage of unitDamage) {
-    if (damage.destroyed || damage.damage < 2) continue;
+    if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2)) continue;
     const unit = getSquare(newState, target)?.units.find(u => u.id === damage.unitId);
     if (!unit) continue;
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
     const destination = getSquare(newState, to);
     if (!destination || destination.units.length >= MAX_UNITS_PER_SQUARE || destination.units.some(u => u.owner !== unit.owner)) continue;
     newState = removeUnitFromSquare(newState, target, unit.id);
-    newState = addUnitToSquare(newState, to, unit);
+    newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1 });
     retreats.push(to);
+    retreatMoves.push({ unitId: unit.id, to });
   }
 
   return {
@@ -266,6 +294,7 @@ export function attackSquare(
       bonuses,
       unitDamage,
       retreats,
+      retreatMoves,
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },
