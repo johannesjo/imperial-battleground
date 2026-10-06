@@ -89,15 +89,17 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
   return moves;
 }
 
-/** Returns valid 1-square orthogonal positions where all units can move together.
+/** Returns positions where all units can move together. Mixed formations march one
+ *  square orthogonally; all-cavalry formations ride their full two-square routes.
  *  Artillery cannot participate. All units must not have moved yet. */
 export function getValidGroupMoves(state: GameState, units: Unit[], from: Position): Position[] {
   if (units.length < 2) return [];
   if (units.some(u => u.hasMoved || u.hasAttacked || u.type === 'artillery')) return [];
 
+  const allCavalry = units.every(u => u.type === 'cavalry');
   const candidates = getValidMoves(state, units[0]!, from);
   return candidates.filter(to =>
-    Math.abs(to.col - from.col) + Math.abs(to.row - from.row) === 1 &&
+    (allCavalry || Math.abs(to.col - from.col) + Math.abs(to.row - from.row) === 1) &&
     units.every(unit => getValidMoves(state, unit, from).some(p => p.col === to.col && p.row === to.row)) &&
     (getSquare(state, to)?.units.length ?? 3) + units.length <= MAX_UNITS_PER_SQUARE
   );

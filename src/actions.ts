@@ -307,6 +307,27 @@ export function attackSquare(
   };
 }
 
+export interface ChargeApproach { via: Position; moved: GameState }
+
+/** Cavalry ride one square and charge as a single order. Picks the approach square
+ *  that deals the most damage, so the player only has to choose the target. */
+export function chargeApproach(state: GameState, unitIds: string[], from: Position, target: Position): ChargeApproach | null {
+  const units = unitIds.map(id => getSquare(state, from)?.units.find(u => u.id === id));
+  if (!units.length || state.actionPoints <= 0 || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return null;
+  if (!getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
+  const destinations = units.length === 1 ? getValidMoves(state, units[0]!, from) : getValidGroupMoves(state, units as Unit[], from);
+  let best: (ChargeApproach & { damage: number }) | null = null;
+  for (const via of destinations) {
+    if (Math.abs(via.col - from.col) + Math.abs(via.row - from.row) !== 1) continue;
+    if (Math.abs(via.col - target.col) + Math.abs(via.row - target.row) !== 1) continue;
+    const moved = units.length === 1 ? moveUnit(state, unitIds[0]!, from, via) : moveUnits(state, unitIds, from, via);
+    const plan = previewAttack(moved, [via], target, unitIds);
+    if (plan.pools.length !== unitIds.length) continue;
+    if (!best || plan.damagePoints > best.damage) best = { via, moved, damage: plan.damagePoints };
+  }
+  return best && { via: best.via, moved: best.moved };
+}
+
 /** Check flag capture first, then army elimination (including reserves). */
 export function checkWinCondition(state: GameState): Player | null {
   // A breakthrough onto the central enemy home square captures the standard.

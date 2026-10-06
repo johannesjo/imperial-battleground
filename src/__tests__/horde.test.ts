@@ -51,7 +51,7 @@ describe('horde campaign', () => {
     expect(next.army.find(unit => unit.id === deadId)).toBeUndefined();
     expect(next.army.find(unit => unit.id === reserveId)?.experience).toBe(0);
     expect(next.army).toHaveLength(run.army.length);
-    expect(next.army.at(-1)).toMatchObject({ type: 'infantry', experience: 0, level: 2 });
+    expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0, level: 2 });
     expect(run.army[0]!.experience).toBe(0);
     expect(state.grid[0]![1]!.units[0]!.level).toBe(1);
   });
@@ -135,5 +135,29 @@ describe('horde campaign', () => {
     expect(troopPowerBonus({ ...unit, experience: 1 })).toBe(6);
     expect(troopPowerBonus({ ...unit, experience: 3 })).toBe(8);
     expect(troopPowerBonus({ ...unit, experience: 4 })).toBe(10);
+  });
+});
+
+describe('horde reinforcements and pacing', () => {
+  test('Grand Battery recruits field guns beyond three', () => {
+    let run = startHorde();
+    for (let i = 0; i < 2; i++) run = applyHordeCard(run, 'artillery-reinforcements');
+    expect(run.army.filter(unit => unit.type === 'artillery')).toHaveLength(5);
+  });
+
+  test('the free replacement rebuilds the first lost regiment type', () => {
+    const run = startHorde(), state = createHordeBattle(run);
+    const gun = run.army.find(unit => unit.type === 'artillery')!;
+    const next = completeHordeWave(run, victory({ ...state, p1Reserve: state.p1Reserve.filter(unit => unit.id !== gun.id) }));
+    expect(next.army.at(-1)).toMatchObject({ type: 'artillery', experience: 0 });
+  });
+
+  test('enemy strength grows a third of the army per wave', () => {
+    const figures = (wave: number) => createHordeBattle({ ...startHorde(), wave }).p2Reserve.reduce((sum, unit) => sum + unit.level, 0);
+    const counts = [1, 2, 3, 4].map(wave => createHordeBattle({ ...startHorde(), wave }).p2Reserve.map(unit => unit.level));
+    expect(counts[0]).toEqual([2, 2, 2]);
+    expect(counts[1]!.filter(level => level === 3)).toHaveLength(1);
+    expect(counts[2]!.filter(level => level === 3)).toHaveLength(3);
+    for (let wave = 1; wave < 12; wave++) expect(figures(wave + 1)).toBeGreaterThan(figures(wave));
   });
 });

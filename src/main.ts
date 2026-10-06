@@ -2,7 +2,7 @@
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition } from './actions';
+import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
@@ -42,6 +42,9 @@ let selectedUnitIds: string[] = [];
 let selectedSquares: Position[] = [];
 let validMoves: Position[] = [];
 let validAttacks: Position[] = [];
+// Enemy squares selected cavalry can reach by riding one square and charging in one order.
+let chargeTargets: Position[] = [];
+let queuedCharge: { ids: string[]; via: Position; target: Position } | null = null;
 let deployMode = false;
 let activeAnimation: BattleAnimation | null = null;
 let lastEvent: Feedback | null = null;
@@ -96,6 +99,7 @@ function clearSelection() {
   selectedSquares = [];
   validMoves = [];
   validAttacks = [];
+  chargeTargets = [];
   deployMode = false;
   squarePreviews = new Map();
   state = { ...state, selectedSquare: null };
@@ -126,6 +130,7 @@ function recalcMoves(): void {
 }
 
 function recalcAttacks(): void {
+  chargeTargets = [];
   if (selectedUnitIds.length === 0) { validAttacks = []; return; }
 
   if (state.actionPoints <= 0) { validAttacks = []; return; }
@@ -148,6 +153,13 @@ function recalcAttacks(): void {
     }
   }
   validAttacks = result ?? [];
+  chargeTargets = selectedSquares.length !== 1 ? [] : state.grid.flat().map(sq => sq.position).filter(pos =>
+    !validAttacks.some(a => samePos(a, pos)) && !!chargeApproach(state, selectedUnitIds, selectedSquares[0]!, pos));
+}
+
+function plannedCharge() {
+  if (!plannedTarget || !chargeTargets.some(c => samePos(c, plannedTarget!))) return null;
+  return chargeApproach(state, selectedUnitIds, selectedSquares[0]!, plannedTarget);
 }
 
 function computeSquarePreviews(): void {
@@ -176,6 +188,10 @@ function computeSquarePreviews(): void {
     const plan = forecastAttack(state, selectedSquares, target, selectedUnitIds);
     squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...plan });
   }
+  for (const target of chargeTargets) {
+    const approach = chargeApproach(state, selectedUnitIds, selectedSquares[0]!, target);
+    if (approach) squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...forecastAttack(approach.moved, [approach.via], target, selectedUnitIds) });
+  }
   movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares[0] ?? null, plannedMove) : null;
   if (movePreview && plannedMove) {
     const route = movePreview.route.map(coordinate).join(' → ');
@@ -183,7 +199,10 @@ function computeSquarePreviews(): void {
       reasons: [...movePreview.notes, 'Tap the destination again or press Move here to confirm. No attack orders spent.'],
       tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] });
   } else if (plannedTarget) {
-    setFeedback(assaultFeedback(state, selectedSquares, plannedTarget, selectedUnitIds));
+    const charge = plannedCharge();
+    const feedback = charge ? assaultFeedback(charge.moved, [charge.via], plannedTarget, selectedUnitIds) : assaultFeedback(state, selectedSquares, plannedTarget, selectedUnitIds);
+    setFeedback(charge ? { ...feedback, title: `Ride to ${coordinate(charge.via)} and charge ${coordinate(plannedTarget)} · 1 order`,
+      reasons: [`Cavalry ride one square to ${coordinate(charge.via)}, then charge in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback);
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
@@ -219,7 +238,7 @@ function setFeedback(feedback: Feedback) {
   moveButton.hidden = !movePreview || !!activeAnimation;
   moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
   launchButton.hidden = !plannedTarget || !!activeAnimation;
-  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !validAttacks.some(p => samePos(p, plannedTarget!));
+  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || ![...validAttacks, ...chargeTargets].some(p => samePos(p, plannedTarget!));
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
   quickButton.hidden = state.phase !== 'deployment';
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length;
@@ -433,8 +452,8 @@ function showHordeCamp() {
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
-  const reinforced = horde.army.some(unit => !previousArmy.some(previous => previous.id === unit.id));
-  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforced ? ' · +1 infantry' : ''}`;
+  const reinforcement = horde.army.find(unit => !previousArmy.some(previous => previous.id === unit.id));
+  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforcement ? ` · +1 ${UNIT_NAMES[reinforcement.type].toLowerCase()}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -665,13 +684,14 @@ function handleAction(action: GameAction) {
         break;
       }
 
-      // If units selected and tapping a valid move target
-      // If tapping directly on a friendly unit in that cell, fall through to selection
+      // If units selected and tapping a valid move target, anywhere in that square (including on
+      // friendly troops already there) plans the move. While assembling an assault, tapping a
+      // friendly regiment still adds it to the attack instead.
       if (selectedUnitIds.length >= 1 && selectedSquares.length === 1 && validMoves.some(m => samePos(m, pos))) {
         const targetSq = getSquare(state, pos);
         const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
         const tappedExistingUnit = friendlyUnits[action.unitIndex];
-        if (!tappedExistingUnit) {
+        if (!tappedExistingUnit || !plannedTarget) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
@@ -687,6 +707,18 @@ function handleAction(action: GameAction) {
       }
 
       plannedMove = null; movePreview = null;
+
+      // Cavalry out of reach: the first tap previews a ride-and-charge, the second commits it.
+      if (chargeTargets.some(c => samePos(c, pos))) {
+        if (!plannedTarget || !samePos(plannedTarget, pos)) { plannedTarget = pos; computeSquarePreviews(); break; }
+        const charge = plannedCharge();
+        if (charge) {
+          queuedCharge = { ids: [...selectedUnitIds], via: charge.via, target: pos };
+          state = charge.moved;
+        }
+        clearSelection();
+        break;
+      }
 
       // First tap assembles/previews an assault; a second tap commits it.
       const enemy = getSquare(state, pos)?.units.some(u => u.owner !== state.currentPlayer);
@@ -799,6 +831,15 @@ function handleAction(action: GameAction) {
   if (needsAnimation()) startAnimLoop();
 }
 
+/** The second half of a ride-and-charge order starts once the ride has been animated. */
+function launchQueuedCharge() {
+  const charge = queuedCharge;
+  queuedCharge = null;
+  if (!charge || state.phase !== 'playing') return;
+  const result = attackSquare(state, [charge.via], charge.target, charge.ids);
+  if (result.attackResult.attackerIds.length) beginAnimation(state, result.state, result.attackResult);
+}
+
 function animationProgress(): number {
   return activeAnimation ? Math.min(1, (performance.now() - activeAnimation.startedAt) / activeAnimation.duration) : 0;
 }
@@ -830,6 +871,7 @@ function animTick(timestamp: number): void {
 
   if (activeAnimation && animationProgress() >= 1) {
     activeAnimation = null;
+    launchQueuedCharge();
     computeSquarePreviews();
   }
 
@@ -891,7 +933,7 @@ function draw() {
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }
-  render(rc, deploymentView(state), validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
+  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
 }
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({

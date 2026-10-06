@@ -21,6 +21,7 @@ const CARDS: readonly HordeCard[] = [
   { id: 'figures', title: 'Expanded Regiments', description: 'All current and future regiments gain one figure, up to five.' },
   { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: 'Recruit up to two upgraded infantry regiments. Army limit: 24.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: 'Recruit upgraded cavalry and artillery. Army limit: 24.' },
+  { id: 'artillery-reinforcements', title: 'Grand Battery', description: 'Recruit up to two upgraded field guns. Army limit: 24.' },
 ];
 
 function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
@@ -41,14 +42,16 @@ export function startHorde(): HordeRun {
 /** Both armies enter deployment in reserve; the caller commits the computer formation. */
 export function createHordeBattle(run: HordeRun): GameState {
   const types: UnitType[] = ['infantry', 'cavalry', 'artillery', 'infantry'];
-  const level = Math.min(5, 2 + Math.floor((run.wave - 1) / 3));
+  // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
+  const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
   const state = createDeploymentState({ name: `Horde wave ${run.wave}`, description: 'Survive the enemy army.',
-    army: Array.from({ length: Math.min(24, run.wave + 2) }, (_, i) => ({ type: types[i % types.length]!, level })) });
+    army: Array.from({ length: Math.min(24, run.wave + 2) }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) });
   return { ...state, p1Reserve: run.army.map(rested),
     p2Reserve: state.p2Reserve.map(unit => ({ ...unit, maxLevel: unit.level, powerBonus: Math.floor((run.wave - 1) / 2) })) };
 }
 
-/** Only a finished blue victory earns recovery, experience, and a replacement. */
+/** Only a finished blue victory earns recovery, experience, and a replacement.
+ *  The replacement matches the first regiment lost, so destroyed guns or cavalry can be rebuilt. */
 export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRun {
   if (finalState.phase !== 'game-over' || finalState.winner !== 1) return run;
   const deployed = finalState.grid.flat().flatMap(square => square.units).filter(unit => unit.owner === 1 && unit.level > 0);
@@ -61,7 +64,8 @@ export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRu
     return [rested({ ...survivor, maxLevel: original.maxLevel ?? original.level,
       experience: (original.experience ?? 0) + (fought.has(original.id) ? 1 : 0) })];
   });
-  return { ...run, army: army.length < 24 ? [...army, recruit(run, 'infantry')] : army };
+  const lost = run.army.find(original => !surviving.has(original.id));
+  return { ...run, army: army.length < 24 ? [...army, recruit(run, lost?.type ?? 'infantry')] : army };
 }
 
 export function chooseHordeCards(run: HordeRun, random: () => number = Math.random): HordeCard[] {
@@ -91,7 +95,8 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
       return { ...unit, level: Math.min(maxLevel, unit.level + 1), maxLevel };
     });
   } else {
-    const types: UnitType[] = id === 'infantry-reinforcements' ? ['infantry', 'infantry'] : ['cavalry', 'artillery'];
+    const types: UnitType[] = id === 'infantry-reinforcements' ? ['infantry', 'infantry']
+      : id === 'artillery-reinforcements' ? ['artillery', 'artillery'] : ['cavalry', 'artillery'];
     army.push(...types.slice(0, 24 - army.length).map(type => recruit(run, type)));
   }
   return { ...run, wave: run.wave + 1, army, buffs };
