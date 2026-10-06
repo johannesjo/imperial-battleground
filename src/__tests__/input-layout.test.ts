@@ -29,7 +29,7 @@ describe('perspective formation input', () => {
       const ctx = { save() {}, restore() {}, translate() {}, scale() {},
         fillRect(_x: number, _y: number, width: number) { widths.push(width); },
       } as unknown as CanvasRenderingContext2D;
-      drawRegiment(ctx, 'infantry', 1, 0, 0, 100, false, strength);
+      drawRegiment(ctx, 'infantry', 1, 0, 0, 100, 'west', strength);
       expect(widths).toHaveLength(strength);
       for (const width of widths) expect(width).toBe(27.5);
     }

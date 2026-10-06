@@ -1,6 +1,6 @@
 import { isEngaged } from './rules';
 import { regimentLayout } from './art';
-import type { FigureMotion } from './art';
+import type { FigureMotion, TroopFacing } from './art';
 import type { AttackResult, GameState, Unit } from './types';
 
 export interface BattleAnimation {
@@ -18,13 +18,19 @@ export interface TroopPose {
   opacity: number;
   casualties?: { count: number; progress: number };
   motion?: FigureMotion;
-  facingRight?: boolean;
+  facing: TroopFacing;
 }
 export const IMPACT_TIME = 0.48;
 export const BATTLE_DURATION = 2400;
 export const MOVE_DURATION = 650;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const ease = (n: number) => { const t = clamp(n); return t * t * (3 - 2 * t); };
+
+/** Choose an upright sprite view; never rotate a soldier flat against the ground. */
+export function troopFacing(dx: number, dy: number, fallback: TroopFacing): TroopFacing {
+  if (Math.hypot(dx, dy) < 0.01) return fallback;
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'east' : 'west') : (dy > 0 ? 'south' : 'north');
+}
 
 /** Coordinates measured in squares from the visible board's top left. */
 export function troopPoses(state: GameState, flipped: boolean): Map<string, TroopPose> {
@@ -33,8 +39,14 @@ export function troopPoses(state: GameState, flipped: boolean): Map<string, Troo
     const layout = regimentLayout(square.units.length);
     square.units.forEach((unit, i) => {
       const slot = layout[i]!;
+      const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== unit.owner))
+        .sort((a, b) => Math.abs(a.position.col - square.position.col) + Math.abs(a.position.row - square.position.row)
+          - Math.abs(b.position.col - square.position.col) - Math.abs(b.position.row - square.position.row))[0];
+      const forward: TroopFacing = (unit.owner === 1) !== flipped ? 'north' : 'south';
+      const facing = enemy ? troopFacing((enemy.position.col - square.position.col) * (flipped ? -1 : 1),
+        (enemy.position.row - square.position.row) * (flipped ? 1 : -1), forward) : forward;
       poses.set(unit.id, { unit, x: (flipped ? 2 - square.position.col : square.position.col) + slot.x,
-        y: (flipped ? square.position.row : 3 - square.position.row) + slot.y, size: slot.size, opacity: 1 });
+        y: (flipped ? square.position.row : 3 - square.position.row) + slot.y, size: slot.size, opacity: 1, facing });
     });
   }
   return poses;
@@ -67,6 +79,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const killed = !newPose;
     const opacity = killed ? 1 - clamp((t - IMPACT_TIME) / 0.28) : oldPose ? 1 : clamp(t * 3);
     if (opacity <= 0) continue;
+    let dx = end.x - start.x, dy = end.y - start.y;
     let x = start.x + (end.x - start.x) * travel;
     let y = start.y + (end.y - start.y) * travel;
     if (!attack && oldPose && newPose) {
@@ -81,6 +94,8 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
           const mx = (flipped ? 2 - via.col : via.col) + 0.5;
           const my = (flipped ? via.row : 3 - via.row) + 0.5;
           const leg = travel < 0.5 ? travel * 2 : (travel - 0.5) * 2;
+          dx = travel < 0.5 ? mx - start.x : end.x - mx;
+          dy = travel < 0.5 ? my - start.y : end.y - my;
           x = travel < 0.5 ? start.x + (mx - start.x) * leg : mx + (end.x - mx) * leg;
           y = travel < 0.5 ? start.y + (my - start.y) * leg : my + (end.y - my) * leg;
         }
@@ -96,10 +111,14 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     }
     const unit = attack && t < IMPACT_TIME ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
     const losses = start.unit.level - unit.level;
-    const moving = !!newPose && (start.x !== end.x || start.y !== end.y);
+    const fromSquare = animation.before.grid.flat().find(sq => sq.units.some(u => u.id === id));
+    const toSquare = animation.after.grid.flat().find(sq => sq.units.some(u => u.id === id));
+    const moving = !!toSquare && (!fromSquare || fromSquare.position.col !== toSquare.position.col || fromSquare.position.row !== toSquare.position.row);
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;
-    result.push({ ...start, unit, x, y, facingRight: marching && Math.abs(end.x - start.x) > 0.01 ? end.x > start.x : undefined, size: start.size + (end.size - start.size) * travel, opacity,
+    const returning = start.unit.type === 'cavalry' && t > 0.4 && t < 0.62 ? -1 : 1;
+    result.push({ ...start, unit, x, y, facing: attack?.attackerIds.includes(id) ? troopFacing((targetX - start.x) * returning, (targetY - start.y) * returning, start.facing)
+      : marching ? troopFacing(dx, dy, start.facing) : t >= 1 ? end.facing : start.facing, size: start.size + (end.size - start.size) * travel, opacity,
       casualties: losses > 0 ? { count: losses, progress: clamp((t - IMPACT_TIME) / 0.28) } : undefined,
       motion: attack?.attackerIds.includes(id) ? { kind: 'attack', progress: t, volleyIndex: attack.attackerIds.indexOf(id) }
         : marching ? { kind: 'march', progress: marchProgress, volleyIndex: 0 } : undefined });

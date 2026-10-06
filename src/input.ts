@@ -20,6 +20,7 @@ export function setupInput(
   getState?: () => GameState
 ): void {
   function handlePointer(e: PointerEvent) {
+    if (e.button !== 0) return;
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
     // Convert to CSS pixel space (matches rendering coordinate system)
