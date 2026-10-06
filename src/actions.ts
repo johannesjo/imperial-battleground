@@ -1,7 +1,7 @@
 // src/actions.ts
 import type { AttackResult, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_THRESHOLD, MIN_THRESHOLD, MAX_THRESHOLD, MAX_UNITS_PER_SQUARE, D40 } from './types';
-import { calculateBonuses, calculateThreshold, getArtilleryThreshold, rollD40Attack, distributeDamage } from './combat';
+import { ARTILLERY_VULNERABILITY_POWER, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
 
@@ -146,9 +146,9 @@ function emptyResult(fromSquares: Position[], target: Position): AttackResult {
     attackerIds: [],
     attackerSquares: fromSquares,
     targetSquare: target,
-    totalDice: 0,
-    threshold: 0,
-    hits: 0,
+    totalShots: 0,
+    power: 0,
+    damagePoints: 0,
     bonuses: [],
     unitDamage: [],
     hasMelee: false,
@@ -172,42 +172,40 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const bonuses = calculateBonuses(attackersBySquare);
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
   const cover = getSquare(state, target)?.terrain === 'woods' ? 4 : 0;
-  const threshold = Math.max(MIN_THRESHOLD, Math.min(MAX_THRESHOLD, calculateThreshold(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_THRESHOLD : 0)) - cover);
-  const terrainNotes: string[] = cover ? ['Woods cover: −10 percentage points to incoming accuracy.'] : [];
-  const pools: Array<{ unitId: string; type: Unit['type']; dice: number; threshold: number; distance: number }> = [];
+  const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
+  const terrainNotes: string[] = cover ? ['Woods cover: −4 damage per incoming shot.'] : [];
+  const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
-    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +10 percentage points.`);
+    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +4 damage per shot.`);
     for (const unit of units) {
-      pools.push({ unitId: unit.id, type: unit.type, distance: Math.abs(target.row - Number(key.split(',')[1])), dice: unit.level, threshold: unit.type === 'artillery'
-        ? Math.max(MIN_THRESHOLD, Math.min(MAX_THRESHOLD, getArtilleryThreshold(Math.abs(target.row - row!)) + (hill ? 4 : 0) - cover)) : threshold });
+      pools.push({ unitId: unit.id, type: unit.type, distance: Math.abs(target.row - Number(key.split(',')[1])), shots: unit.level, power: unit.type === 'artillery'
+        ? Math.max(MIN_POWER, Math.min(MAX_POWER, getArtilleryPower(Math.abs(target.row - row!)) + (hill ? 4 : 0) - cover)) : power });
     }
   }
-  const totalDice = allAttackers.reduce((sum, u) => sum + u.level, 0);
-  const meleeDice = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
-  const expectedDamage = pools.reduce((sum, pool) => sum + pool.dice * pool.threshold / D40, 0);
-  const missChancePct = 100 * pools.reduce((p, pool) => p * (1 - pool.threshold / D40) ** pool.dice, 1);
+  const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
+  const lineShots = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
+  const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
+  const damagePoints = pools.reduce((sum, pool) => sum + pool.shots * pool.power, 0);
   const attackerSquares = [...attackersBySquare.keys()].map(key => {
     const [col, row] = key.split(',').map(Number);
     return { col: col!, row: row! };
   });
-  return { allAttackers, attackerSquares, defenders, bonuses, threshold, pools, totalDice, meleeDice, terrainNotes,
-    artilleryDice: totalDice - meleeDice, expectedDamage, missChancePct,
-    hitChancePct: totalDice ? Math.round(100 * expectedDamage / totalDice) : 0 };
+  return { allAttackers, attackerSquares, defenders, bonuses, power, pools, totalShots, lineShots, terrainNotes,
+    gunShots: totalShots - lineShots, damage, damagePoints };
 }
 
 /** Resolve one coordinated attack, spending one attack order. */
 export function attackSquare(
-  state: GameState, fromSquares: Position[], target: Position, unitIds?: string[], random = Math.random
+  state: GameState, fromSquares: Position[], target: Position, unitIds?: string[]
 ): { state: GameState; attackResult: AttackResult } {
   const plan = previewAttack(state, fromSquares, target, unitIds);
-  const { allAttackers, defenders, bonuses, threshold, totalDice } = plan;
+  const { allAttackers, defenders, bonuses, power, totalShots } = plan;
   if (state.actionPoints <= 0 || !allAttackers.length || !defenders.length) {
     return { state, attackResult: emptyResult(fromSquares, target) };
   }
-  const hits = plan.pools.reduce((sum, pool) => sum + rollD40Attack(pool.dice, pool.threshold, random), 0);
-  const unitDamage = distributeDamage(hits, allAttackers, defenders, random);
+  const unitDamage = distributeDamage(plan.damagePoints, defenders);
 
   // Mark only participating attackers as hasAttacked
   const attackerIds = new Set(allAttackers.map(u => u.id));
@@ -234,7 +232,7 @@ export function attackSquare(
         .map(u => {
           const dmgEntry = unitDamage.find(d => d.unitId === u.id);
           if (!dmgEntry) return u;
-          return { ...u, level: u.level - dmgEntry.damage };
+          return { ...u, level: u.level - dmgEntry.damage, wounds: dmgEntry.wounds };
         })
         .filter(u => u.level > 0);
       return { ...sq, units: updatedUnits };
@@ -262,13 +260,13 @@ export function attackSquare(
       attackerIds: allAttackers.map(u => u.id),
       attackerSquares: plan.attackerSquares,
       targetSquare: target,
-      totalDice,
-      threshold,
-      hits,
+      totalShots,
+      power,
+      damagePoints: unitDamage.reduce((sum, d) => sum + d.healthDamage, 0),
       bonuses,
       unitDamage,
       retreats,
-      hasMelee: plan.meleeDice > 0,
+      hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },
   };

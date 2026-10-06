@@ -2,9 +2,9 @@
 import type { GameState, Player, Position, Scenario, SquarePreview, UnitType } from './types';
 import { animatedTroops, troopPoses, IMPACT_TIME } from './battle-animation';
 import type { BattleAnimation, TroopPose } from './battle-animation';
-import { coordinate, chanceLabel } from './feedback';
+import { coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentLayout, FIGURE_SLOTS, volleyTime } from './art';
-import { GRID_COLS, GRID_ROWS } from './types';
+import { GRID_COLS, GRID_ROWS, FIGURE_HP } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
@@ -272,11 +272,10 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const range = preview.casualtyRange ?? [0, 0];
-    const lines = [`${range[0]}–${range[1]} losses likely`, `${chanceLabel(preview.fallbackChancePct ?? 0)} fallback`];
-    const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +15 pts'
-      : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −10 pts'
-      : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +10 pts'
+    const lines = [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, `${preview.retreatCount ? `${preview.retreatCount} fall back` : 'No fallback'}`];
+    const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
+      : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −4 dmg'
+      : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +4 dmg'
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note) lines.push(note);
     const fontSize = Math.max(7, Math.min(10, cellSize / 11));
@@ -288,17 +287,17 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       ctx.fillText(line, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3));
     });
   } else if (preview.type === 'selected') {
-    const meleeDice = preview.meleeDice ?? 0;
-    const artDice = preview.artilleryDice ?? 0;
-    const totalDice = preview.totalDice ?? 0;
-    if (totalDice > 0) {
-      let diceStr: string;
-      if (meleeDice > 0 && artDice > 0) {
-        diceStr = `${meleeDice} melee ${artDice} art`;
+    const lineShots = preview.lineShots ?? 0;
+    const gunShots = preview.gunShots ?? 0;
+    const totalShots = preview.totalShots ?? 0;
+    if (totalShots > 0) {
+      let shotsLabel: string;
+      if (lineShots > 0 && gunShots > 0) {
+        shotsLabel = `${lineShots} melee ${gunShots} art`;
       } else {
-        diceStr = `${totalDice} rolls`;
+        shotsLabel = `${totalShots} shots`;
       }
-      drawBottomLabel(ctx, diceStr, '#fff', x, y, cellSize);
+      drawBottomLabel(ctx, shotsLabel, '#fff', x, y, cellSize);
     }
     const bonuses = preview.bonuses ?? [];
     if (bonuses.length > 0) {
@@ -455,7 +454,7 @@ function renderGrid(
       ctx.fillStyle = '#142119b0'; ctx.fillRect(x + 3, y + 3, 20, 12);
       ctx.fillStyle = '#d7d4ae'; ctx.fillText(coordinate({ col: c, row: r }), x + 5, y + 4);
       if (terrain && terrain !== 'plain') {
-        const label = terrain === 'woods' ? 'WOODS −10%' : 'HILL +10%';
+        const label = terrain === 'woods' ? 'WOODS −4' : 'HILL +4';
         ctx.font = monoFont(Math.max(7, Math.min(9, cellSize / 12)), 'bold'); ctx.textAlign = 'right';
         const w = ctx.measureText(label).width;
         ctx.fillStyle = '#17251ee0'; ctx.fillRect(x + cellSize - w - 7, y + 3, w + 4, 12);
@@ -536,6 +535,11 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, (unit.owner === 2) !== flipped, unit.level, pose.casualties, pose.motion);
     ctx.globalAlpha = pose.opacity;
     const hpY = Math.min(gridTop + cellSize * GRID_ROWS - 7, cy + size * 0.43);
+    if (unit.level > 0 && unit.wounds) {
+      ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillStyle = '#251e17'; ctx.fillRect(cx - 16, hpY - 1, 32, 11);
+      ctx.fillStyle = '#ffd597'; ctx.fillText(`${FIGURE_HP - unit.wounds}/${FIGURE_HP}`, cx, hpY);
+    }
     if (spent) {
       ctx.font = monoFont(9, 'bold'); ctx.fillStyle = '#f9e8bc'; ctx.textAlign = 'center';
       ctx.fillText('✓', cx + size * 0.35, hpY + 5);
@@ -632,16 +636,11 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const oldPose = before.get(damage.unitId)!;
       const retreated = !damage.destroyed && (Math.abs(pose.y - oldPose.y) > 0.35);
-      const text = damage.destroyed ? `−${damage.damage} LOST` : retreated ? `−${damage.damage} FALL BACK` : `−${damage.damage}`;
+      const text = damage.destroyed ? `−${damage.damage} LOST` : retreated ? `−${damage.damage} FALL BACK` : damage.damage ? `−${damage.damage} FIGURE${damage.damage === 1 ? '' : 'S'}` : `−${damage.healthDamage} HP`;
       const labelY = y - pose.size * cellSize * 0.4 - impact * 10;
       const w = ctx.measureText(text).width + 8;
       ctx.fillStyle = '#231c17e8'; ctx.fillRect(x - w / 2, labelY - 9, w, 18);
       ctx.fillStyle = damage.destroyed ? '#ffb9a0' : '#fff0c1'; ctx.fillText(text, x, labelY);
-    }
-    if (!result.hits) {
-      ctx.font = monoFont(15, 'bold'); ctx.textAlign = 'center';
-      ctx.fillStyle = '#1a221edb'; ctx.fillRect(tx - 37, ty - 11, 74, 22);
-      ctx.fillStyle = '#f5e8c3'; ctx.fillText('MISSED', tx, ty + 5);
     }
   }
   ctx.restore();

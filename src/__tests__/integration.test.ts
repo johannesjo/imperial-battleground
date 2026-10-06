@@ -4,7 +4,7 @@ import { deployUnit, moveUnit, attackSquare, checkWinCondition } from '../action
 import { createInitialState, createUnit, getSquare } from '../game-state';
 import { getValidAttacks } from '../rules';
 import type { GameState, GridRow, Position, Unit } from '../types';
-import { BASE_THRESHOLD, BONUS_VALUES, SCENARIOS, MAX_THRESHOLD } from '../types';
+import { BASE_POWER, BONUS_VALUES, SCENARIOS, MAX_POWER } from '../types';
 
 const BATTLE = SCENARIOS[1]!;
 
@@ -25,22 +25,6 @@ const originalRandom = Math.random;
 afterEach(() => {
   Math.random = originalRandom;
 });
-
-/** Create a mock Math.random that returns values from a queue, then falls back to real random. */
-function mockRandom(values: number[]) {
-  let i = 0;
-  Math.random = () => {
-    if (i < values.length) return values[i++]!;
-    return originalRandom();
-  };
-}
-
-/** Convert a desired d40 roll (1-40) to the Math.random() value that produces it.
- *  rollD40Attack does: Math.floor(Math.random() * 40) + 1
- *  So for roll R: Math.random() must return (R - 1) / 40 */
-function d40Roll(roll: number): number {
-  return (roll - 1) / 40;
-}
 
 describe('Conquest of the New World combat scenarios', () => {
   test('infantry deploys, cannot attack same turn', () => {
@@ -79,8 +63,6 @@ describe('Conquest of the New World combat scenarios', () => {
     const attacks = getValidAttacks(state, { col: 1, row: 1 }, cav.id);
     expect(attacks.some(a => a.col === 1 && a.row === 2)).toBe(true);
 
-    // Mock dice to always hit (roll 1, well under any threshold)
-    mockRandom([d40Roll(1), d40Roll(1)]);
 
     const result = attackSquare(
       state,
@@ -91,9 +73,9 @@ describe('Conquest of the New World combat scenarios', () => {
 
     // Should have cavalry-charge bonus
     expect(result.attackResult.bonuses).toContain('cavalry-charge');
-    // Threshold = base 6 + cavalry-charge 6 = 12
-    expect(result.attackResult.threshold).toBe(
-      BASE_THRESHOLD + BONUS_VALUES['cavalry-charge']
+    // Power = base 16 + cavalry-charge 6 = 22
+    expect(result.attackResult.power).toBe(
+      BASE_POWER + BONUS_VALUES['cavalry-charge']
     );
   });
 
@@ -130,7 +112,6 @@ describe('Conquest of the New World combat scenarios', () => {
     state = placeUnit(state, enemy, { col: 1, row: 2 });
 
     // Single-unit attack: no combined arms
-    mockRandom([d40Roll(1), d40Roll(1), d40Roll(1)]);
     const single = attackSquare(
       state,
       [{ col: 1, row: 1 }],
@@ -140,7 +121,6 @@ describe('Conquest of the New World combat scenarios', () => {
     expect(single.attackResult.bonuses).not.toContain('combined-arms-2');
 
     // Multi-unit attack: combined arms
-    mockRandom([d40Roll(1), d40Roll(1), d40Roll(1), d40Roll(1), d40Roll(1)]);
     const multi = attackSquare(
       state,
       [{ col: 1, row: 1 }],
@@ -161,27 +141,23 @@ describe('Conquest of the New World combat scenarios', () => {
     const attacks = getValidAttacks(state, { col: 1, row: 0 }, art.id);
     expect(attacks.some(a => a.col === 1 && a.row === 3)).toBe(true);
 
-    // Mock dice to guarantee hits
-    mockRandom([d40Roll(1), d40Roll(1)]);
     const result = attackSquare(
       state,
       [{ col: 1, row: 0 }],
       { col: 1, row: 3 },
       [art.id]
     );
-    expect(result.attackResult.hits).toBe(2);
+    expect(result.attackResult.damagePoints).toBe(12);
   });
 
   test('destroying last enemy triggers win', () => {
     const inf = createUnit('infantry', 1, 5);
-    const enemy = createUnit('infantry', 2, 1); // 1 HP, easy to destroy
+    const enemy = createUnit('infantry', 2, 1); // One figure: 40 health
     let state = createInitialState(BATTLE);
     state = { ...state, p1Reserve: [], p2Reserve: [] };
     state = placeUnit(state, inf, { col: 1, row: 1 });
     state = placeUnit(state, enemy, { col: 1, row: 2 });
 
-    // Mock dice: guaranteed hit (roll 1 <= threshold 6)
-    mockRandom([d40Roll(1), d40Roll(1), d40Roll(1), d40Roll(1), d40Roll(1)]);
 
     const result = attackSquare(
       state,
@@ -194,32 +170,30 @@ describe('Conquest of the New World combat scenarios', () => {
     expect(winner).toBe(1);
   });
 
-  test('d40 hit threshold includes its boundary', () => {
-    // Roll exactly 10 should hit (roll <= threshold)
-    mockRandom([d40Roll(BASE_THRESHOLD)]);
+  test('combat damage is independent of the random source', () => {
     const inf = createUnit('infantry', 1, 1);
     const enemy = createUnit('infantry', 2, 5);
     let state = createInitialState(BATTLE);
     state = placeUnit(state, inf, { col: 1, row: 1 });
     state = placeUnit(state, enemy, { col: 1, row: 2 });
 
-    const hitResult = attackSquare(
+    Math.random = () => 0;
+    const firstResult = attackSquare(
       state,
       [{ col: 1, row: 1 }],
       { col: 1, row: 2 },
       [inf.id]
     );
-    expect(hitResult.attackResult.hits).toBe(1);
+    expect(firstResult.attackResult.damagePoints).toBe(16);
 
-    // Roll exactly 11 should miss
-    mockRandom([d40Roll(BASE_THRESHOLD + 1)]);
-    const missResult = attackSquare(
+    Math.random = () => 0.999;
+    const repeatedResult = attackSquare(
       state,
       [{ col: 1, row: 1 }],
       { col: 1, row: 2 },
       [inf.id]
     );
-    expect(missResult.attackResult.hits).toBe(0);
+    expect(repeatedResult).toEqual(firstResult);
   });
 
   test('bonus stacking: combined arms + flanking + charge', () => {
@@ -239,8 +213,6 @@ describe('Conquest of the New World combat scenarios', () => {
     // Enemy at target
     state = placeUnit(state, enemy, { col: 1, row: 2 });
 
-    // Mock all dice to hit
-    mockRandom(Array(6).fill(d40Roll(1)));
 
     const result = attackSquare(
       state,
@@ -248,19 +220,19 @@ describe('Conquest of the New World combat scenarios', () => {
       { col: 1, row: 2 }
     );
 
-    // 3 types across all squares: combined-arms-3 (+8)
+    // 3 types across all squares: combined-arms-3 (+10)
     expect(result.attackResult.bonuses).toContain('combined-arms-3');
-    // 2 attacking columns: flanking-2 (+4)
+    // 2 attacking squares: flanking-2 (+10)
     expect(result.attackResult.bonuses).toContain('flanking-2');
     // Cavalry moved 1 square: cavalry-charge (+6)
     expect(result.attackResult.bonuses).toContain('cavalry-charge');
 
-    // Threshold: 10 + 10 + 10 + 6 = 36
-    const expectedThreshold = Math.min(MAX_THRESHOLD, BASE_THRESHOLD +
+    // Power: 16 + 10 + 10 + 6, capped at 36
+    const expectedPower = Math.min(MAX_POWER, BASE_POWER +
       BONUS_VALUES['combined-arms-3'] +
       BONUS_VALUES['flanking-2'] +
       BONUS_VALUES['cavalry-charge']);
-    expect(result.attackResult.threshold).toBe(expectedThreshold);
-    expect(expectedThreshold).toBe(36);
+    expect(result.attackResult.power).toBe(expectedPower);
+    expect(expectedPower).toBe(36);
   });
 });

@@ -3,7 +3,7 @@ import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, m
 import { computerStep } from '../ai';
 import { createBattleState, createInitialState, createUnit } from '../game-state';
 import { canDeploy, getValidMoves } from '../rules';
-import { BASE_THRESHOLD, MAX_THRESHOLD, SCENARIOS } from '../types';
+import { BASE_POWER, MAX_POWER, SCENARIOS } from '../types';
 import type { GameState, GridRow, Unit } from '../types';
 
 function battlefield(placements: Array<[number, number, Unit]>): GameState {
@@ -64,43 +64,38 @@ describe('predictable assault resolution', () => {
   test('screened artillery does not penalize the defending formation', () => {
     const state = battlefield([[0, 1, createUnit('infantry', 1, 3)], [0, 2, createUnit('infantry', 2, 3)], [0, 2, createUnit('artillery', 2, 3)]]);
     const plan = previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(plan.threshold).toBe(BASE_THRESHOLD);
-    Math.random = () => 0.99;
-    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.hits).toBe(0);
+    expect(plan.power).toBe(BASE_POWER);
+    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(48);
   });
-  test('even exposed artillery takes no automatic damage from misses or invalid attacks', () => {
+  test('exposed artillery takes increased damage, but invalid attacks do nothing', () => {
     const state = battlefield([[0, 1, createUnit('infantry', 1, 3)], [0, 2, createUnit('artillery', 2, 3)]]);
-    Math.random = () => 0.99;
-    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.hits).toBe(0);
+    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(60);
     expect(attackSquare(state, [], { col: 0, row: 2 }).state).toBe(state);
   });
-  test('duplicate source squares cannot multiply dice or damage', () => {
+  test('duplicate source squares cannot multiply shots or damage', () => {
     const state = battlefield([[0, 1, createUnit('infantry', 1, 2)], [0, 2, createUnit('infantry', 2, 5)]]);
-    Math.random = () => 0;
     const result = attackSquare(state, [{ col: 0, row: 1 }, { col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(result.attackResult.totalDice).toBe(2);
-    expect(result.attackResult.hits).toBe(2);
+    expect(result.attackResult.totalShots).toBe(2);
+    expect(result.attackResult.damagePoints).toBe(32);
   });
   test('forecast uses distinct artillery ranges and excludes unreachable units', () => {
     const state = battlefield([[0, 0, createUnit('artillery', 1, 2)], [0, 1, createUnit('artillery', 1, 2)], [2, 0, createUnit('infantry', 1, 3)], [0, 2, createUnit('infantry', 2, 5)]]);
     const plan = previewAttack(state, [{ col: 0, row: 0 }, { col: 0, row: 1 }, { col: 2, row: 0 }], { col: 0, row: 2 });
-    expect(plan.totalDice).toBe(4);
-    expect(plan.expectedDamage).toBeCloseTo(1.3);
-    expect(plan.missChancePct).toBeCloseTo(100 * 0.5 ** 2 * 0.85 ** 2);
-    expect(plan.threshold).toBeLessThanOrEqual(MAX_THRESHOLD);
+    expect(plan.totalShots).toBe(4);
+    expect(plan.damage).toBeCloseTo(1.3);
+    expect(plan.damagePoints).toBe(52);
+    expect(plan.power).toBeLessThanOrEqual(MAX_POWER);
   });
   test('a surviving regiment falls back after losing two strength', () => {
     const defender = createUnit('infantry', 2, 3);
-    const state = battlefield([[0, 1, createUnit('infantry', 1, 2)], [0, 2, defender]]);
-    Math.random = () => 0;
+    const state = battlefield([[0, 1, createUnit('infantry', 1, 5)], [0, 2, defender]]);
     const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
     expect(result.state.grid[2]![0]!.units).toHaveLength(0);
     expect(result.state.grid[3]![0]!.units[0]!.level).toBe(1);
     expect(result.attackResult.retreats).toEqual([{ col: 0, row: 3 }]);
   });
   test('blocked fallback neither destroys nor overlaps another army', () => {
-    const state = battlefield([[0, 1, createUnit('infantry', 1, 2)], [0, 2, createUnit('infantry', 2, 3)], [0, 3, createUnit('infantry', 1, 3)]]);
-    Math.random = () => 0;
+    const state = battlefield([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 3)], [0, 3, createUnit('infantry', 1, 3)]]);
     const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
     expect(result.state.grid[2]![0]!.units[0]!.level).toBe(1);
     expect(result.attackResult.retreats).toHaveLength(0);
@@ -127,15 +122,16 @@ describe('formations and solo opponent', () => {
     expect(result).not.toBeNull();
     expect(checkWinCondition(result!.state)).toBe(1);
   });
-  test('computer turns finish without illegal stacks or mixed ownership', () => {
-    Math.random = () => 0.25;
-    let state = createBattleState(SCENARIOS[1]!);
+  test.each([...SCENARIOS])('computer completes $name without RNG, illegal stacks or mixed ownership', (scenario) => {
+    Math.random = () => { throw Error('Unexpected RNG'); };
+    let state = createBattleState(scenario);
     for (let turn = 0; turn < 24 && !checkWinCondition(state); turn++) {
       let actions = 0;
       while (actions < 40 && !checkWinCondition(state)) {
         const step = computerStep(state);
         if (!step) break;
         expect(step.state).not.toBe(state);
+        expect(computerStep(state)).toEqual(step);
         state = step.state;
         for (const square of state.grid.flat()) {
           expect(square.units.length).toBeLessThanOrEqual(3);

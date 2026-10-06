@@ -5,8 +5,8 @@ import {
   GRID_COLS,
   GRID_ROWS,
   DEFAULT_AP,
-  BASE_THRESHOLD,
-  D40,
+  BASE_POWER,
+  FIGURE_HP,
 } from '../types';
 
 describe('Game constants', () => {
@@ -19,9 +19,9 @@ describe('Game constants', () => {
     expect(DEFAULT_AP).toBe(2);
   });
 
-  test('base chance is 40 percent', () => {
-    expect(BASE_THRESHOLD).toBe(16);
-    expect(D40).toBe(40);
+  test('base damage is 16 per figure', () => {
+    expect(BASE_POWER).toBe(16);
+    expect(FIGURE_HP).toBe(40);
   });
 
   test('infantry costs 1 slot, cavalry and artillery cost 2', () => {

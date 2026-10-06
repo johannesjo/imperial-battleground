@@ -8,7 +8,8 @@ export interface Unit {
   readonly id: string;
   readonly type: UnitType;
   readonly owner: Player;
-  level: number; // 1-5, represents both HP and attack dice
+  level: number; // Surviving figures; each contributes one shot.
+  wounds?: number; // Persistent damage to the next figure, from 0 to FIGURE_HP - 1.
   hasMoved: boolean; // reset each turn
   hasAttacked: boolean; // reset each turn
   movedSquares: number; // how many squares moved this turn (for cavalry charge)
@@ -103,11 +104,11 @@ export interface AttackResult {
   readonly attackerIds: string[];
   readonly attackerSquares: Position[];
   readonly targetSquare: Position;
-  readonly totalDice: number;
-  readonly threshold: number;
-  readonly hits: number;
+  readonly totalShots: number;
+  readonly power: number;
+  readonly damagePoints: number;
   readonly bonuses: BonusType[];
-  readonly unitDamage: Array<{ unitId: string; damage: number; destroyed: boolean }>;
+  readonly unitDamage: Array<{ unitId: string; damage: number; healthDamage: number; remainingHealth: number; wounds: number; destroyed: boolean }>;
   readonly hasMelee: boolean;
   readonly hasArtillery: boolean;
   readonly retreats?: Position[];
@@ -126,10 +127,10 @@ export const GRID_ROWS = 4;
 export const MAX_STACK_SLOTS = 6;
 export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
-export const BASE_THRESHOLD = 16;
-export const MIN_THRESHOLD = 2;
-export const MAX_THRESHOLD = 36;
-export const D40 = 40;
+export const BASE_POWER = 16;
+export const MIN_POWER = 2;
+export const MAX_POWER = 36;
+export const FIGURE_HP = 40;
 
 export const UNIT_STACK_COST: Record<UnitType, number> = {
   infantry: 1,
@@ -137,12 +138,11 @@ export const UNIT_STACK_COST: Record<UnitType, number> = {
   artillery: 2,
 };
 
-// Artillery hit thresholds by distance (out of d40)
-// 1 field (adjacent): 15%, 2 fields: 50%, 3 fields: 15%
-export const ARTILLERY_THRESHOLDS: Record<number, number> = {
-  1: 6,   // 6/40 = 15%
-  2: 20,  // 20/40 = 50%
-  3: 6,   // 6/40 = 15%
+// Fixed artillery damage per figure at ranges one, two, and three.
+export const ARTILLERY_POWER: Record<number, number> = {
+  1: 6,
+  2: 20,
+  3: 6,
 };
 
 export const BONUS_VALUES: Record<BonusType, number> = {
@@ -153,23 +153,22 @@ export const BONUS_VALUES: Record<BonusType, number> = {
   'cavalry-charge': 6,
 };
 
-// Unescorted artillery is easier for melee units to hit.
-export const ARTILLERY_VULNERABILITY_THRESHOLD = 4; // +4 to hit threshold (10% easier)
+// Exposed artillery takes extra damage from line troops.
+export const ARTILLERY_VULNERABILITY_POWER = 4; // +4 damage per attacking line figure
 
 export interface SquarePreview {
   readonly type: 'move' | 'attack' | 'selected';
   readonly apCost?: number;
-  readonly hitChancePct?: number;  // 0-100 weighted average
   readonly hasMelee?: boolean;
   readonly hasArtillery?: boolean;
-  readonly totalDice?: number;
-  readonly meleeDice?: number;
-  readonly artilleryDice?: number;
+  readonly totalShots?: number;
+  readonly lineShots?: number;
+  readonly gunShots?: number;
   readonly bonuses?: BonusType[];
-  readonly expectedDamage?: number;
-  readonly missChancePct?: number;
+  readonly damage?: number;
   readonly attackerSquares?: Position[];
-  readonly casualtyRange?: readonly [number, number];
-  readonly fallbackChancePct?: number;
+  readonly casualties?: number;
+  readonly retreatCount?: number;
+  readonly healthDamage?: number;
   readonly terrainNotes?: string[];
 }
