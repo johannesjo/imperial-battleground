@@ -1,0 +1,3 @@
+Command musketeers, cavalry and field guns in turn-based tactical battles.
+Play solo, pass and play, or survive increasingly difficult Horde waves.
+Preview assaults, use terrain and capture the enemy standard.
