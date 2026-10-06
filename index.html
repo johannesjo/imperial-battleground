@@ -9,12 +9,68 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&display=swap" rel="stylesheet">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0c10; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111b18; }
+    body { display: flex; flex-direction: column; color: #f0e7d1; font-family: ui-monospace, monospace; }
+    header { height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #101a17; border-bottom: 1px solid #8c86552b; }
+    button { color: #e9dfc6; background: transparent; border: 1px solid #827c514f; border-radius: 0; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+    button:hover { background: #344334; }
+    button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
+    #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
+    #command-panel { display: grid; grid-template-rows: 18px 42px 19px 28px; gap: 3px; height: 132px; flex-shrink: 0; padding: 8px 14px; background: #101a17; border-top: 1px solid #c9b17a45; width: 100%; max-width: 1000px; margin: 0 auto; }
+    #command-title { color: #f3dab0; font-size: 13px; line-height: 18px; }
+    #battle-hint { font-size: 11px; line-height: 15px; min-height: 0; max-height: 42px; overflow: auto; color: #d5cfb9; margin: 0; }
+    #tactical-tags { display: flex; gap: 4px; overflow-x: auto; white-space: nowrap; height: 19px; }
+    #tactical-tags span { font-size: 9px; padding: 2px 5px; color: #ded6b0; background: #344232; }
+    #command-actions { display: flex; gap: 6px; }
+    #command-actions button { padding: 5px 8px; font-size: 10px; }
+    #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
+    button:disabled { opacity: .4; cursor: default; }
+    #info-list { padding-left: 18px; font-size: 13px; }
+    #info-list li { margin: 9px 0; }
+    #info-summary { color: #d0be8a; font-size: 13px; }
+    dialog { margin: auto; max-width: min(440px, 92vw); max-height: 85vh; padding: 24px; color: #e9dfc6; background: #18231e; border: 1px solid #a59260; border-radius: 10px; line-height: 1.5; }
+    dialog::backdrop { background: #000b; }
+    dialog h2 { font-family: Cinzel, serif; margin-bottom: 12px; }
+    dialog p { margin-bottom: 12px; }
+    @media (max-height: 540px) { html, body { overflow: auto; } #stage { min-height: 440px; } }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <canvas id="game"></canvas>
+  <header aria-label="Game options">
+    <button id="mode">Solo · vs computer</button>
+    <button id="rules">How to play</button>
+    <button id="sound">Sound off</button>
+  </header>
+  <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
+  <section id="command-panel" aria-label="Battle command panel">
+    <strong id="command-title">Choose a battle</strong>
+    <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy standard.</p>
+    <div id="tactical-tags"></div>
+    <div id="command-actions">
+      <button id="launch-attack" hidden>LAUNCH ASSAULT</button>
+      <button id="cancel-selection" hidden>Cancel</button>
+      <button id="inspect">Why / details</button>
+      <button id="battle-log">Battle log</button>
+    </div>
+  </section>
+  <dialog id="battle-info">
+    <h2 id="info-title"></h2><p id="info-summary"></p><ul id="info-list"></ul>
+    <button id="close-info">Back to battle</button>
+  </dialog>
+  <dialog id="help">
+    <h2>Command the field</h2>
+    <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
+    <p><strong>Your turn:</strong> move each regiment once and issue two attack orders. Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
+    <p><strong>Musketeers</strong> moves one square or fires a musket volley at an adjacent square. <strong>Cavalry</strong> moves one and charges, or moves two. <strong>Field guns</strong> moves along its home row or fires down its column; range two is its sweet spot.</p>
+    <p><strong>Hold the line:</strong> infantry and cavalry control adjacent squares. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
+    <p><strong>Assault:</strong> tap an enemy to select all eligible attackers. Tap friendly regiments to adjust the force, then press Launch assault or tap the target again to commit. Why / details explains the exact odds and restrictions. Mixed arms and multiple attacking squares improve your odds. Alternatively, select your regiments first.</p>
+    <p><strong>Move:</strong> select a regiment, then tap green ground. To move into a friendly square, tap the empty ground around its regiments. Select several regiments in one square to move them together.</p>
+    <p><strong>Strength and morale:</strong> each visible musketeer, rider, or cannon with its crew represents one strength and one attack die. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two or more strength in one assault falls back one square if there is room. Screen your artillery: only unescorted guns are easier to hit.</p>
+    <p>Terrain is decorative. Cyan rings and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Damage labels appear on the regiments hit. The battle log preserves the last 40 actions. End your turn when ready.</p>
+    <button id="close-help">Back to battle</button>
+  </dialog>
   <script type="module" src="src/main.ts"></script>
 </body>
 </html>

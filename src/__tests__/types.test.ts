@@ -15,12 +15,12 @@ describe('Game constants', () => {
     expect(GRID_ROWS).toBe(4);
   });
 
-  test('default action points is 6', () => {
-    expect(DEFAULT_AP).toBe(6);
+  test('two attack orders per turn', () => {
+    expect(DEFAULT_AP).toBe(2);
   });
 
-  test('base threshold is 6 on d40', () => {
-    expect(BASE_THRESHOLD).toBe(10);
+  test('base chance is 40 percent', () => {
+    expect(BASE_THRESHOLD).toBe(16);
     expect(D40).toBe(40);
   });
 

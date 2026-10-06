@@ -58,12 +58,12 @@ describe('calculateBonuses', () => {
     expect(bonuses).toContain('flanking-3');
   });
 
-  test('no flanking for 2 squares in the same column', () => {
+  test('flanking includes two squares in the same column', () => {
     const attackers = new Map<string, Unit[]>();
     attackers.set('1,0', [createUnit('infantry', 1, 2)]);
     attackers.set('1,2', [createUnit('infantry', 1, 2)]);
     const bonuses = calculateBonuses(attackers);
-    expect(bonuses).not.toContain('flanking-2');
+    expect(bonuses).toContain('flanking-2');
     expect(bonuses).not.toContain('flanking-3');
   });
 

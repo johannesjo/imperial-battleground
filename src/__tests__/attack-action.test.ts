@@ -1,10 +1,12 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { attackSquare, checkWinCondition } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
 import type { GameState, GridRow, Position, Unit } from '../types';
 import { SCENARIOS } from '../types';
 
 const BATTLE = SCENARIOS[1]!;
+const originalRandom = Math.random;
+afterEach(() => { Math.random = originalRandom; });
 
 function placeUnit(state: GameState, unit: Unit, pos: Position): GameState {
   const newGrid = state.grid.map((row, r) =>
@@ -130,6 +132,7 @@ describe('attackSquare with unitIds filter', () => {
   });
 
   test('non-participating unit can still attack after', () => {
+    spyOn(Math, 'random').mockReturnValue(0.99); // Keep the target in place for both attacks.
     const inf = createUnit('infantry', 1, 3);
     const cav = createUnit('cavalry', 1, 2);
     const enemy = createUnit('infantry', 2, 5);
@@ -158,6 +161,7 @@ describe('attackSquare with unitIds filter', () => {
   });
 
   test('two sequential single-unit attacks from same square cost 2 AP', () => {
+    spyOn(Math, 'random').mockReturnValue(0.99); // Keep the target in place for both attacks.
     const inf = createUnit('infantry', 1, 3);
     const cav = createUnit('cavalry', 1, 2);
     const enemy = createUnit('infantry', 2, 5);

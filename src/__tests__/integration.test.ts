@@ -4,7 +4,7 @@ import { deployUnit, moveUnit, attackSquare, checkWinCondition } from '../action
 import { createInitialState, createUnit, getSquare } from '../game-state';
 import { getValidAttacks } from '../rules';
 import type { GameState, GridRow, Position, Unit } from '../types';
-import { BASE_THRESHOLD, BONUS_VALUES, SCENARIOS } from '../types';
+import { BASE_THRESHOLD, BONUS_VALUES, SCENARIOS, MAX_THRESHOLD } from '../types';
 
 const BATTLE = SCENARIOS[1]!;
 
@@ -194,9 +194,9 @@ describe('Conquest of the New World combat scenarios', () => {
     expect(winner).toBe(1);
   });
 
-  test('d40 base hit rate: threshold 10 means roll 1-10 hits', () => {
+  test('d40 hit threshold includes its boundary', () => {
     // Roll exactly 10 should hit (roll <= threshold)
-    mockRandom([d40Roll(10)]);
+    mockRandom([d40Roll(BASE_THRESHOLD)]);
     const inf = createUnit('infantry', 1, 1);
     const enemy = createUnit('infantry', 2, 5);
     let state = createInitialState(BATTLE);
@@ -212,7 +212,7 @@ describe('Conquest of the New World combat scenarios', () => {
     expect(hitResult.attackResult.hits).toBe(1);
 
     // Roll exactly 11 should miss
-    mockRandom([d40Roll(11)]);
+    mockRandom([d40Roll(BASE_THRESHOLD + 1)]);
     const missResult = attackSquare(
       state,
       [{ col: 1, row: 1 }],
@@ -256,10 +256,10 @@ describe('Conquest of the New World combat scenarios', () => {
     expect(result.attackResult.bonuses).toContain('cavalry-charge');
 
     // Threshold: 10 + 10 + 10 + 6 = 36
-    const expectedThreshold = BASE_THRESHOLD +
+    const expectedThreshold = Math.min(MAX_THRESHOLD, BASE_THRESHOLD +
       BONUS_VALUES['combined-arms-3'] +
       BONUS_VALUES['flanking-2'] +
-      BONUS_VALUES['cavalry-charge'];
+      BONUS_VALUES['cavalry-charge']);
     expect(result.attackResult.threshold).toBe(expectedThreshold);
     expect(expectedThreshold).toBe(36);
   });

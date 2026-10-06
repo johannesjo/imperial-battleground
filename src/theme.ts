@@ -1,10 +1,10 @@
 // src/theme.ts — Design system foundation
 
 export const COLORS = {
-  bg: '#0b0c10',
+  bg: '#101915',
   gridBg: '#1a1f2e',
   gridBgAlt: '#1e2436',
-  gridLine: '#3d4a5c',
+  gridLine: '#85907866',
   gridBorder: '#8b7340',
   gridBorderLight: '#c9a84c',
   p1: '#5ba3d9',
@@ -19,7 +19,7 @@ export const COLORS = {
   validMoveStroke: 'rgba(76, 175, 80, 0.6)',
   validAttack: 'rgba(255, 100, 50, 0.30)',
   validAttackStroke: 'rgba(255, 100, 50, 0.6)',
-  reserve: '#0f1520',
+  reserve: '#15201a',
   text: '#e8dcc8',
   textMuted: '#90a4ae',
   textGold: '#daa520',
@@ -30,8 +30,8 @@ export const COLORS = {
   buttonText: '#f0e8d0',
   retreatBtn: '#8b1a1a',
   retreatBtnLight: '#a52a2a',
-  panelBg: '#0d1520',
-  panelBgLight: '#162030',
+  panelBg: '#17241d',
+  panelBgLight: '#293a2c',
 } as const;
 
 export function playerColor(player: 1 | 2): string {
@@ -217,8 +217,8 @@ export function drawRadialGradientBg(
   const radius = Math.max(width, height) * 0.7;
   const grad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
   grad.addColorStop(0, COLORS.bg);
-  grad.addColorStop(0.5, '#0f1018');
-  grad.addColorStop(1, '#151a28');
+  grad.addColorStop(0.5, '#15221c');
+  grad.addColorStop(1, '#24372a');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 }

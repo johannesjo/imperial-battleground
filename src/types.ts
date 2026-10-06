@@ -50,8 +50,8 @@ export interface Scenario {
 
 export const SCENARIOS: readonly Scenario[] = [
   {
-    name: 'Skirmish',
-    description: '3 units',
+    name: 'Border Clash',
+    description: 'Open flanks • 3 regiments',
     army: [
       { type: 'infantry', level: 2 },
       { type: 'cavalry', level: 2 },
@@ -59,8 +59,8 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'Battle',
-    description: '7 units',
+    name: 'Battle Lines',
+    description: 'Combined arms • reserves',
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 2 },
@@ -72,8 +72,8 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'War',
-    description: '12 units',
+    name: 'Grand Assault',
+    description: 'Forward lines • gun batteries',
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 3 },
@@ -99,6 +99,7 @@ export interface CombatLogEntry {
 }
 
 export interface AttackResult {
+  readonly attackerIds: string[];
   readonly attackerSquares: Position[];
   readonly targetSquare: Position;
   readonly totalDice: number;
@@ -108,6 +109,7 @@ export interface AttackResult {
   readonly unitDamage: Array<{ unitId: string; damage: number; destroyed: boolean }>;
   readonly hasMelee: boolean;
   readonly hasArtillery: boolean;
+  readonly retreats?: Position[];
 }
 
 export type BonusType =
@@ -122,8 +124,8 @@ export const GRID_COLS = 3;
 export const GRID_ROWS = 4;
 export const MAX_STACK_SLOTS = 6;
 export const MAX_UNITS_PER_SQUARE = 3;
-export const DEFAULT_AP = 6;
-export const BASE_THRESHOLD = 10;
+export const DEFAULT_AP = 2;
+export const BASE_THRESHOLD = 16;
 export const MIN_THRESHOLD = 2;
 export const MAX_THRESHOLD = 36;
 export const D40 = 40;
@@ -150,9 +152,8 @@ export const BONUS_VALUES: Record<BonusType, number> = {
   'cavalry-charge': 6,
 };
 
-// Artillery is vulnerable: easier to hit and takes bonus damage when attacked
+// Unescorted artillery is easier for melee units to hit.
 export const ARTILLERY_VULNERABILITY_THRESHOLD = 4; // +4 to hit threshold (10% easier)
-export const ARTILLERY_VULNERABILITY_DAMAGE = 1;    // +1 bonus hit per artillery defender
 
 export interface SquarePreview {
   readonly type: 'move' | 'attack' | 'selected';
@@ -164,4 +165,7 @@ export interface SquarePreview {
   readonly meleeDice?: number;
   readonly artilleryDice?: number;
   readonly bonuses?: BonusType[];
+  readonly expectedDamage?: number;
+  readonly missChancePct?: number;
+  readonly attackerSquares?: Position[];
 }

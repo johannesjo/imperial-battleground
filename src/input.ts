@@ -1,4 +1,5 @@
 // src/input.ts
+import type { GameState } from './types';
 import type { RenderContext } from './renderer';
 import { screenToGrid } from './renderer';
 
@@ -15,7 +16,8 @@ export function setupInput(
   flipped: () => boolean,
   onAction: (action: GameAction) => void,
   getReserveCounts?: () => { p1: number; p2: number },
-  rawTapOnly?: () => boolean
+  rawTapOnly?: () => boolean,
+  getState?: () => GameState
 ): void {
   function handlePointer(e: PointerEvent) {
     e.preventDefault();
@@ -29,7 +31,7 @@ export function setupInput(
       return;
     }
 
-    const hit = screenToGrid(getRc(), x, y, flipped(), getReserveCounts?.());
+    const hit = screenToGrid(getRc(), x, y, flipped(), getReserveCounts?.(), getState?.());
 
     if (!hit) {
       onAction({ type: 'tap', x, y });
