@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
-import { screenToGrid } from '../renderer';
+import { screenToGrid, reserveUnitLayout } from '../renderer';
 import type { RenderContext } from '../renderer';
 import { createInitialState, createUnit } from '../game-state';
 import { drawRegiment, regimentLayout } from '../art';
@@ -79,10 +79,28 @@ describe('perspective formation input', () => {
     expect(hit(2, 0.28, 0.5)).toMatchObject({ unitIndex: 0 });
     expect(hit(2, 0.72, 0.5)).toMatchObject({ unitIndex: 1 });
   });
-  test('the back regiment in a three-unit formation is selectable', () => {
-    expect(hit(3, 0.27, 0.36)).toMatchObject({ unitIndex: 0 });
-    expect(hit(3, 0.73, 0.36)).toMatchObject({ unitIndex: 1 });
-    expect(hit(3, 0.5, 0.73)).toMatchObject({ unitIndex: 2 });
+  test('three regiments stand side by side and remain independently selectable', () => {
+    const slots = regimentLayout(3);
+    expect(new Set(slots.map(s => s.y)).size).toBe(1);
+    for (const flipped of [false, true]) for (const [index, slot] of slots.entries()) {
+      expect(hit(3, slot.x, slot.y, flipped)).toMatchObject({ unitIndex: index });
+    }
+  });
+  test('every regiment is selectable in the compact reserve formation', () => {
+    for (const count of [1, 3, 7, 12]) for (const top of [false, true]) for (const flipped of [false, true]) {
+      for (const slot of reserveUnitLayout(rc, count, top)) {
+        expect(screenToGrid(rc, slot.x, slot.y, flipped, { p1: count, p2: count }))
+          .toEqual({ type: 'reserve', player: top ? (flipped ? 1 : 2) : (flipped ? 2 : 1), unitIndex: slot.index });
+      }
+    }
+  });
+  test('small reserves sit together at the center instead of spreading across tiles', () => {
+    for (const top of [false, true]) {
+      const slots = reserveUnitLayout(rc, 3, top);
+      expect(slots[0]!.y).toBe(slots[2]!.y);
+      expect(slots[2]!.x - slots[0]!.x).toBeLessThan(rc.cellSize);
+      expect((slots[0]!.x + slots[2]!.x) / 2).toBeCloseTo(rc.gridOffsetX + rc.cellSize * 1.5);
+    }
   });
   test('empty ground stays available for moving into a friendly cell', () => {
     for (const flipped of [false, true]) {
@@ -95,7 +113,7 @@ describe('perspective formation input', () => {
     }
   });
   test('rotating the board preserves regiment selection and grid coordinates', () => {
-    expect(hit(3, 0.5, 0.73, true)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 2 });
+    expect(hit(3, 5 / 6, 0.52, true)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 2 });
   });
   test('only visible command buttons can end the turn or retreat', () => {
     const state = stateWithRegiments(1);

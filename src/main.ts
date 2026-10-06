@@ -1,6 +1,6 @@
 // src/main.ts
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
-import { createInitialState, createBattleState, getSquare, getReserve, getHomeRow } from './game-state';
+import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
 import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
@@ -8,6 +8,7 @@ import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { loadArt, volleyTime } from './art';
+import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
@@ -50,12 +51,12 @@ let plannedMove: Position | null = null;
 let movePreview: ReturnType<typeof forecastMove> = null;
 let squarePreviews = new Map<string, SquarePreview>();
 
-let rc = createRenderContext(canvas);
+let rc = createRenderContext(canvas, state.phase === 'deployment');
 
 // Recreate render context on resize
 window.addEventListener('resize', () => {
   resize();
-  rc = createRenderContext(canvas);
+  rc = createRenderContext(canvas, state.phase === 'deployment');
   draw();
 });
 
@@ -130,6 +131,20 @@ function recalcAttacks(): void {
 
 function computeSquarePreviews(): void {
   squarePreviews = new Map();
+  if (state.phase === 'deployment') {
+    validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null;
+    const selected = regimentEntries().find(e => selectedUnitIds.includes(e.unit.id));
+    validMoves = selected ? [0, 1, 2].map(col => ({ col, row: getHomeRow(state.currentPlayer) }))
+      .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
+    for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
+    const deployed = regimentEntries().filter(e => !e.reserve).length;
+    setFeedback({ title: selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
+      summary: selected ? 'Tap a highlighted home tile to place this regiment. Rearrange freely before Ready.' : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
+      reasons: ['Place at least one regiment; each home tile holds three. Setup costs no actions.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
+        'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
+      tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
+    return;
+  }
   if (state.phase === 'game-over' && openingState) {
     setFeedback({ title: `${armyName(state.winner!)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
       reasons: battleReport(openingState, state), tags: ['Battle complete', 'Why / details: casualty report'] });
@@ -164,6 +179,8 @@ const tags = document.getElementById('tactical-tags')!;
 const launchButton = document.getElementById('launch-attack') as HTMLButtonElement;
 const moveButton = document.getElementById('confirm-move') as HTMLButtonElement;
 const cancelButton = document.getElementById('cancel-selection') as HTMLButtonElement;
+const quickButton = document.getElementById('quick-formation') as HTMLButtonElement;
+const reserveButton = document.getElementById('return-reserve') as HTMLButtonElement;
 const info = document.getElementById('battle-info') as HTMLDialogElement;
 let currentFeedback: Feedback = { title: 'Command the field', summary: 'Select a regiment or an enemy to see what works and why.', reasons: [], tags: [] };
 function setFeedback(feedback: Feedback) {
@@ -183,6 +200,8 @@ function setFeedback(feedback: Feedback) {
   launchButton.hidden = !plannedTarget || !!activeAnimation;
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !validAttacks.some(p => samePos(p, plannedTarget!));
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
+  quickButton.hidden = state.phase !== 'deployment';
+  reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length;
   updateArmyPanel();
 }
 function regimentEntries() {
@@ -192,12 +211,13 @@ function regimentEntries() {
 }
 function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): string[] {
   const { unit, position, reserve } = entry;
+  if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
   if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
   return [getValidMoves(state, unit, position).length ? 'move' : '',
     state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : ''].filter(Boolean);
 }
 function selectNextReady() {
-  if (activeAnimation || computerRunning || state.phase !== 'playing') return;
+  if (activeAnimation || computerRunning || !['playing', 'deployment'].includes(state.phase)) return;
   const ready = regimentEntries().filter(entry => availableOrders(entry).length);
   if (!ready.length) return;
   const next = ready[(ready.findIndex(entry => selectedUnitIds.includes(entry.unit.id)) + 1) % ready.length]!;
@@ -206,7 +226,7 @@ function selectNextReady() {
     : { type: 'selectGrid', ...next.position, unitIndex: next.index });
 }
 function updateArmyPanel() {
-  nextButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !regimentEntries().some(entry => availableOrders(entry).length);
+  nextButton.disabled = !!activeAnimation || computerRunning || !['playing', 'deployment'].includes(state.phase) || !regimentEntries().some(entry => availableOrders(entry).length);
   const visibleState = activeAnimation?.attack && animationProgress() < IMPACT_TIME ? activeAnimation.before : state;
   const blue = armyTotals(visibleState, 1), red = armyTotals(visibleState, 2);
   const flagOwner = solo ? 1 : state.currentPlayer;
@@ -216,7 +236,7 @@ function updateArmyPanel() {
     : `Blue ${blue.strength} figures · Red ${red.strength} figures`;
   document.getElementById('army-overview')!.style.color = warning ? '#ffc090' : '';
   const picker = document.getElementById('regiment-list')!;
-  if (state.phase !== 'playing' || activeAnimation || computerRunning) { picker.replaceChildren(); return; }
+  if (!['playing', 'deployment'].includes(state.phase) || activeAnimation || computerRunning) { picker.replaceChildren(); return; }
   const entries = regimentEntries();
   picker.replaceChildren(...entries.map(entry => {
     const { unit, position, index, reserve } = entry;
@@ -249,6 +269,14 @@ function showInfo(feedback: Feedback) {
   document.getElementById('info-title')!.focus({ preventScroll: true });
   info.scrollTop = 0;
 }
+quickButton.onclick = () => {
+  if (activeAnimation || state.phase !== 'deployment') return;
+  animateDeployment(quickDeployment(state)); computeSquarePreviews(); draw();
+};
+reserveButton.onclick = () => {
+  if (activeAnimation || state.phase !== 'deployment' || !selectedUnitIds[0]) return;
+  state = returnToReserve(state, selectedUnitIds[0]); clearSelection(); computeSquarePreviews(); draw();
+};
 document.getElementById('inspect')!.onclick = () => showInfo(currentFeedback);
 document.getElementById('close-info')!.onclick = () => info.close();
 document.getElementById('battle-log')!.onclick = () => showInfo({ title: 'Battle log', summary: 'Last 40 actions, most recent first.', reasons: state.combatLog.length ? [...state.combatLog].reverse().map(e => `Turn ${e.turn} — ${e.action}. ${e.details}`) : ['No actions yet.'], tags: [] });
@@ -290,7 +318,7 @@ undoButton.onclick = () => {
   clearSelection(); computeSquarePreviews(); draw();
 };
 window.addEventListener('keydown', event => {
-  if (document.querySelector('dialog[open]') || activeAnimation || computerRunning || state.phase !== 'playing') return;
+  if (document.querySelector('dialog[open]') || activeAnimation || computerRunning || !['playing', 'deployment'].includes(state.phase)) return;
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   if (event.target instanceof HTMLButtonElement && ['Enter', ' '].includes(event.key)) return;
   if (event.key === 'Escape') { clearSelection(); computeSquarePreviews(); draw(); }
@@ -367,6 +395,16 @@ function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
 }
+function animateDeployment(after: GameState) {
+  const before = state;
+  state = after;
+  clearSelection();
+  if (after === before) return;
+  // Setup remains private and never creates combat events, undo entries, or victory checks.
+  activeAnimation = { before: deploymentView(before), after: deploymentView(after),
+    startedAt: performance.now(), duration: MOVE_DURATION / playbackSpeed };
+  startAnimLoop();
+}
 function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
   document.body.classList.remove('commands-open');
   commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
@@ -414,7 +452,12 @@ function handleAction(action: GameAction) {
     if (action.type === 'tap') {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null) {
-        state = createBattleState(SCENARIOS[idx]!);
+        state = createDeploymentState(SCENARIOS[idx]!);
+        if (solo) {
+          // Commit the computer's private formation before the human makes any choices.
+          state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
+          state = { ...state, phase: 'deployment' };
+        }
         openingState = state;
         maneuverHistory = [];
         lastEvent = null;
@@ -437,14 +480,46 @@ function handleAction(action: GameAction) {
     return;
   }
 
-  if (state.phase === 'handoff') {
+  if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
-      state = confirmHandoff(state);
+      state = state.phase === 'deployment-handoff' ? { ...state, phase: 'deployment' } : confirmHandoff(state);
       clearSelection();
       lastEvent = null;
       computeSquarePreviews();
     }
     draw();
+    return;
+  }
+
+  if (state.phase === 'deployment') {
+    if (action.type === 'endTurn') {
+      if (!canReadyDeployment(state)) {
+        setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] });
+        draw(); return;
+      }
+      state = readyDeployment(state);
+      document.body.classList.remove('commands-open');
+      commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
+      if (solo && state.phase === 'handoff') state = confirmHandoff(state);
+      clearSelection(); lastEvent = null;
+    } else if (action.type === 'retreat') {
+      state = resetDeployment(state); clearSelection();
+    } else if (action.type === 'selectReserve' && action.player === state.currentPlayer) {
+      const unit = getReserve(state, state.currentPlayer)[action.unitIndex];
+      clearSelection();
+      if (unit) { selectedUnitIds = [unit.id]; deployMode = true; }
+    } else if (action.type === 'selectGrid') {
+      const pos = { col: action.col, row: action.row };
+      const unit = getSquare(state, pos)?.units[action.unitIndex];
+      if (selectedUnitIds[0] && validMoves.some(p => samePos(p, pos)) && (deployMode || !unit)) {
+        animateDeployment(placeDeployment(state, selectedUnitIds[0], pos));
+      } else {
+        clearSelection();
+        if (unit?.owner === state.currentPlayer) { selectedUnitIds = [unit.id]; selectedSquares = [pos]; }
+      }
+    } else if (action.type === 'tap') clearSelection();
+    if (state.phase === 'deployment' || state.phase === 'playing') computeSquarePreviews();
+    draw(); if (needsAnimation()) startAnimLoop();
     return;
   }
 
@@ -454,7 +529,8 @@ function handleAction(action: GameAction) {
       const reserve = getReserve(state, state.currentPlayer);
       if (reserve.length === 0) break;
 
-      const reserveUnit = reserve[action.unitIndex] ?? reserve[0]!;
+      const reserveUnit = reserve[action.unitIndex];
+      if (!reserveUnit) break;
       clearSelection();
       deployMode = true;
       selectedUnitIds = [reserveUnit.id];
@@ -637,7 +713,7 @@ function needsAnimation(): boolean {
   if (activeAnimation) return true;
   if (selectedUnitIds.length > 0) return true;
   if (validMoves.length > 0 || validAttacks.length > 0) return true;
-  if (state.phase === 'handoff') return true;
+  if (state.phase === 'handoff' || state.phase === 'deployment-handoff') return true;
   if (state.phase === 'game-over') return true;
   if (state.phase === 'scenario-select') return true;
   return false;
@@ -669,13 +745,15 @@ function animTick(timestamp: number): void {
 }
 
 function draw() {
+  if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
+  document.body.classList.toggle('deploying', state.phase === 'deployment');
   document.body.classList.toggle('choosing', state.phase === 'scenario-select');
   modeButton.hidden = state.phase !== 'scenario-select';
-  speedButton.hidden = undoButton.hidden = state.phase === 'scenario-select';
+  speedButton.hidden = undoButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
   speedButton.disabled = !!activeAnimation;
   undoButton.disabled = !!activeAnimation || computerRunning || state.phase !== 'playing' || !maneuverHistory.length;
-  commandPanel.style.visibility = state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
-  if (activeAnimation) {
+  commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
+  if (activeAnimation && state.phase !== 'deployment') {
     const t = animationProgress();
     const phase = battlePhase(activeAnimation, t);
     if (phase !== animationPhase) {
@@ -690,24 +768,24 @@ function draw() {
     renderScenarioSelect(rc, SCENARIOS);
     return;
   }
-  if (state.phase === 'handoff') {
-    renderHandoff(rc, state.currentPlayer);
+  if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
+    renderHandoff(rc, state.currentPlayer, state.phase === 'deployment-handoff' ? 'Tap to arrange your army privately' : 'Tap to begin your turn');
     return;
   }
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
     renderGameOver(rc, state.winner, victoryReason(state));
     return;
   }
-  render(rc, state, validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
+  render(rc, deploymentView(state), validMoves, validAttacks, isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, computerRunning, movePreview);
 }
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
   p1: state.p1Reserve.length,
   p2: state.p2Reserve.length,
-}), () => state.phase === 'scenario-select', () => state);
+}), () => state.phase === 'scenario-select', () => deploymentView(state));
 draw();
 // Start animation loop for initial screen (scenario select has subtle effects)
 startAnimLoop();
 
 void loadArt().then(draw);
-new ResizeObserver(() => { resize(); rc = createRenderContext(canvas); draw(); }).observe(document.getElementById('stage')!);
+new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);

@@ -248,6 +248,6 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
 /** Shared formation centers; visible figures keep the same scale at every stack size. */
 export function regimentLayout(count: number): Array<{ x: number; y: number; size: number }> {
   if (count === 1) return [{ x: 0.5, y: 0.52, size: 0.46 }];
-  if (count === 2) return [{ x: 0.25, y: 0.43, size: 0.46 }, { x: 0.75, y: 0.61, size: 0.46 }];
-  return [{ x: 0.25, y: 0.35, size: 0.46 }, { x: 0.75, y: 0.35, size: 0.46 }, { x: 0.5, y: 0.73, size: 0.46 }];
+  if (count === 2) return [{ x: 0.25, y: 0.52, size: 0.46 }, { x: 0.75, y: 0.52, size: 0.46 }];
+  return [{ x: 1 / 6, y: 0.52, size: 0.46 }, { x: 0.5, y: 0.52, size: 0.46 }, { x: 5 / 6, y: 0.52, size: 0.46 }];
 }
