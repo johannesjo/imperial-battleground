@@ -6,7 +6,7 @@ import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import type { MoveForecast } from './forecast';
 import { defenceOrder } from './combat';
 import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT } from './art';
+import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision } from './art';
 import { GRID_COLS, GRID_ROWS, FIGURE_HP } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
@@ -36,6 +36,7 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   const ctx = canvas.getContext('2d')!;
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const w = canvas.width / dpr;
   const h = canvas.height / dpr;
 
@@ -96,7 +97,7 @@ export function render(
 
 
   const gridTop = rc.gridOffsetY + rc.reserveHeight;
-  renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped, selectedUnitIds, selectedSquares, squarePreviews);
+  renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped);
   renderCellLabels(rc, state, flipped);
   if (movePreview && !animation) {
     const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? 2 - p.col : p.col) + 0.5, (flipped ? p.row : 3 - p.row) + 0.5));
@@ -372,38 +373,59 @@ function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number
 }
 
 let groundBuffer: HTMLCanvasElement | null = null;
+let projectedGround: HTMLCanvasElement | null = null;
+let groundCacheKey = '';
 
-/** Project the ground in horizontal strips; figures and annotations remain upright. */
-function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean,
-  selectedIds: string[], selectedSquares: Position[], previews: Map<string, SquarePreview>): void {
+/** Cache static terrain at device resolution; draw animated overlays directly on screen. */
+function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean): void {
+  const dpr = rc.canvas.width / rc.width;
+  const key = JSON.stringify([rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY,
+    rc.reserveHeight, rc.groundScale, flipped, artRevision, state.grid.map(row => row.map(sq => sq.terrain))]);
   groundBuffer ??= document.createElement('canvas');
-  const pad = Math.ceil(rc.cellSize * 0.2), width = rc.cellSize * GRID_COLS + pad * 2, height = rc.cellSize * GRID_ROWS + pad * 2;
-  if (groundBuffer.width !== width || groundBuffer.height !== height) { groundBuffer.width = width; groundBuffer.height = height; }
-  const ctx = groundBuffer.getContext('2d')!;
-  ctx.clearRect(0, 0, width, height);
-  renderGrid({ ...rc, ctx, gridOffsetX: pad }, state, pad, moves, attacks, flipped, selectedIds, selectedSquares, previews);
-  rc.ctx.save(); rc.ctx.imageSmoothingEnabled = true;
-  for (let line = 0; line < height; line += 2) {
-    const depth = (line - pad) / rc.cellSize;
-    const left = boardToScreen(rc, -pad / rc.cellSize, depth);
-    const right = boardToScreen(rc, GRID_COLS + pad / rc.cellSize, depth);
-    const strip = Math.min(2, height - line);
-    rc.ctx.drawImage(groundBuffer, 0, line, width, strip, left.x, left.y, right.x - left.x, strip * rc.groundScale + 0.25);
+  projectedGround ??= document.createElement('canvas');
+  if (key !== groundCacheKey) {
+    const pad = Math.ceil(rc.cellSize * 0.2), width = rc.cellSize * GRID_COLS + pad * 2, height = rc.cellSize * GRID_ROWS + pad * 2;
+    groundBuffer.width = Math.ceil(width * dpr); groundBuffer.height = Math.ceil(height * dpr);
+    const ctx = groundBuffer.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    renderGrid({ ...rc, ctx, gridOffsetX: pad }, state, pad, flipped);
+    projectedGround.width = rc.canvas.width; projectedGround.height = rc.canvas.height;
+    const projected = projectedGround.getContext('2d')!;
+    projected.setTransform(dpr, 0, 0, dpr, 0, 0);
+    projected.imageSmoothingEnabled = true; projected.imageSmoothingQuality = 'high';
+    // Each slice is one physical screen pixel tall, even on a 3× phone display.
+    const step = 1 / (dpr * rc.groundScale);
+    for (let line = 0; line < height; line += step) {
+      const strip = Math.min(step, height - line);
+      const depth = (line + strip / 2 - pad) / rc.cellSize;
+      const left = boardToScreen(rc, -pad / rc.cellSize, depth);
+      const right = boardToScreen(rc, GRID_COLS + pad / rc.cellSize, depth);
+      projected.drawImage(groundBuffer, 0, line * dpr, width * dpr, strip * dpr,
+        left.x, left.y - strip * rc.groundScale / 2, right.x - left.x, strip * rc.groundScale + 0.25 / dpr);
+    }
+    groundCacheKey = key;
   }
-  rc.ctx.restore();
+  rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
+  for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
+    for (const pos of positions) {
+      const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
+      const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([x, y]) => boardToScreen(rc, x!, y!));
+      const ctx = rc.ctx;
+      ctx.save(); ctx.beginPath();
+      corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+      ctx.fillStyle = attack ? COLORS.validAttack : COLORS.validMove; ctx.fill();
+      ctx.strokeStyle = attack ? COLORS.validAttackStroke : COLORS.validMoveStroke;
+      ctx.lineWidth = 2; ctx.globalAlpha = 0.55 + Math.sin(animTime * 3) * 0.15; ctx.stroke(); ctx.restore();
+      if (!attack) {
+        const center = boardToScreen(rc, x + 0.5, y + 0.5);
+        drawMovePreviewIcon(ctx, center.x - rc.cellSize / 2, center.y - rc.cellSize / 2, rc.cellSize);
+      }
+    }
+  }
 }
 
-function renderGrid(
-  rc: RenderContext,
-  state: GameState,
-  gridTop: number,
-  validMoves: Position[],
-  validAttacks: Position[],
-  flipped: boolean,
-  selectedUnitIds: string[] = [],
-  selectedSquares: Position[] = [],
-  squarePreviews: Map<string, SquarePreview> = new Map()
-): void {
+function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flipped: boolean): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   const gridWidth = cellSize * GRID_COLS;
   const gridHeight = cellSize * GRID_ROWS;
@@ -449,34 +471,6 @@ function renderGrid(
         ctx.fillStyle = ridge; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
         ctx.strokeStyle = '#d6c99760'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.ellipse(x + cellSize * 0.49, y + cellSize * 0.56, cellSize * 0.36, cellSize * 0.28, -0.2, 0.1, 2.8); ctx.stroke();
-      }
-
-      // Move/attack overlays
-      const isMove = validMoves.some(p => p.col === c && p.row === r);
-      const isAttack = validAttacks.some(p => p.col === c && p.row === r);
-
-      if (isMove) {
-        ctx.fillStyle = COLORS.validMove;
-        ctx.fillRect(x, y, cellSize, cellSize);
-        // Pulsing border
-        const pulse = 0.5 + 0.5 * Math.sin(animTime * 3);
-        ctx.strokeStyle = COLORS.validMoveStroke;
-        ctx.lineWidth = 2;
-        ctx.globalAlpha = 0.4 + pulse * 0.3;
-        ctx.strokeRect(x + 2, y + 2, cellSize - 4, cellSize - 4);
-        ctx.globalAlpha = 1;
-        drawMovePreviewIcon(ctx, x, y, cellSize);
-      }
-      if (isAttack) {
-        ctx.fillStyle = COLORS.validAttack;
-        ctx.fillRect(x, y, cellSize, cellSize);
-        const pulse = 0.5 + 0.5 * Math.sin(animTime * 3);
-        ctx.strokeStyle = COLORS.validAttackStroke;
-        ctx.lineWidth = 2;
-        ctx.globalAlpha = 0.4 + pulse * 0.3;
-        ctx.strokeRect(x + 2, y + 2, cellSize - 4, cellSize - 4);
-        ctx.globalAlpha = 1;
-
       }
 
       // Grid lines

@@ -1,6 +1,7 @@
 import type { UnitType, Player } from './types';
 
 let field: HTMLCanvasElement | null = null;
+export let artRevision = 0;
 const sprites = new Map<string, HTMLCanvasElement>();
 const shadows = new Map<string, HTMLCanvasElement>();
 const spriteBounds = new Map<string, { left: number; top: number; right: number; bottom: number }>();
@@ -81,7 +82,7 @@ export async function loadArt(): Promise<void> {
   const march = new Image();
   const directional = ['troops-painted-directions-v1.png', 'troops-painted-directions-march-v1.png', 'troops-painted-directions-passing-v1.png'].map(path => ({ path, image: new Image() }));
   const results = await Promise.allSettled([
-    load(terrain, 'battlefield-painted-v1.png'),
+    load(terrain, 'battlefield-painted-v2.png'),
     load(atlas, 'troops-painted-v1.png'),
     load(motion, 'troops-painted-motion-v1.png'),
     load(march, 'troops-painted-march-v1.png'),
@@ -92,6 +93,7 @@ export async function loadArt(): Promise<void> {
     field.width = terrain.width; field.height = terrain.height;
     const ctx = field.getContext('2d')!;
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(terrain, 0, 0, field.width, field.height);
   }
   for (const [frame, source] of [atlas, motion, march, march].entries()) {
@@ -129,6 +131,7 @@ export async function loadArt(): Promise<void> {
       cacheSprite(`${index < 2 ? 1 : 2}-${types[column]}-${atlas === 0 ? 0 : atlas + 1}-${index % 2 ? 'south' : 'north'}`, sprite);
     }));
   });
+  artRevision++;
   for (const result of results) {
     if (result.status === 'rejected') console.warn(result.reason);
   }
@@ -137,6 +140,7 @@ export async function loadArt(): Promise<void> {
 export function drawTerrain(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   if (field) ctx.drawImage(field, x, y, width, height);
   else { ctx.fillStyle = '#79764b'; ctx.fillRect(x, y, width, height); }
   ctx.restore();
@@ -163,6 +167,7 @@ export function regimentBounds(type: UnitType, owner: Player, size: number, faci
 export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number }): void {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.translate(Math.round(cx), Math.round(cy));
   const facingRight = facing === 'east';
   const view = facing === 'north' || facing === 'south' ? `-${facing}` : '';

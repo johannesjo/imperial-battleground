@@ -1,5 +1,13 @@
 # Painted battlefield assets — October 2026
 
+## Quiet meadow, Retina rendering
+
+`battlefield-painted-v2.png` is a 1086×1448 opaque meadow texture generated with the built-in image_gen tool. Broad muted grass patches replace the sharp, busy grass detail of v1; the original remains available. The ground is now rendered and cached at device-pixel resolution, with movement and attack overlays drawn directly onto the main canvas.
+
+Generation prompt:
+
+Use case: stylized-concept. Asset type: ground-only texture for a realistic painted historical tactics game viewed on a phone. Create a quiet open European meadow seen directly from above, portrait 3:4 composition. Soft broad patches of muted sage and olive grass, sparse gentle earth undertones and subtle natural variation. Elegant hand-painted strategy-map quality, smooth tonal transitions, restrained texture. The surface must recede behind tiny blue and red miniature soldiers. NO individual sharp grass blades, no noisy mottling, no speckling, no pebbles, no flowers, no high contrast patches. Uniform diffuse daylight with no directional cast shadows. No horizon, perspective, trees, paths, buildings, troops, tile boundaries, text, borders or UI. Opaque full-bleed ground texture, subtle painterly surface, not pixel art.
+
 ## Directional views and walking frames
 
 Generated with the built-in image_gen tool. Files in this directory:
