@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { attackSquare, chargeApproach, moveUnits } from '../actions';
+import { attackSquare, chargeApproach, moveUnit, moveUnits, planRides } from '../actions';
+import { BattleRecording, replayBattle } from '../commands';
 import { createInitialState, createUnit } from '../game-state';
 import { getValidGroupMoves } from '../rules';
 import type { GameState, GridRow, Position, Unit } from '../types';
@@ -66,5 +67,25 @@ describe('ride and charge', () => {
     const result = attackSquare(charge!.moved, [charge!.via, { col: 2, row: 1 }], { col: 1, row: 1 }, [foot.id, rider.id]);
     expect([...result.attackResult.attackerIds].sort()).toEqual([foot.id, rider.id].sort());
     expect(result.state.actionPoints).toBe(state.actionPoints - 1);
+  });
+
+  test('cavalry from several squares each ride one square and attack together in one order', () => {
+    const a = createUnit('cavalry', 1, 2), b = createUnit('cavalry', 1, 2), enemy = createUnit('infantry', 2, 4);
+    const state = place(createInitialState(), [[a, { col: 0, row: 0 }], [b, { col: 2, row: 2 }], [enemy, { col: 1, row: 1 }]]);
+    const plan = planRides(state, [{ ids: [a.id], from: { col: 0, row: 0 } }, { ids: [b.id], from: { col: 2, row: 2 } }], { col: 1, row: 1 });
+    expect(plan?.rides).toHaveLength(2);
+    // Replays record one move per step, so the rides are applied and recorded one after another.
+    const recording = new BattleRecording();
+    let current = state;
+    for (const ride of plan!.rides) {
+      const next = moveUnit(current, ride.ids[0]!, ride.from, ride.via);
+      recording.capture(current, next);
+      current = next;
+    }
+    const result = attackSquare(current, plan!.squares, { col: 1, row: 1 }, plan!.ids);
+    recording.capture(current, result.state, result.attackResult);
+    expect([...result.attackResult.attackerIds].sort()).toEqual([a.id, b.id].sort());
+    expect(result.state.actionPoints).toBe(state.actionPoints - 1);
+    expect(replayBattle(JSON.parse(JSON.stringify(recording.export())))).toHaveLength(4);
   });
 });

@@ -314,27 +314,60 @@ export function attackSquare(
 }
 
 export interface ChargeApproach { via: Position; moved: GameState }
+export interface Ride { ids: string[]; from: Position; via: Position }
+export interface RidePlan { rides: Ride[]; moved: GameState; squares: Position[]; ids: string[] }
 
-/** Cavalry ride one square and charge as a single order, optionally alongside supporting
- *  regiments already in range. Picks the approach square that deals the most damage, so the
- *  player only has to choose the target. */
+const distance = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+
+/** One-square approaches for a cavalry formation that end next to the target. */
+function rideOptions(state: GameState, ids: string[], from: Position, target: Position): Ride[] {
+  const units = ids.map(id => getSquare(state, from)?.units.find(u => u.id === id));
+  if (!units.length || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return [];
+  const destinations = units.length === 1 ? getValidMoves(state, units[0]!, from) : getValidGroupMoves(state, units as Unit[], from);
+  return destinations.filter(via => distance(via, from) === 1 && distance(via, target) === 1).map(via => ({ ids, from, via }));
+}
+
+/** Cavalry formations each ride one square, one after another, then attack together with any
+ *  supporting regiments already in range, all as a single order. Searches every combination of
+ *  approach squares (a formation may also sit out) and keeps the most damaging plan, preferring
+ *  fewer riders on a tie. With `split`, a formation that cannot ride together may ride singly. */
+export function planRides(state: GameState, groups: Array<{ ids: string[]; from: Position }>, target: Position,
+  support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }, split = false): RidePlan | null {
+  if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
+  let best: (RidePlan & { damage: number; riders: number }) | null = null;
+  const search = (current: GameState, index: number, rides: Ride[]): void => {
+    if (index === groups.length) {
+      if (!rides.length) return;
+      const squares = [...rides.map(r => r.via), ...support.squares].filter((p, i, all) => all.findIndex(q => distance(p, q) === 0) === i);
+      const ids = [...support.ids, ...rides.flatMap(r => r.ids)];
+      const plan = previewAttack(current, squares, target, ids);
+      if (!rides.every(r => r.ids.every(id => plan.pools.some(p => p.unitId === id)))) return;
+      const riders = rides.reduce((n, r) => n + r.ids.length, 0);
+      if (!best || plan.damagePoints > best.damage || (plan.damagePoints === best.damage && riders < best.riders)) {
+        best = { rides, moved: current, squares, ids, damage: plan.damagePoints, riders };
+      }
+      return;
+    }
+    search(current, index + 1, rides);
+    const group = groups[index]!;
+    let options = rideOptions(current, group.ids, group.from, target);
+    if (!options.length && split && group.ids.length > 1) options = group.ids.flatMap(id => rideOptions(current, [id], group.from, target));
+    for (const ride of options) {
+      const moved = ride.ids.length === 1 ? moveUnit(current, ride.ids[0]!, ride.from, ride.via) : moveUnits(current, ride.ids, ride.from, ride.via);
+      search(moved, index + 1, [...rides, ride]);
+    }
+  };
+  search(state, 0, []);
+  if (!best) return null;
+  const { rides, moved, squares, ids } = best as RidePlan;
+  return { rides, moved, squares, ids };
+}
+
+/** One cavalry formation rides one square and charges as a single order. */
 export function chargeApproach(state: GameState, unitIds: string[], from: Position, target: Position,
   support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }): ChargeApproach | null {
-  const units = unitIds.map(id => getSquare(state, from)?.units.find(u => u.id === id));
-  if (!units.length || state.actionPoints <= 0 || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return null;
-  if (!getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
-  const destinations = units.length === 1 ? getValidMoves(state, units[0]!, from) : getValidGroupMoves(state, units as Unit[], from);
-  let best: (ChargeApproach & { damage: number }) | null = null;
-  for (const via of destinations) {
-    if (Math.abs(via.col - from.col) + Math.abs(via.row - from.row) !== 1) continue;
-    if (Math.abs(via.col - target.col) + Math.abs(via.row - target.row) !== 1) continue;
-    const moved = units.length === 1 ? moveUnit(state, unitIds[0]!, from, via) : moveUnits(state, unitIds, from, via);
-    const squares = [via, ...support.squares.filter(p => p.col !== via.col || p.row !== via.row)];
-    const plan = previewAttack(moved, squares, target, [...unitIds, ...support.ids]);
-    if (!unitIds.every(id => plan.pools.some(p => p.unitId === id))) continue;
-    if (!best || plan.damagePoints > best.damage) best = { via, moved, damage: plan.damagePoints };
-  }
-  return best && { via: best.via, moved: best.moved };
+  const plan = planRides(state, [{ ids: unitIds, from }], target, support);
+  return plan && { via: plan.rides[0]!.via, moved: plan.moved };
 }
 
 /** Check flag capture first, then army elimination (including reserves). */

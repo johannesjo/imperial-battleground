@@ -2,7 +2,8 @@
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, previewAttack } from './actions';
+import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack } from './actions';
+import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
@@ -44,7 +45,7 @@ let validMoves: Position[] = [];
 let validAttacks: Position[] = [];
 // Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
 let chargeTargets: Position[] = [];
-let queuedCharge: { squares: Position[]; ids: string[]; target: Position } | null = null;
+let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
 // Regiments that could join the planned assault; marked for the player, never selected automatically.
 let assaultCandidates: string[] = [];
 let deployMode = false;
@@ -158,14 +159,25 @@ function recalcAttacks(): void {
   }
   validAttacks = result ?? [];
   chargeTargets = state.grid.flat().map(sq => sq.position).filter(pos =>
-    !validAttacks.some(a => samePos(a, pos)) && !!planAssault(pos)?.ride);
+    !validAttacks.some(a => samePos(a, pos)) && !!planAssault(pos)?.rides.length);
 }
 
-interface AssaultPlan { state: GameState; squares: Position[]; ids: string[]; ride: Position | null }
+interface AssaultPlan { state: GameState; squares: Position[]; ids: string[]; rides: Ride[] }
+
+let planCache: { state: GameState; selection: string; plans: Map<string, AssaultPlan | null> } | null = null;
 
 /** How the selected regiments would attack `target` with one order. Regiments already in range
- *  attack from where they stand; cavalry from one other square may first ride one square to join. */
+ *  attack from where they stand; selected cavalry from any square may first ride one square to join. */
 function planAssault(target: Position): AssaultPlan | null {
+  // Previews, highlights, and the Launch button all ask for the same plans; reuse them until something changes.
+  const selection = `${selectedUnitIds.join()}|${selectedSquares.map(coordinate).join()}`;
+  if (planCache?.state !== state || planCache.selection !== selection) planCache = { state, selection, plans: new Map() };
+  const key = coordinate(target);
+  if (!planCache.plans.has(key)) planCache.plans.set(key, computeAssault(target));
+  return planCache.plans.get(key)!;
+}
+
+function computeAssault(target: Position): AssaultPlan | null {
   if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
   const located = selectedUnitIds.flatMap(id => {
     const pos = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
@@ -174,24 +186,15 @@ function planAssault(target: Position): AssaultPlan | null {
   const inRange = located.filter(e => getValidAttacks(state, e.pos, e.id).some(t => samePos(t, target)));
   const squares = inRange.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i);
   const ids = inRange.map(e => e.id);
-  let best: AssaultPlan | null = ids.length ? { state, squares, ids, ride: null } : null;
-  let bestDamage = best ? previewAttack(state, squares, target, ids).damagePoints : -1;
-  // Only one formation can ride per order: try every combination of each square's riders, smallest first,
-  // and keep the strongest, so a tie never spends more cavalry than needed.
+  const direct: AssaultPlan | null = ids.length ? { state, squares, ids, rides: [] } : null;
   const riders = located.filter(e => !inRange.includes(e) && getSquare(state, e.pos)?.units.find(u => u.id === e.id)?.type === 'cavalry');
-  const groups = riders.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i).flatMap(pos => {
-    const here = riders.filter(e => samePos(e.pos, pos));
-    return Array.from({ length: (1 << here.length) - 1 }, (_, mask) => here.filter((_, i) => (mask + 1) & (1 << i)));
-  }).sort((a, b) => a.length - b.length);
-  for (const group of groups) {
-    const riderIds = group.map(e => e.id);
-    const charge = chargeApproach(state, riderIds, group[0]!.pos, target, { squares, ids });
-    if (!charge) continue;
-    const plan = { state: charge.moved, squares: [charge.via, ...squares.filter(p => !samePos(p, charge.via))], ids: [...ids, ...riderIds], ride: charge.via };
-    const damage = previewAttack(plan.state, plan.squares, target, plan.ids).damagePoints;
-    if (damage > bestDamage) { best = plan; bestDamage = damage; }
-  }
-  return best;
+  const groups = riders.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i)
+    .map(from => ({ from, ids: riders.filter(e => samePos(e.pos, from)).map(e => e.id) }));
+  const ridden = groups.length ? planRides(state, groups, target, { squares, ids }, true) : null;
+  if (!ridden) return direct;
+  // Riding only pays off when it adds damage; otherwise the cavalry stay free for other orders.
+  if (direct && previewAttack(ridden.moved, ridden.squares, target, ridden.ids).damagePoints <= previewAttack(state, squares, target, ids).damagePoints) return direct;
+  return { state: ridden.moved, squares: ridden.squares, ids: ridden.ids, rides: ridden.rides };
 }
 
 /** Why selected regiments take no part in the planned assault; they stay selected for other orders. */
@@ -202,7 +205,7 @@ function excludedFromAssault(target: Position, plan: AssaultPlan | null): string
     if (!pos || !unit) return [];
     // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
     const reason = chargeApproach(state, [id], pos, target)
-      ? plan?.ride ? 'only one cavalry formation can ride per order' : 'the regiments in range already destroy the target'
+      ? plan?.rides.length ? 'its ride adds no damage, or its approach square is taken' : 'the regiments in range already destroy the target'
       : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
     return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
   });
@@ -261,8 +264,9 @@ function computeSquarePreviews(): void {
           'Cavalry one ride away can join: they ride one square and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
-      const withRide = plan.ride ? { ...feedback, title: `Ride to ${coordinate(plan.ride)} and charge ${coordinate(plannedTarget)} · 1 order`,
-        reasons: [`Cavalry ride one square to ${coordinate(plan.ride)}, then attack in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      const vias = plan.rides.map(r => coordinate(r.via)).join(' and ');
+      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 order`,
+        reasons: [`Cavalry ride one square to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
       setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
     }
   } else if (selectedUnitIds.length) {
@@ -791,10 +795,11 @@ function handleAction(action: GameAction) {
         feedbackOverride = { title: 'Choose attackers first', summary: 'Tap marked regiments to add them to the assault, then tap the target again.', reasons: [], tags: [] };
         break;
       }
-      if (assault?.ride) {
-        // Cavalry ride first; the attack follows once the ride has been animated.
-        queuedCharge = { squares: assault.squares, ids: assault.ids, target: pos };
-        state = assault.state;
+      if (assault?.rides.length) {
+        // Cavalry ride first, one formation per animated move; the attack follows the last ride.
+        const [first, ...rest] = assault.rides;
+        queuedCharge = { rides: rest, squares: assault.squares, ids: assault.ids, target: pos };
+        state = ride(state, first!);
         clearSelection();
         break;
       }
@@ -889,11 +894,23 @@ function handleAction(action: GameAction) {
   if (needsAnimation()) startAnimLoop();
 }
 
-/** The second half of a ride-and-charge order starts once the ride has been animated. */
+function ride(from: GameState, step: Ride): GameState {
+  return step.ids.length === 1 ? moveUnit(from, step.ids[0]!, step.from, step.via) : moveUnits(from, step.ids, step.from, step.via);
+}
+
+/** A ride-and-charge order continues after each animated ride: the next ride, then the attack. */
 function launchQueuedCharge() {
   const charge = queuedCharge;
   queuedCharge = null;
   if (!charge || state.phase !== 'playing') return;
+  const [next, ...rest] = charge.rides;
+  if (next) {
+    const after = ride(state, next);
+    if (after.grid === state.grid) return;
+    queuedCharge = { ...charge, rides: rest };
+    beginAnimation(state, after);
+    return;
+  }
   const result = attackSquare(state, charge.squares, charge.target, charge.ids);
   if (result.attackResult.attackerIds.length) beginAnimation(state, result.state, result.attackResult);
 }
