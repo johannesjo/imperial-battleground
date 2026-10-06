@@ -29,7 +29,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     const role = u.type === 'infantry' ? 'Hold: steady musketeers screen guns and reduce frontal cavalry damage by 6. Move one square OR fire adjacent.' : u.type === 'cavalry' ? 'Exploit: move one and charge (+6 per rider on open ground), or move two. Flank steady musketeers to bypass their protection.' : 'Fire down your column: range 1 = 6 damage, range 2 = 20, range 3 = 6 per gun. 40+ gun damage forces fallback after one casualty. Move only along your home row.';
     return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one square: ready to charge. ' + role : role)} Strength ${u.level} = ${u.level} shots and ${remainingHealth(u)} remaining health.`;
   });
-  if (!reserve) reasons.push('Each figure has 40 health. Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then cavalry, then guns; within each type, arrival order breaks ties.');
+  if (!reserve) reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then cavalry, then guns; within each type, arrival order breaks ties.');
   if (!reserve && units.some((u, i) => isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;

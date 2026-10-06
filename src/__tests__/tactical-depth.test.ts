@@ -150,6 +150,10 @@ describe('distinct battlefield roles', () => {
     expect(pool(4).modifiers).toContain('held line −6');
     expect(pool(6).modifiers).toContain('Elite breaks held line');
     expect(pool(6).power).toBe(pool(4).power + 6 + 7); // No −6 penalty, and Elite +10 instead of Veteran +3.
+    const flank = (experience: number) => forecastAttack(field([[0, 1, { ...createUnit('cavalry', 1, 2), experience }],
+      [1, 2, { ...createUnit('cavalry', 1, 2), experience }], [0, 2, line]]), [{ col: 0, row: 1 }, { col: 1, row: 2 }], target).roleNotes;
+    expect(flank(0)).toContain('Flanking bypasses the musketeers’ held line.');
+    expect(flank(6)).not.toContain('Flanking bypasses the musketeers’ held line.');
   });
   test('Elite regiments hold their ground under bombardment', () => {
     const guns = createUnit('artillery', 1, 3), elite = { ...createUnit('infantry', 2, 3), experience: 6 };
@@ -159,6 +163,7 @@ describe('distinct battlefield roles', () => {
     expect(forecast.casualties).toBe(1);
     expect(forecast.retreatMoves).toEqual([]);
     expect(attackSquare(state, sources, target).attackResult.retreatMoves).toEqual([]);
+    expect(forecast.roleNotes).toContain('Bombardment: Elite regiments hold their ground.');
   });
   test('bombardment pushes a wounded survivor and breaks its held line; blocked fallback stays put', () => {
     const guns = createUnit('artillery', 1, 3), enemy = createUnit('infantry', 2, 3);

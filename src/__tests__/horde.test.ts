@@ -196,11 +196,14 @@ describe('staff officers', () => {
 
   test('Guard Cuirassiers are a rare, once-per-run Elite cavalry reward', () => {
     const early = { ...startHorde(), wave: 4 };
-    const ids = (run: typeof early) => [0, 0.2, 0.4, 0.6, 0.8, 0.99].flatMap(r => chooseHordeCards(run, () => r).map(card => card.id));
+    // The first roll admits the Guard to the pool (when eligible); the rest shuffle it.
+    const roll = (r: number) => { let first = true; return () => first ? (first = false, 0) : r; };
+    const ids = (run: typeof early) => [0, 0.2, 0.4, 0.6, 0.8, 0.99].flatMap(r => chooseHordeCards(run, roll(r)).map(card => card.id));
     expect(ids(early)).not.toContain('guard-cavalry');
     expect(applyHordeCard(early, 'guard-cavalry')).toBe(early);
     const late = { ...early, wave: 5, buffs: { ...early.buffs, power: { ...early.buffs.power, cavalry: 3 } } };
     expect(ids(late)).toContain('guard-cavalry');
+    expect(chooseHordeCards(late, () => 0.99).map(card => card.id)).not.toContain('guard-cavalry'); // Only a 25% chance per camp.
     const run = applyHordeCard(late, 'guard-cavalry');
     const guard = run.army.at(-1)!;
     expect(isGuard(guard)).toBe(true);

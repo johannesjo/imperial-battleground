@@ -77,15 +77,17 @@ export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRu
   return { ...run, army: army.length < 24 ? [...army, recruit(run, lost?.type ?? 'infantry')] : army };
 }
 
-/** The Guard is a rare late reward: offered after wave 5, at most once per run, never as a replacement. */
+/** The Guard is a rare late reward: offered after wave 5, at most once per run, never as a replacement.
+ *  Even then it joins the card pool only GUARD_CHANCE of the time. */
 const GUARD_WAVE = 5;
+const GUARD_CHANCE = 0.25;
 const guardAvailable = (run: HordeRun) => run.wave >= GUARD_WAVE && !run.buffs.guard && run.army.length < 24;
 
 export function chooseHordeCards(run: HordeRun, random: () => number = Math.random): HordeCard[] {
   const choices = CARDS.filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
     && (card.id !== 'orders' || (run.buffs.orders ?? 0) < MAX_EXTRA_ORDERS)
     && (!card.id.endsWith('reinforcements') || run.army.length < 24)
-    && (card.id !== 'guard-cavalry' || guardAvailable(run)));
+    && (card.id !== 'guard-cavalry' || (guardAvailable(run) && random() < GUARD_CHANCE)));
   for (let i = choices.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [choices[i], choices[j]] = [choices[j]!, choices[i]!];

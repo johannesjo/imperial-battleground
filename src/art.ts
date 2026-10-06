@@ -156,6 +156,26 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, x: number, y: number,
 export type RegimentFlair = 'elite' | 'guard';
 
 const gilded = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+const haloed = { elite: new WeakMap<HTMLCanvasElement, HTMLCanvasElement>(), guard: new WeakMap<HTMLCanvasElement, HTMLCanvasElement>() };
+const HALO_PAD = 32;
+
+/** Bakes the honour glow around a sprite once, so frames draw one image instead of a live shadow blur. */
+function honoured(sprite: HTMLCanvasElement, flair: RegimentFlair): HTMLCanvasElement {
+  let out = haloed[flair].get(sprite);
+  if (out) return out;
+  out = document.createElement('canvas'); out.width = sprite.width + HALO_PAD * 2; out.height = sprite.height + HALO_PAD * 2;
+  const ctx = out.getContext('2d')!;
+  const body = flair === 'guard' ? gild(sprite) : sprite;
+  // Draw the body far off-canvas so only its offset shadow, the glow, lands on the canvas.
+  ctx.shadowColor = flair === 'guard' ? '#ffcf5acc' : '#ffe1a080';
+  ctx.shadowBlur = sprite.width * (flair === 'guard' ? 0.1 : 0.07);
+  ctx.shadowOffsetX = out.width * 2;
+  ctx.drawImage(body, HALO_PAD - out.width * 2, HALO_PAD);
+  ctx.shadowColor = 'transparent';
+  ctx.drawImage(body, HALO_PAD, HALO_PAD);
+  haloed[flair].set(sprite, out);
+  return out;
+}
 /** Guard dress: pale trim and metal turn to gold and bay horses to dark chargers; coats keep the team colour. */
 function gild(sprite: HTMLCanvasElement): HTMLCanvasElement {
   let gold = gilded.get(sprite);
@@ -282,16 +302,14 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     }
     const sprite = sprites.get(`${owner}-${type}-${frame}${view}`) ?? sprites.get(`${owner}-${type}-0${view}`) ?? sprites.get(`${owner}-${type}-${frame}`) ?? sprites.get(`${owner}-${type}-0`);
     if (forecast && i >= forecast.remaining) ctx.globalAlpha *= 0.5;
-    if (flair && !fallen) {
-      ctx.shadowColor = flair === 'guard' ? '#ffcf5acc' : '#ffe1a080';
-      ctx.shadowBlur = figureSize * (flair === 'guard' ? 0.1 : 0.07);
-    }
-    if (sprite) ctx.drawImage(flair === 'guard' ? gild(sprite) : sprite, -Math.round(figureSize / 2), -Math.round(figureSize / 2), figureSize, figureSize);
+    if (sprite && flair && !fallen) {
+      const pad = HALO_PAD / sprite.width * figureSize;
+      ctx.drawImage(honoured(sprite, flair), -Math.round(figureSize / 2) - pad, -Math.round(figureSize / 2) - pad, figureSize + pad * 2, figureSize + pad * 2);
+    } else if (sprite) ctx.drawImage(flair === 'guard' ? gild(sprite) : sprite, -Math.round(figureSize / 2), -Math.round(figureSize / 2), figureSize, figureSize);
     else {
       ctx.fillStyle = owner === 1 ? '#72bce5' : '#ed826a';
       ctx.fillRect(-figureSize / 4, -figureSize / 4, figureSize / 2, figureSize / 2);
     }
-    ctx.shadowBlur = 0;
     if (flair === 'guard' && i === 0 && !fallen) drawGuidon(ctx, figureSize, (motion?.progress ?? 0) * Math.PI * 6);
     if (forecast && !fallen) {
       ctx.globalAlpha = 1;
