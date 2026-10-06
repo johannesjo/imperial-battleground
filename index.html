@@ -112,6 +112,19 @@
     dialog::backdrop { background: #000b; }
     dialog h2 { font-family: Cinzel, serif; margin-bottom: 12px; }
     dialog p { margin-bottom: 12px; }
+    #start-horde { background: #c9b17a; color: #18221b; font-weight: bold; }
+    #horde-camp { max-width: min(760px, 94vw); width: 760px; }
+    #horde-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
+    #horde-cards button { text-align: left; padding: 22px 16px; background: #263b2c; border-color: #bfa974; }
+    #horde-cards button:hover { background: #3b5138; }
+    #horde-cards strong { display: block; font: bold 17px Cinzel, serif; color: #ffe1a0; margin-bottom: 12px; }
+    #horde-cards span { display: block; line-height: 1.6; }
+    #horde-report { padding-left: 20px; color: #d8c68a; }
+    @media (max-width: 560px) {
+      #horde-cards { grid-template-columns: 1fr; gap: 8px; }
+      #horde-cards button { padding: 14px; }
+      #horde-cards strong { margin-bottom: 5px; }
+    }
     @media (max-height: 540px) { html, body { overflow: auto; } #stage { min-height: 440px; } }
     [hidden] { display: none !important; }
   </style>
@@ -119,6 +132,7 @@
 <body>
   <header aria-label="Game options">
     <button id="mode">Solo · vs computer</button>
+    <button id="start-horde">Play Horde</button>
     <div id="options-menu">
     <label id="difficulty-label">Opponent <select id="difficulty" aria-label="Computer difficulty"><option value="recruit">Recruit</option><option value="veteran" selected>Veteran</option></select></label>
     <button id="rules">How to play</button>
@@ -155,6 +169,7 @@
   </dialog>
   <dialog id="help">
     <h2>Command the field</h2>
+    <p><strong>Horde:</strong> Play Horde starts a solo run of increasingly difficult battles. Win by capturing the flag or eliminating the enemy. After each victory, choose one of three permanent upgrade cards. Surviving regiments recover their full strength; destroyed regiments are lost. Deployed survivors gain 1 XP: Veteran at 2 XP (+2 damage per figure), Elite at 4 XP (+4). Training upgrades add further damage after normal combat modifiers. Reserve troops recover but gain no XP. One fresh infantry regiment joins after each victory, up to 24 regiments. A defeat or concession ends the run. Runs last for this session; reloading starts over.</p>
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home square, or eliminate their army. Protect your own standard.</p>
     <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
     <p><strong>Your turn:</strong> move each regiment once and issue two attack orders. Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
@@ -171,6 +186,14 @@
     <p><strong>Previews:</strong> gold firing lines start at participating regiments; their badges show shots × damage per shot. OUT marks selected regiments unable to attack that target. Faded surviving troops mark fallback positions. target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and retreat destinations. A surviving regiment falls back after losing two figures in one assault, if its rear square has room.</p>
     <p>Cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark have spent their activation. Troops face nearby enemies, aim toward planned targets, and turn along movement routes. Front, rear, and side views keep walking infantry, trotting riders, and moving gun crews facing their maneuvers and fallbacks. Individual volleys, drifting powder smoke, cannon impacts, reloads, and galloping charges show combat; optional sound follows footsteps, hoofbeats, gun carriages, volleys, impacts, reloads, and battle signals. Enable it under Options → Sound; muting also stops queued effects. The battle log preserves the last 40 actions. End your turn when ready.</p>
     <button id="close-help">Back to battle</button>
+  </dialog>
+  <dialog id="horde-camp" aria-labelledby="horde-title">
+    <h2 id="horde-title"></h2>
+    <p id="horde-summary"></p>
+    <p>Veteran: 2 XP, +2 power · Elite: 4 XP, +4 power. Upgrades last for this run.</p>
+    <ul id="horde-report"></ul>
+    <div id="horde-cards" aria-label="Choose one upgrade"></div>
+    <button id="horde-leave">End run</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>
 </body>

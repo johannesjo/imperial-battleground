@@ -9,6 +9,9 @@ export interface Unit {
   readonly type: UnitType;
   readonly owner: Player;
   level: number; // Surviving figures; each contributes one shot.
+  experience?: number; // Horde victories survived while deployed.
+  maxLevel?: number; // Full strength restored between horde waves.
+  powerBonus?: number; // Permanent horde upgrades, damage per figure.
   wounds?: number; // Persistent damage to the next figure, from 0 to FIGURE_HP - 1.
   hasMoved: boolean; // reset each turn
   hasAttacked: boolean; // reset each turn

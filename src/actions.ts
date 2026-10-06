@@ -4,6 +4,7 @@ import { ARTILLERY_VULNERABILITY_POWER, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUA
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
+import { troopPowerBonus } from './horde';
 
 function mapGrid(
   state: GameState,
@@ -202,6 +203,11 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       }
       if (cover) modifiers.push('woods −4');
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
+      const training = troopPowerBonus(unit);
+      if (training) {
+        unitPower += training;
+        modifiers.push(`training +${training}`);
+      }
       pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }

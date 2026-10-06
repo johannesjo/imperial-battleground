@@ -637,6 +637,13 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     }
     ctx.globalAlpha = pose.opacity;
     const hpY = Math.min(gridTop + cellSize * GRID_ROWS * rc.groundScale - 7, cy + size * 0.43);
+    if ((unit.experience ?? 0) >= 2) {
+      ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffe1a0'; ctx.strokeStyle = '#18231e'; ctx.lineWidth = 3;
+      const rank = unit.experience! >= 4 ? '★★' : '★';
+      ctx.strokeText(rank, cx + size * 0.36, cy - size * 0.3);
+      ctx.fillText(rank, cx + size * 0.36, cy - size * 0.3);
+    }
     if (unit.level > 0 && unit.wounds) {
       ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       ctx.fillStyle = '#251e17'; ctx.fillRect(cx - 16, hpY - 1, 32, 11);
