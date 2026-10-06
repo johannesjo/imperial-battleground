@@ -2,7 +2,7 @@
 import type { AttackResult, GameState, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach } from './actions';
+import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, previewAttack } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
@@ -174,13 +174,23 @@ function planAssault(target: Position): AssaultPlan | null {
   const inRange = located.filter(e => getValidAttacks(state, e.pos, e.id).some(t => samePos(t, target)));
   const squares = inRange.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i);
   const ids = inRange.map(e => e.id);
-  const riders = located.filter(e => !inRange.includes(e));
-  if (riders.length && riders.every(e => samePos(e.pos, riders[0]!.pos))) {
-    const riderIds = riders.map(e => e.id);
-    const charge = chargeApproach(state, riderIds, riders[0]!.pos, target, { squares, ids });
-    if (charge) return { state: charge.moved, squares: [charge.via, ...squares.filter(p => !samePos(p, charge.via))], ids: [...ids, ...riderIds], ride: charge.via };
+  let best: AssaultPlan | null = ids.length ? { state, squares, ids, ride: null } : null;
+  let bestDamage = best ? previewAttack(state, squares, target, ids).damagePoints : -1;
+  // Only one formation can ride per order: try each square's cavalry together, then singly, and keep the strongest.
+  const riders = located.filter(e => !inRange.includes(e) && getSquare(state, e.pos)?.units.find(u => u.id === e.id)?.type === 'cavalry');
+  const groups = riders.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i).flatMap(pos => {
+    const here = riders.filter(e => samePos(e.pos, pos));
+    return [here, ...(here.length > 1 ? here.map(e => [e]) : [])];
+  });
+  for (const group of groups) {
+    const riderIds = group.map(e => e.id);
+    const charge = chargeApproach(state, riderIds, group[0]!.pos, target, { squares, ids });
+    if (!charge) continue;
+    const plan = { state: charge.moved, squares: [charge.via, ...squares.filter(p => !samePos(p, charge.via))], ids: [...ids, ...riderIds], ride: charge.via };
+    const damage = previewAttack(plan.state, plan.squares, target, plan.ids).damagePoints;
+    if (damage > bestDamage) { best = plan; bestDamage = damage; }
   }
-  return ids.length ? { state, squares, ids, ride: null } : null;
+  return best;
 }
 
 /** Ready regiments that could attack `target` this order, directly or by riding one square first. */
@@ -805,6 +815,14 @@ function handleAction(action: GameAction) {
             selectedSquares = selectedSquares.filter(s => !samePos(s, pos));
           }
         } else {
+          // Only one cavalry formation can ride per order, so adding a rider releases riders from other squares.
+          const rides = (id: string, at: Position) => !!plannedTarget && getSquare(state, at)?.units.find(u => u.id === id)?.type === 'cavalry'
+            && !getValidAttacks(state, at, id).some(t => samePos(t, plannedTarget!));
+          if (rides(tappedUnit.id, pos)) {
+            const others = selectedSquares.filter(p => !samePos(p, pos));
+            selectedUnitIds = selectedUnitIds.filter(id => !others.some(p => getSquare(state, p)?.units.some(u => u.id === id) && rides(id, p)));
+            selectedSquares = selectedSquares.filter(p => getSquare(state, p)?.units.some(u => selectedUnitIds.includes(u.id)));
+          }
           // Add this unit to selection
           selectedUnitIds.push(tappedUnit.id);
           if (!selectedSquares.some(s => samePos(s, pos))) {
