@@ -115,6 +115,13 @@ describe('perspective formation input', () => {
   test('rotating the board preserves regiment selection and grid coordinates', () => {
     expect(hit(3, 5 / 6, 0.52, true)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 2 });
   });
+  test('mobile deployment buttons have separate Ready, Quick formation, and Reset targets', () => {
+    const mobile = { ...rc, mobile: true, deployment: true };
+    expect(screenToGrid(mobile, 70, 700, false)?.type).toBe('endTurn');
+    expect(screenToGrid(mobile, 210, 700, false)?.type).toBe('quickFormation');
+    expect(screenToGrid(mobile, 335, 700, false)?.type).toBe('retreat');
+    expect(screenToGrid({ ...mobile, deployment: false }, 210, 700, false)?.type).toBe('endTurn');
+  });
   test('only visible command buttons can end the turn or retreat', () => {
     const state = stateWithRegiments(1);
     expect(screenToGrid(rc, 80, 700, false, undefined, state)?.type).toBe('endTurn');

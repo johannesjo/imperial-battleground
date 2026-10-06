@@ -122,6 +122,33 @@ describe('formations and solo opponent', () => {
     expect(result).not.toBeNull();
     expect(checkWinCondition(result!.state)).toBe(1);
   });
+  test('computer moves guns into a firing column even after attack orders are spent', () => {
+    for (const player of [1, 2] as const) for (const actionPoints of [0, 2]) {
+      const gun = createUnit('artillery', player, 3), enemy = createUnit('infantry', player === 1 ? 2 : 1, 3);
+      const home = player === 1 ? 0 : 3, opposite = 3 - home;
+      const state = { ...battlefield([[1, home, gun], [2, opposite, enemy]]), currentPlayer: player, actionPoints };
+      const step = computerStep(state)!;
+      expect(step).not.toBeNull();
+      expect(step.state.grid[home]![2]!.units.some(u => u.id === gun.id)).toBe(true);
+      expect(step.state.grid[home]![2]!.units[0]!.hasMoved).toBe(true);
+      expect(step.state.actionPoints).toBe(actionPoints);
+      expect(step.attackResult).toBeUndefined();
+    }
+  });
+  test('guns leave an empty hill column and approach a target two columns away', () => {
+    const gun = createUnit('artillery', 1, 3);
+    const state = battlefield([[2, 0, gun], [0, 3, createUnit('infantry', 2, 3)]]);
+    const hillState = { ...state, grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq, terrain: r === 0 && c === 2 ? 'hill' as const : sq.terrain })) as unknown as GridRow) };
+    const first = computerStep(hillState)!;
+    expect(first.state.grid[0]![1]!.units[0]!.id).toBe(gun.id);
+    const nextTurn = confirmHandoff(endTurn(confirmHandoff(endTurn(first.state))));
+    expect(computerStep(nextTurn)!.state.grid[0]![0]!.units[0]!.id).toBe(gun.id);
+  });
+  test('guns fire at an available target instead of repositioning needlessly', () => {
+    const state = battlefield([[0, 0, createUnit('artillery', 1, 3)], [0, 3, createUnit('infantry', 2, 3)]]);
+    expect(computerStep(state)!.attackResult).toBeDefined();
+    expect(computerStep({ ...state, actionPoints: 0 })).toBeNull();
+  });
   test.each([...SCENARIOS])('computer completes $name without RNG, illegal stacks or mixed ownership', (scenario) => {
     Math.random = () => { throw Error('Unexpected RNG'); };
     let state = createBattleState(scenario);

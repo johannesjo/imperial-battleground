@@ -21,6 +21,7 @@ export function setAnimTime(t: number): void { animTime = t; }
 
 export interface RenderContext {
   deployment: boolean;
+  mobile: boolean;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -64,7 +65,7 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const gridOffsetX = Math.floor((w - gridWidth) / 2);
   const gridOffsetY = statusBarHeight + Math.floor((h - statusBarHeight * 2 - buttonBarHeight - totalGridHeight) / 2);
 
-  return { deployment, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, statusBarHeight, buttonBarHeight };
+  return { deployment, mobile, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, statusBarHeight, buttonBarHeight };
 }
 
 // --- Main render ---
@@ -837,7 +838,9 @@ function battleButtons(rc: RenderContext) {
   const x = Math.max(12, rc.gridOffsetX);
   const width = Math.min(rc.width - 24, rc.cellSize * GRID_COLS);
   const y = rc.height - rc.buttonBarHeight + 5;
-  return { x, y, endWidth: width - 88, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
+  const quickWidth = rc.mobile && rc.deployment ? Math.min(140, (width - 96) * 0.6) : 0;
+  const endWidth = width - 88 - (quickWidth ? quickWidth + 8 : 0);
+  return { x, y, endWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
 }
 
 function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null): void {
@@ -851,6 +854,13 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(locked ?? (state.phase === 'deployment' ? 'READY  →' : 'END TURN  →'), buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
   ctx.globalAlpha = locked ? 0.55 : 1;
+  if (buttons.quickWidth) {
+    ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
+    ctx.strokeStyle = '#b7bf8e80'; ctx.lineWidth = 1;
+    ctx.strokeRect(buttons.quickX + 0.5, buttons.y + 0.5, buttons.quickWidth - 1, buttons.height - 1);
+    ctx.fillStyle = '#e9dfc6'; ctx.font = monoFont(10);
+    ctx.fillText('Quick formation', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2);
+  }
   ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
   ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
@@ -1036,11 +1046,12 @@ export function screenToGrid(
   flipped: boolean,
   reserveCounts?: { p1: number; p2: number },
   state?: GameState
-): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'retreat' } | null {
+): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
   const { cellSize, reserveHeight } = rc;
 
   const buttons = battleButtons(rc);
   if (screenY >= buttons.y && screenY <= buttons.y + buttons.height) {
+    if (buttons.quickWidth && screenX >= buttons.quickX && screenX <= buttons.quickX + buttons.quickWidth) return { type: 'quickFormation' };
     if (screenX >= buttons.retreatX && screenX <= buttons.retreatX + 80) return { type: 'retreat' };
     if (screenX >= buttons.x && screenX <= buttons.x + buttons.endWidth) return { type: 'endTurn' };
     return null;

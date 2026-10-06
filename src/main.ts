@@ -502,6 +502,8 @@ function handleAction(action: GameAction) {
       commandToggle.setAttribute('aria-expanded', 'false'); commandToggle.textContent = 'More';
       if (solo && state.phase === 'handoff') state = confirmHandoff(state);
       clearSelection(); lastEvent = null;
+    } else if (action.type === 'quickFormation') {
+      animateDeployment(quickDeployment(state));
     } else if (action.type === 'retreat') {
       state = resetDeployment(state); clearSelection();
     } else if (action.type === 'selectReserve' && action.player === state.currentPlayer) {
