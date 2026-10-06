@@ -1,6 +1,6 @@
 // src/combat.ts
 import type { Unit, BonusType } from './types';
-import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER } from './types';
+import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER, VETERAN_FIGURE_HP, ELITE_FIGURE_HP } from './types';
 
 /** Determine which combat bonuses apply based on attacking units grouped by source square. */
 export function calculateBonuses(attackersBySquare: Map<string, Unit[]>): BonusType[] {
@@ -53,7 +53,13 @@ export function defenceOrder(units: readonly Unit[]): Unit[] {
   return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
 }
 
-export const remainingHealth = (unit: Unit) => unit.level * FIGURE_HP - (unit.wounds ?? 0);
+/** Horde Veterans and Elites are hardier: each of their figures takes more damage to fall. */
+export const figureHp = (unit: Unit) => {
+  const experience = unit.experience ?? 0;
+  return FIGURE_HP + (experience >= 4 ? ELITE_FIGURE_HP : experience >= 2 ? VETERAN_FIGURE_HP : 0);
+};
+
+export const remainingHealth = (unit: Unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 
 /** Apply integer health damage to the front regiment, spilling over only on destruction. */
 export function distributeDamage(points: number, defenders: Unit[]) {
@@ -63,9 +69,10 @@ export function distributeDamage(points: number, defenders: Unit[]) {
     const healthDamage = Math.min(remaining, remainingHealth(unit));
     if (healthDamage <= 0) break;
     const health = remainingHealth(unit) - healthDamage;
-    const level = Math.ceil(health / FIGURE_HP);
+    const hp = figureHp(unit);
+    const level = Math.ceil(health / hp);
     result.push({ unitId: unit.id, healthDamage, damage: unit.level - level,
-      remainingHealth: health, wounds: level * FIGURE_HP - health, destroyed: health === 0 });
+      remainingHealth: health, wounds: level * hp - health, figureHp: hp, destroyed: health === 0 });
     remaining -= healthDamage;
   }
   return result;

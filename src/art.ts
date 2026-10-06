@@ -170,7 +170,7 @@ export function regimentBounds(type: UnitType, owner: Player, size: number, faci
   return strength > 0 ? { left, top, right, bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
 }
 
-export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number }): void {
+export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number; hp: number }): void {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -242,7 +242,7 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
           ctx.strokeStyle = '#fff1db'; ctx.beginPath(); ctx.moveTo(-3, foot - 3); ctx.lineTo(3, foot + 3);
           ctx.moveTo(3, foot - 3); ctx.lineTo(-3, foot + 3); ctx.stroke();
         } else {
-          ctx.fillStyle = '#ffcf72'; ctx.fillRect(-radius, foot + 5, radius * 2 * (40 - forecast.wounds) / 40, 3);
+          ctx.fillStyle = '#ffcf72'; ctx.fillRect(-radius, foot + 5, radius * 2 * (forecast.hp - forecast.wounds) / forecast.hp, 3);
         }
       }
     }

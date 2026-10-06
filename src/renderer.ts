@@ -5,10 +5,10 @@ import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
 import type { MoveForecast } from './forecast';
-import { defenceOrder } from './combat';
+import { defenceOrder, figureHp } from './combat';
 import { coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision } from './art';
-import { GRID_COLS, GRID_ROWS, FIGURE_HP } from './types';
+import { GRID_COLS, GRID_ROWS } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
@@ -634,7 +634,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity * (selected || candidate ? 1 : spent ? 0.65 : selectedUnitIds.length || candidates.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
-      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
+      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined);
     if (preview && selected) {
       const pool = preview.pools?.find(p => p.unitId === unit.id);
       const label = pool ? `${pool.shots}×${pool.power}` : 'OUT';
@@ -663,7 +663,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     if (unit.level > 0 && unit.wounds) {
       ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       ctx.fillStyle = '#251e17'; ctx.fillRect(cx - 16, hpY - 1, 32, 11);
-      ctx.fillStyle = '#ffd597'; ctx.fillText(`${FIGURE_HP - unit.wounds}/${FIGURE_HP}`, cx, hpY);
+      ctx.fillStyle = '#ffd597'; ctx.fillText(`${figureHp(unit) - unit.wounds}/${figureHp(unit)}`, cx, hpY);
     }
     if (spent) {
       ctx.font = monoFont(9, 'bold'); ctx.fillStyle = '#f9e8bc'; ctx.textAlign = 'center';
