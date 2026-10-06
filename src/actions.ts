@@ -309,9 +309,11 @@ export function attackSquare(
 
 export interface ChargeApproach { via: Position; moved: GameState }
 
-/** Cavalry ride one square and charge as a single order. Picks the approach square
- *  that deals the most damage, so the player only has to choose the target. */
-export function chargeApproach(state: GameState, unitIds: string[], from: Position, target: Position): ChargeApproach | null {
+/** Cavalry ride one square and charge as a single order, optionally alongside supporting
+ *  regiments already in range. Picks the approach square that deals the most damage, so the
+ *  player only has to choose the target. */
+export function chargeApproach(state: GameState, unitIds: string[], from: Position, target: Position,
+  support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }): ChargeApproach | null {
   const units = unitIds.map(id => getSquare(state, from)?.units.find(u => u.id === id));
   if (!units.length || state.actionPoints <= 0 || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return null;
   if (!getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
@@ -321,8 +323,9 @@ export function chargeApproach(state: GameState, unitIds: string[], from: Positi
     if (Math.abs(via.col - from.col) + Math.abs(via.row - from.row) !== 1) continue;
     if (Math.abs(via.col - target.col) + Math.abs(via.row - target.row) !== 1) continue;
     const moved = units.length === 1 ? moveUnit(state, unitIds[0]!, from, via) : moveUnits(state, unitIds, from, via);
-    const plan = previewAttack(moved, [via], target, unitIds);
-    if (plan.pools.length !== unitIds.length) continue;
+    const squares = [via, ...support.squares.filter(p => p.col !== via.col || p.row !== via.row)];
+    const plan = previewAttack(moved, squares, target, [...unitIds, ...support.ids]);
+    if (!unitIds.every(id => plan.pools.some(p => p.unitId === id))) continue;
     if (!best || plan.damagePoints > best.damage) best = { via, moved, damage: plan.damagePoints };
   }
   return best && { via: best.via, moved: best.moved };

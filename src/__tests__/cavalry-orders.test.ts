@@ -57,4 +57,14 @@ describe('ride and charge', () => {
     expect(chargeApproach({ ...state, actionPoints: 0 }, [rider.id], { col: 0, row: 0 }, { col: 1, row: 1 })).toBeNull();
     expect(chargeApproach(state, [rider.id], { col: 0, row: 0 }, { col: 2, row: 3 })).toBeNull();
   });
+
+  test('a riding charge joins supporting regiments already in range in one order', () => {
+    const rider = createUnit('cavalry', 1, 2), foot = createUnit('infantry', 1, 2), enemy = createUnit('infantry', 2, 2);
+    const state = place(createInitialState(), [[rider, { col: 0, row: 0 }], [foot, { col: 2, row: 1 }], [enemy, { col: 1, row: 1 }]]);
+    const charge = chargeApproach(state, [rider.id], { col: 0, row: 0 }, { col: 1, row: 1 }, { squares: [{ col: 2, row: 1 }], ids: [foot.id] });
+    expect(charge).not.toBeNull();
+    const result = attackSquare(charge!.moved, [charge!.via, { col: 2, row: 1 }], { col: 1, row: 1 }, [foot.id, rider.id]);
+    expect([...result.attackResult.attackerIds].sort()).toEqual([foot.id, rider.id].sort());
+    expect(result.state.actionPoints).toBe(state.actionPoints - 1);
+  });
 });

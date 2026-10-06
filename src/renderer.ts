@@ -86,7 +86,8 @@ export function render(
   squarePreviews: Map<string, SquarePreview> = new Map(),
   plannedTarget: Position | null = null,
   computerRunning = false,
-  movePreview: MoveForecast | null = null
+  movePreview: MoveForecast | null = null,
+  assaultCandidates: string[] = []
 ): void {
   const { ctx, width, height } = rc;
 
@@ -153,7 +154,7 @@ export function render(
   }
   const frontId = plannedTarget ? defenceOrder(state.grid[plannedTarget.row]![plannedTarget.col]!.units)[0]?.id : undefined;
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
-  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId);
+  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   for (const [key, preview] of squarePreviews) {
     const [col, row] = key.split(',').map(Number);
@@ -596,7 +597,7 @@ function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean): void
   ctx.restore();
 }
 
-function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string): void {
+function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string, candidates: string[] = []): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   for (const pose of [...poses].sort((a, b) => a.y - b.y)) {
     const unit = pose.unit;
@@ -622,7 +623,15 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
       ctx.strokeStyle = '#07131d'; ctx.lineWidth = 3; ctx.stroke();
       ctx.fillStyle = '#78f3ff'; ctx.fill();
     }
-    ctx.globalAlpha = pose.opacity * (selected ? 1 : spent ? 0.65 : selectedUnitIds.length ? 0.75 : 1);
+    const candidate = !selected && candidates.includes(unit.id);
+    if (candidate) {
+      // Regiments able to join the planned assault get a dashed marker; tapping adds them.
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+      roundRect(ctx, Math.round(cx) + bounds.left - 3, Math.round(cy) + bounds.top - 3, bounds.right - bounds.left + 6, bounds.bottom - bounds.top + 6, 5);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = pose.opacity * (selected || candidate ? 1 : spent ? 0.65 : selectedUnitIds.length || candidates.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
       outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds } : undefined);
