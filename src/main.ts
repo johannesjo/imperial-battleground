@@ -205,7 +205,7 @@ function excludedFromAssault(target: Position, plan: AssaultPlan | null): string
     if (!pos || !unit) return [];
     // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
     const reason = chargeApproach(state, [id], pos, target)
-      ? plan?.rides.length ? 'its ride adds no damage, or its approach square is taken' : 'the regiments in range already destroy the target'
+      ? plan?.rides.length ? 'its ride adds no damage, or its approach square is taken' : 'riding in adds no damage to this attack'
       : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
     return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
   });
@@ -264,7 +264,7 @@ function computeSquarePreviews(): void {
           'Cavalry one ride away can join: they ride one square and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
-      const vias = plan.rides.map(r => coordinate(r.via)).join(' and ');
+      const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
       const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 order`,
         reasons: [`Cavalry ride one square to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
       setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
@@ -495,7 +495,7 @@ function beginHordeRun() {
 hordeButton.onclick = beginHordeRun;
 document.getElementById('horde-retry')!.onclick = beginHordeRun;
 function startBattle(next: GameState) {
-  recording.reset(); recordingFailed = false;
+  recording.reset(); recordingFailed = false; queuedCharge = null;
   announcedWinner = null; waveSettled = false;
   battleSound.cue('ready');
   state = next;

@@ -88,4 +88,14 @@ describe('ride and charge', () => {
     expect(result.state.actionPoints).toBe(state.actionPoints - 1);
     expect(replayBattle(JSON.parse(JSON.stringify(recording.export())))).toHaveLength(4);
   });
+
+  test('cavalry in one square can split between approach squares when the whole group does not fit', () => {
+    const riders = [1, 2, 3].map(() => createUnit('cavalry', 1, 2));
+    const left = createUnit('infantry', 1, 2), right = createUnit('infantry', 1, 2), enemy = createUnit('infantry', 2, 5);
+    const state = place(createInitialState(), [...riders.map(r => [r, { col: 0, row: 0 }] as [Unit, Position]),
+      [left, { col: 1, row: 0 }], [right, { col: 0, row: 1 }], [enemy, { col: 1, row: 1 }]]);
+    const plan = planRides(state, [{ ids: riders.map(r => r.id), from: { col: 0, row: 0 } }], { col: 1, row: 1 }, undefined, true);
+    expect(plan?.rides.flatMap(r => r.ids).sort()).toEqual(riders.map(r => r.id).sort());
+    expect(new Set(plan!.rides.map(r => `${r.via.col},${r.via.row}`)).size).toBe(2);
+  });
 });

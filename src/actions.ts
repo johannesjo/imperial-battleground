@@ -330,12 +330,16 @@ function rideOptions(state: GameState, ids: string[], from: Position, target: Po
 /** Cavalry formations each ride one square, one after another, then attack together with any
  *  supporting regiments already in range, all as a single order. Searches every combination of
  *  approach squares (a formation may also sit out) and keeps the most damaging plan, preferring
- *  fewer riders on a tie. With `split`, a formation that cannot ride together may ride singly. */
+ *  fewer riders on a tie. With `split`, a square's cavalry may also divide into smaller rides or
+ *  leave some riders behind. The search is capped so a crowded board stays responsive. */
 export function planRides(state: GameState, groups: Array<{ ids: string[]; from: Position }>, target: Position,
   support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }, split = false): RidePlan | null {
   if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
   let best: (RidePlan & { damage: number; riders: number }) | null = null;
-  const search = (current: GameState, index: number, rides: Ride[]): void => {
+  let budget = 1500;
+  const search = (current: GameState, index: number, rides: Ride[], remaining = groups[0]?.ids ?? []): void => {
+    if (--budget < 0) return;
+    if (index < groups.length && !remaining.length) { search(current, index + 1, rides, groups[index + 1]?.ids ?? []); return; }
     if (index === groups.length) {
       if (!rides.length) return;
       const squares = [...rides.map(r => r.via), ...support.squares].filter((p, i, all) => all.findIndex(q => distance(p, q) === 0) === i);
@@ -348,19 +352,32 @@ export function planRides(state: GameState, groups: Array<{ ids: string[]; from:
       }
       return;
     }
-    search(current, index + 1, rides);
     const group = groups[index]!;
-    let options = rideOptions(current, group.ids, group.from, target);
-    if (!options.length && split && group.ids.length > 1) options = group.ids.flatMap(id => rideOptions(current, [id], group.from, target));
-    for (const ride of options) {
-      const moved = ride.ids.length === 1 ? moveUnit(current, ride.ids[0]!, ride.from, ride.via) : moveUnits(current, ride.ids, ride.from, ride.via);
-      search(moved, index + 1, [...rides, ride]);
+    if (!split) {
+      // The whole formation rides together or sits out.
+      for (const ride of rideOptions(current, group.ids, group.from, target)) search(applyRide(current, ride), index + 1, [...rides, ride], groups[index + 1]?.ids ?? []);
+      search(current, index + 1, rides, groups[index + 1]?.ids ?? []);
+      return;
     }
+    // Each partition is enumerated once: the first remaining rider rides with some subset of the
+    // others or sits out; whoever is left may ride separately afterwards. Larger rides are tried
+    // first so that, if the budget runs out on a crowded board, the plans found already use everyone.
+    const [first, ...others] = remaining;
+    for (let mask = (1 << others.length) - 1; mask >= 0; mask--) {
+      const ids = [first!, ...others.filter((_, i) => mask & (1 << i))];
+      const rest = others.filter((_, i) => !(mask & (1 << i)));
+      for (const ride of rideOptions(current, ids, group.from, target)) search(applyRide(current, ride), index, [...rides, ride], rest);
+    }
+    search(current, index, rides, others);
   };
   search(state, 0, []);
   if (!best) return null;
   const { rides, moved, squares, ids } = best as RidePlan;
   return { rides, moved, squares, ids };
+}
+
+function applyRide(state: GameState, ride: Ride): GameState {
+  return ride.ids.length === 1 ? moveUnit(state, ride.ids[0]!, ride.from, ride.via) : moveUnits(state, ride.ids, ride.from, ride.via);
 }
 
 /** One cavalry formation rides one square and charges as a single order. */
