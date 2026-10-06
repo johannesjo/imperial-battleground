@@ -29,7 +29,11 @@ const DIRECTION_REGIONS = [
   ],
 ] as const;
 export const FIGURE_SLOTS = [[0, 0.02], [-0.2, -0.15], [0.2, 0.19], [-0.2, 0.25], [0.2, -0.22]] as const;
-export const volleyTime = (regiment: number, figure: number) => 0.18 + (regiment % 3) * 0.025 + figure * 0.015;
+export const IMPACT_TIME = 0.48;
+export const MUSKET_FLIGHT = 0.045;
+// Muskets fire a coordinated salvo; slower cannonballs launch earlier to arrive with it.
+export const volleyTime = (regiment: number, figure: number, type: UnitType) => type === 'infantry'
+  ? IMPACT_TIME - MUSKET_FLIGHT : 0.18 + (regiment % 3) * 0.025 + figure * 0.015;
 export type TroopFacing = 'north' | 'south' | 'east' | 'west';
 export interface FigureMotion { kind: 'march' | 'attack'; progress: number; volleyIndex: number }
 
@@ -40,7 +44,7 @@ export function figureFrame(type: UnitType, motion: FigureMotion | undefined, fi
   if (motion.kind === 'march') return 2 + Math.floor(t * 4 + figure * 0.5) % 2;
   if (type === 'cavalry') return t > 0.18 && t < 0.62
     ? (facing === 'north' || facing === 'south' ? 2 : 0) + Math.floor(t * 12 + figure * 0.5) % 2 : 0;
-  return t - volleyTime(motion.volleyIndex, figure) > 0.1 && t < 0.94 ? 1 : 0;
+  return t - volleyTime(motion.volleyIndex, figure, type) > 0.1 && t < 0.94 ? 1 : 0;
 }
 
 function load(image: HTMLImageElement, path: string): Promise<void> {
@@ -196,7 +200,7 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
       } else if (type === 'cavalry') {
         if (t > 0.18 && t < 0.62) ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 12 + i)) * size * 0.035);
       } else {
-        const sinceShot = t - volleyTime(motion.volleyIndex, i);
+        const sinceShot = t - volleyTime(motion.volleyIndex, i, type);
         if (sinceShot >= 0 && sinceShot < 0.1) {
           const recoil = Math.sin(sinceShot / 0.1 * Math.PI) * size * (type === 'artillery' ? 0.08 : 0.04);
           ctx.translate(view ? 0 : recoil, view ? recoil * (facing === 'north' ? 1 : -1) : 0);

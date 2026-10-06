@@ -3,9 +3,10 @@ import type { GameState, Player, Position, Scenario, SquarePreview, UnitType } f
 import { animatedTroops, troopPoses, troopFacing, IMPACT_TIME } from './battle-animation';
 import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
+import type { MoveForecast } from './forecast';
 import { defenceOrder } from './combat';
 import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime } from './art';
+import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT } from './art';
 import { GRID_COLS, GRID_ROWS, FIGURE_HP } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
@@ -23,6 +24,7 @@ export interface RenderContext {
   width: number;
   height: number;
   cellSize: number;
+  groundScale: number;
   gridOffsetX: number;
   gridOffsetY: number;
   reserveHeight: number;
@@ -37,25 +39,29 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   const w = canvas.width / dpr;
   const h = canvas.height / dpr;
 
-  const statusBarHeight = 36;
+  const mobile = window.innerWidth < 900;
+  const statusBarHeight = mobile ? 28 : 36;
   const buttonBarHeight = 48;
-  const reserveHeight = h < 650 ? 34 : 42;
+  const reserveHeight = mobile ? 30 : h < 650 ? 34 : 42;
 
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
-  const availableWidth = w - 28;
+  const availableWidth = w - (mobile ? 8 : 28);
+  // Use extra height on tall phones without shrinking troops on shorter screens.
+  const groundScale = mobile ? Math.max(GROUND_SCALE, Math.min(1.05,
+    availableHeight / (GRID_ROWS * Math.max(1, Math.floor(availableWidth / GRID_COLS))))) : GROUND_SCALE;
 
   const cellSize = Math.min(
     Math.floor(availableWidth / GRID_COLS),
-    Math.max(36, Math.floor(availableHeight / (GRID_ROWS * GROUND_SCALE)))
+    Math.max(36, Math.floor(availableHeight / (GRID_ROWS * groundScale)))
   );
 
   const gridWidth = cellSize * GRID_COLS;
-  const totalGridHeight = cellSize * GRID_ROWS * GROUND_SCALE + reserveHeight * 2;
+  const totalGridHeight = cellSize * GRID_ROWS * groundScale + reserveHeight * 2;
 
   const gridOffsetX = Math.floor((w - gridWidth) / 2);
   const gridOffsetY = statusBarHeight + Math.floor((h - statusBarHeight * 2 - buttonBarHeight - totalGridHeight) / 2);
 
-  return { canvas, ctx, width: w, height: h, cellSize, gridOffsetX, gridOffsetY, reserveHeight, statusBarHeight, buttonBarHeight };
+  return { canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, statusBarHeight, buttonBarHeight };
 }
 
 // --- Main render ---
@@ -72,7 +78,8 @@ export function render(
   animationProgress = 0,
   squarePreviews: Map<string, SquarePreview> = new Map(),
   plannedTarget: Position | null = null,
-  computerRunning = false
+  computerRunning = false,
+  movePreview: MoveForecast | null = null
 ): void {
   const { ctx, width, height } = rc;
 
@@ -85,12 +92,24 @@ export function render(
   renderStatusBar(rc, state, bottomPlayer, height - rc.buttonBarHeight - rc.statusBarHeight, flipped);
 
   const topReserveY = rc.gridOffsetY;
-  const bottomReserveY = rc.gridOffsetY + rc.reserveHeight + rc.cellSize * GRID_ROWS * GROUND_SCALE;
+  const bottomReserveY = rc.gridOffsetY + rc.reserveHeight + rc.cellSize * GRID_ROWS * rc.groundScale;
 
 
   const gridTop = rc.gridOffsetY + rc.reserveHeight;
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped, selectedUnitIds, selectedSquares, squarePreviews);
   renderCellLabels(rc, state, flipped);
+  if (movePreview && !animation) {
+    const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? 2 - p.col : p.col) + 0.5, (flipped ? p.row : 3 - p.row) + 0.5));
+    ctx.save(); ctx.strokeStyle = ctx.fillStyle = movePreview.exposed ? '#f5b277' : '#d1ecc0'; ctx.lineWidth = 3;
+    ctx.setLineDash([6, 5]); ctx.beginPath();
+    points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.setLineDash([]);
+    const end = points.at(-1)!, previous = points.at(-2);
+    if (previous) {
+      ctx.save(); ctx.translate(end.x, end.y); ctx.rotate(Math.atan2(end.y - previous.y, end.x - previous.x));
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-11, -6); ctx.lineTo(-11, 6); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    ctx.restore();
+  }
   renderFlags(rc, gridTop, flipped);
   renderReserve(rc, state, flipped ? 1 : 2, topReserveY, selectedUnitIds);
   renderReserve(rc, state, flipped ? 2 : 1, bottomReserveY, selectedUnitIds);
@@ -110,7 +129,7 @@ export function render(
     const [col, row] = key.split(',').map(Number);
     if (plannedTarget && (col !== plannedTarget.col || row !== plannedTarget.row)) continue;
     const pos = gridCellScreen(rc, { col: col!, row: row! }, gridTop, flipped);
-    renderInlinePreview(ctx, preview, pos.x, pos.y, rc.cellSize * (0.9 + 0.1 * ((flipped ? row! : 3 - row!) + 0.5) / 4), !!plannedTarget && col === plannedTarget.col && row === plannedTarget.row, rc.cellSize * GROUND_SCALE);
+    renderInlinePreview(ctx, preview, pos.x, pos.y, rc.cellSize * (0.9 + 0.1 * ((flipped ? row! : 3 - row!) + 0.5) / 4), !!plannedTarget && col === plannedTarget.col && row === plannedTarget.row, rc.cellSize * rc.groundScale);
   }
 
 
@@ -126,9 +145,9 @@ export function render(
       if (!length) continue;
       const inset = rc.cellSize * 0.35;
       const tx = to.x + rc.cellSize / 2 - dx / length * inset;
-      const ty = to.y + rc.cellSize * GROUND_SCALE / 2 - dy / length * inset;
+      const ty = to.y + rc.cellSize * rc.groundScale / 2 - dy / length * inset;
       ctx.setLineDash([5, 5]); ctx.beginPath();
-      ctx.moveTo(from.x + rc.cellSize / 2 + dx / length * inset, from.y + rc.cellSize * GROUND_SCALE / 2 + dy / length * inset);
+      ctx.moveTo(from.x + rc.cellSize / 2 + dx / length * inset, from.y + rc.cellSize * rc.groundScale / 2 + dy / length * inset);
       ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
       ctx.save(); ctx.translate(tx, ty); ctx.rotate(Math.atan2(dy, dx));
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-8, -4); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill(); ctx.restore();
@@ -369,7 +388,7 @@ function renderGround(rc: RenderContext, state: GameState, moves: Position[], at
     const left = boardToScreen(rc, -pad / rc.cellSize, depth);
     const right = boardToScreen(rc, GRID_COLS + pad / rc.cellSize, depth);
     const strip = Math.min(2, height - line);
-    rc.ctx.drawImage(groundBuffer, 0, line, width, strip, left.x, left.y, right.x - left.x, strip * GROUND_SCALE + 0.25);
+    rc.ctx.drawImage(groundBuffer, 0, line, width, strip, left.x, left.y, right.x - left.x, strip * rc.groundScale + 0.25);
   }
   rc.ctx.restore();
 }
@@ -484,9 +503,8 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
     const x = flipped ? 2 - square.position.col : square.position.col;
     const y = flipped ? square.position.row : 3 - square.position.row;
     const left = boardToScreen(rc, x, y), right = boardToScreen(rc, x + 1, y);
-    ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.fillStyle = '#17251ecc'; ctx.fillRect(left.x + 3, left.y + 3, 20, 13);
-    ctx.fillStyle = '#e0dfc4'; ctx.fillText(coordinate(square.position), left.x + 5, left.y + 5);
+    ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = '#28372880'; ctx.fillText(coordinate(square.position).toLowerCase(), left.x + 6, left.y + 6);
     if (square.terrain === 'woods' || square.terrain === 'hill') {
       const label = square.terrain === 'woods' ? 'WOODS −4' : 'HILL +4';
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
@@ -570,7 +588,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
       ctx.fillText('1', cx - size * 0.38, cy - size * 0.32);
     }
     ctx.globalAlpha = pose.opacity;
-    const hpY = Math.min(gridTop + cellSize * GRID_ROWS * GROUND_SCALE - 7, cy + size * 0.43);
+    const hpY = Math.min(gridTop + cellSize * GRID_ROWS * rc.groundScale - 7, cy + size * 0.43);
     if (unit.level > 0 && unit.wounds) {
       ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       ctx.fillStyle = '#251e17'; ctx.fillRect(cx - 16, hpY - 1, 32, 11);
@@ -694,9 +712,9 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       const north = pose.facing === 'north', gun = pose.unit.type === 'artillery';
       const muzzleX = x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34));
       const muzzleY = y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18);
-      const shotAt = volleyTime(index, figure);
+      const shotAt = volleyTime(index, figure, pose.unit.type);
       // Musket balls cross the field in about 100 ms at normal playback speed.
-      const travelTime = pose.unit.type === 'infantry' ? 0.045 : IMPACT_TIME - shotAt;
+      const travelTime = pose.unit.type === 'infantry' ? MUSKET_FLIGHT : IMPACT_TIME - shotAt;
       const firing = (t - shotAt) / travelTime;
       if (pose.unit.type === 'cavalry') {
         if (t > 0.25 && t < 0.55) {
@@ -743,7 +761,7 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       if (impact < 0.35) {
         for (let i = 0; i < 8; i++) {
           const angle = i * Math.PI / 4;
-          ctx.fillStyle = i % 2 ? '#ffc176' : '#fff0b6';
+          ctx.fillStyle = result.hasArtillery ? (i % 2 ? '#9d835f' : '#c5b087') : '#d6c9a0';
           ctx.fillRect(x + Math.cos(angle) * impact * 65, y + Math.sin(angle) * impact * 65, 3, 3);
         }
       }
@@ -984,7 +1002,7 @@ export function screenToGrid(
     return { type: 'reserve', player, unitIndex };
   }
 
-  const bottomReserveY = gridOffsetY + reserveHeight + cellSize * GRID_ROWS * GROUND_SCALE;
+  const bottomReserveY = gridOffsetY + reserveHeight + cellSize * GRID_ROWS * rc.groundScale;
   if (
     screenX >= gridOffsetX &&
     screenX < gridOffsetX + gridWidth &&

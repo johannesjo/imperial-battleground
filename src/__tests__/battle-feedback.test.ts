@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { attackSquare, moveUnit, deployUnit } from '../actions';
-import { animatedTroops, BATTLE_DURATION, IMPACT_TIME, troopPoses } from '../battle-animation';
+import { animatedTroops, BATTLE_DURATION, IMPACT_TIME, troopPoses, battlePhase } from '../battle-animation';
 import type { BattleAnimation } from '../battle-animation';
 import { assaultFeedback, attackRestriction, battleEvent, blockedMoveFeedback, selectionFeedback } from '../feedback';
 import { createInitialState, createUnit } from '../game-state';
-import { figureFrame } from '../art';
+import { figureFrame, volleyTime, MUSKET_FLIGHT } from '../art';
 import type { GameState, GridRow, Unit, UnitType } from '../types';
 
 const originalRandom = Math.random;
@@ -22,6 +22,20 @@ function resolve(before: GameState, ids?: string[]): BattleAnimation {
 }
 
 describe('readable battle timeline', () => {
+  test('musket arrivals, reactions, casualties and reload share the impact clock', () => {
+    const victim = createUnit('infantry', 2, 1);
+    const animation = resolve(field([[0, 1, createUnit('infantry', 1, 3)], [0, 2, victim]]));
+    for (let regiment = 0; regiment < 9; regiment++) for (let figure = 0; figure < 5; figure++) {
+      expect(volleyTime(regiment, figure, 'infantry') + MUSKET_FLIGHT).toBeCloseTo(IMPACT_TIME);
+      expect(volleyTime(regiment, figure, 'artillery')).toBeLessThan(IMPACT_TIME);
+    }
+    expect(battlePhase(animation, 0.3)).toBe('Taking aim');
+    expect(battlePhase(animation, IMPACT_TIME)).toBe('Impact');
+    expect(animatedTroops(animation, IMPACT_TIME - 0.001, false).find(p => p.unit.id === victim.id)!.unit.level).toBe(1);
+    expect(animatedTroops(animation, IMPACT_TIME, false).find(p => p.unit.id === victim.id)!.unit.level).toBe(0);
+    expect(figureFrame('infantry', { kind: 'attack', progress: 0.3, volleyIndex: 0 }, 0)).toBe(0);
+    expect(figureFrame('infantry', { kind: 'attack', progress: 0.55, volleyIndex: 0 }, 0)).toBe(1);
+  });
   test('every troop type walks during movement and deployment and settles into its idle pose', () => {
     for (const type of ['infantry', 'cavalry', 'artillery'] as UnitType[]) {
       const unit = createUnit(type, 1, 3);
@@ -108,7 +122,8 @@ describe('readable battle timeline', () => {
     expect(impact.casualties?.count).toBe(2);
     expect(impact.casualties!.progress).toBeGreaterThan(0);
     expect(impact.casualties!.progress).toBeLessThan(1);
-    expect(impact.y).toBe(preImpact.y);
+    expect(impact.y).toBeLessThan(preImpact.y); // Brief hit reaction before the fallback.
+    expect(Math.abs(impact.y - preImpact.y)).toBeLessThan(0.04);
     expect(end.y).toBe(preImpact.y - 1);
     expect(end.casualties?.progress).toBe(1);
     expect(end.size).toBe(preImpact.size);

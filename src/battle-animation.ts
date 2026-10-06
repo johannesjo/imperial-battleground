@@ -1,5 +1,5 @@
-import { isEngaged } from './rules';
-import { regimentLayout } from './art';
+import { movementRoute } from './rules';
+import { regimentLayout, IMPACT_TIME, volleyTime } from './art';
 import type { FigureMotion, TroopFacing } from './art';
 import type { AttackResult, GameState, Unit } from './types';
 
@@ -20,7 +20,7 @@ export interface TroopPose {
   motion?: FigureMotion;
   facing: TroopFacing;
 }
-export const IMPACT_TIME = 0.48;
+export { IMPACT_TIME } from './art';
 export const BATTLE_DURATION = 2400;
 export const MOVE_DURATION = 650;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -54,7 +54,9 @@ export function troopPoses(state: GameState, flipped: boolean): Map<string, Troo
 
 export function battlePhase(animation: BattleAnimation, progress: number): string {
   if (!animation.attack) return 'Maneuvering';
-  if (progress < 0.18) return 'Taking aim';
+  const attackers = animation.before.grid.flat().flatMap(sq => sq.units).filter(u => animation.attack!.attackerIds.includes(u.id));
+  const firstShot = Math.min(...attackers.map((u, i) => u.type === 'cavalry' ? 0.18 : volleyTime(i, 0, u.type)));
+  if (progress < firstShot) return 'Taking aim';
   if (progress < IMPACT_TIME) return 'Volley & charge';
   if (progress < 0.67) return 'Impact';
   return 'Reload & fallback';
@@ -87,9 +89,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
       const to = animation.after.grid.flat().find(sq => sq.units.some(u => u.id === id))!.position;
       if (Math.abs(from.col - to.col) === 1 && Math.abs(from.row - to.row) === 1) {
         // Cavalry turns a corner along a legal route instead of sliding diagonally.
-        const via = [{ col: to.col, row: from.row }, { col: from.col, row: to.row }].find(p =>
-          !animation.before.grid[p.row]![p.col]!.units.some(u => u.owner !== start.unit.owner) &&
-          !isEngaged(animation.before, p, start.unit.owner));
+        const via = movementRoute(animation.before, start.unit, from, to)[1];
         if (via) {
           const mx = (flipped ? 2 - via.col : via.col) + 0.5;
           const my = (flipped ? via.row : 3 - via.row) + 0.5;
@@ -102,12 +102,21 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
       }
     }
     if (attack?.attackerIds.includes(id)) {
-      const pulse = Math.sin(clamp((t - 0.18) / 0.44) * Math.PI);
+      const pulse = t < IMPACT_TIME ? Math.sin(clamp((t - 0.18) / (IMPACT_TIME - 0.18)) * Math.PI / 2)
+        : Math.cos(clamp((t - IMPACT_TIME) / (0.62 - IMPACT_TIME)) * Math.PI / 2);
       const dx = targetX - start.x, dy = targetY - start.y;
       const length = Math.hypot(dx, dy) || 1;
       const distance = start.unit.type === 'cavalry' ? 0.5 : start.unit.type === 'artillery' ? -0.07 : -0.025;
       x += dx / length * pulse * distance;
       y += dy / length * pulse * distance;
+    }
+    if (attack?.unitDamage.some(d => d.unitId === id && d.healthDamage > 0) && t >= IMPACT_TIME && t < IMPACT_TIME + 0.1) {
+      const attackers = [...before.values()].filter(p => attack.attackerIds.includes(p.unit.id));
+      const sourceX = attackers.reduce((sum, p) => sum + p.x, 0) / attackers.length;
+      const sourceY = attackers.reduce((sum, p) => sum + p.y, 0) / attackers.length;
+      const dx = start.x - sourceX, dy = start.y - sourceY, length = Math.hypot(dx, dy) || 1;
+      const reaction = Math.sin((t - IMPACT_TIME) / 0.1 * Math.PI) * (attack.hasArtillery ? 0.035 : 0.018);
+      x += dx / length * reaction; y += dy / length * reaction;
     }
     const unit = attack && t < IMPACT_TIME ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
     const losses = start.unit.level - unit.level;
@@ -116,7 +125,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const moving = !!toSquare && (!fromSquare || fromSquare.position.col !== toSquare.position.col || fromSquare.position.row !== toSquare.position.row);
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;
-    const returning = start.unit.type === 'cavalry' && t > 0.4 && t < 0.62 ? -1 : 1;
+    const returning = start.unit.type === 'cavalry' && t > IMPACT_TIME && t < 0.62 ? -1 : 1;
     result.push({ ...start, unit, x, y, facing: attack?.attackerIds.includes(id) ? troopFacing((targetX - start.x) * returning, (targetY - start.y) * returning, start.facing)
       : marching ? troopFacing(dx, dy, start.facing) : t >= 1 ? end.facing : start.facing, size: start.size + (end.size - start.size) * travel, opacity,
       casualties: losses > 0 ? { count: losses, progress: clamp((t - IMPACT_TIME) / 0.28) } : undefined,

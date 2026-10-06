@@ -7,7 +7,7 @@ import { drawRegiment, regimentLayout } from '../art';
 import type { GridRow } from '../types';
 
 // Pointer geometry does not need a browser canvas.
-const rc = { width: 390, height: 728, cellSize: 120, gridOffsetX: 15,
+const rc = { width: 390, height: 728, cellSize: 120, groundScale: 0.84, gridOffsetX: 15,
   gridOffsetY: 58, reserveHeight: 42, statusBarHeight: 36, buttonBarHeight: 48 } as RenderContext;
 
 function stateWithRegiments(count: number) {
@@ -46,6 +46,22 @@ describe('perspective formation input', () => {
       const screen = boardToScreen(rc, x, y);
       const board = screenToBoard(rc, screen.x, screen.y);
       expect(board.x).toBeCloseTo(x); expect(board.y).toBeCloseTo(y);
+    }
+  });
+  test('the taller mobile board keeps hit targets and reserve regions aligned', () => {
+    const mobile = { ...rc, cellSize: 127, groundScale: 1.05, gridOffsetX: 4, reserveHeight: 30 };
+    for (const flipped of [false, true]) {
+      for (const [index, slot] of regimentLayout(3).entries()) {
+        const point = boardToScreen(mobile, (flipped ? 2 : 0) + slot.x, (flipped ? 0 : 3) + slot.y);
+        expect(screenToGrid(mobile, point.x, point.y, flipped, undefined, stateWithRegiments(3)))
+          .toMatchObject({ type: 'grid', unitIndex: index, pos: { col: 0, row: 0 } });
+        const board = screenToBoard(mobile, point.x, point.y);
+        expect(board.x).toBeCloseTo((flipped ? 2 : 0) + slot.x);
+        expect(board.y).toBeCloseTo((flipped ? 0 : 3) + slot.y);
+      }
+      const reserve = boardToScreen(mobile, 1.5, 4);
+      expect(screenToGrid(mobile, reserve.x, reserve.y + 10, flipped, { p1: 1, p2: 1 }, stateWithRegiments(3)))
+        .toMatchObject({ type: 'reserve', player: flipped ? 2 : 1 });
     }
   });
   test('the field stays centered, recedes at the far edge, and rejects outside ground', () => {
