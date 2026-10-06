@@ -176,12 +176,13 @@ function planAssault(target: Position): AssaultPlan | null {
   const ids = inRange.map(e => e.id);
   let best: AssaultPlan | null = ids.length ? { state, squares, ids, ride: null } : null;
   let bestDamage = best ? previewAttack(state, squares, target, ids).damagePoints : -1;
-  // Only one formation can ride per order: try each square's cavalry together, then singly, and keep the strongest.
+  // Only one formation can ride per order: try every combination of each square's riders, smallest first,
+  // and keep the strongest, so a tie never spends more cavalry than needed.
   const riders = located.filter(e => !inRange.includes(e) && getSquare(state, e.pos)?.units.find(u => u.id === e.id)?.type === 'cavalry');
   const groups = riders.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i).flatMap(pos => {
     const here = riders.filter(e => samePos(e.pos, pos));
-    return [here, ...(here.length > 1 ? here.map(e => [e]) : [])];
-  });
+    return Array.from({ length: (1 << here.length) - 1 }, (_, mask) => here.filter((_, i) => (mask + 1) & (1 << i)));
+  }).sort((a, b) => a.length - b.length);
   for (const group of groups) {
     const riderIds = group.map(e => e.id);
     const charge = chargeApproach(state, riderIds, group[0]!.pos, target, { squares, ids });
@@ -835,7 +836,7 @@ function handleAction(action: GameAction) {
         computeSquarePreviews();
         state = { ...state, selectedSquare: selectedSquares[0] ?? null };
       } else if (enemy && state.actionPoints === 0) {
-        feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to get two new orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
+        feedbackOverride = { title: 'No attack orders left', summary: `End your turn to get ${state.maxActionPoints} new orders. Unused troops can still move.`, reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
       } else if (selectedUnitIds.length && selectedSquares.length) {
         const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
         if (selectedSquares.length > 1) {
