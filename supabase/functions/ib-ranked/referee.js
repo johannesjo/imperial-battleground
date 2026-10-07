@@ -45,8 +45,8 @@ var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
+var OPENING_BARRAGE_ORDERS = 2;
 var BASE_POWER = 16;
-var TERRAIN_COVER = { woods: 4, farmhouse: 6 };
 var MIN_POWER = 2;
 var MAX_POWER = 36;
 var FIGURE_HP = 40;
@@ -68,6 +68,11 @@ var BONUS_VALUES = {
   "flanking-3": 20,
   "cavalry-charge": 6
 };
+var WOODS_COVER = 6;
+var HILL_GUN_POWER = 8;
+var FARMHOUSE_COVER = 8;
+var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
+var CANISTER_POWER = 16;
 var ARTILLERY_VULNERABILITY_POWER = 4;
 
 // src/game-state.ts
@@ -439,6 +444,20 @@ function isEngaged(state, pos, owner) {
 }
 
 // src/horde.ts
+var CARDS = [
+  { id: "infantry-power", title: "Drilled Infantry", description: "All current and future infantry gain +3 attack power." },
+  { id: "cavalry-power", title: "Heavy Cavalry", description: "All current and future cavalry gain +3 attack power." },
+  { id: "artillery-power", title: "Improved Guns", description: "All current and future artillery gain +3 attack power." },
+  { id: "figures", title: "Expanded Regiments", description: "All current and future regiments gain one figure, up to five." },
+  { id: "infantry-reinforcements", title: "Fresh Infantry", description: "Recruit up to two upgraded infantry regiments. Army limit: 24." },
+  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "Recruit upgraded cavalry and artillery. Army limit: 24." },
+  { id: "orders", title: "Staff Officers", description: "Gain one extra attack order every turn, up to four." },
+  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "Once per run: an Elite heavy cavalry regiment joins. Elite cavalry breaks held lines. Army limit: 24." },
+  { id: "artillery-reinforcements", title: "Grand Battery", description: "Recruit up to two upgraded field guns. Army limit: 24." },
+  { id: "conscript-reinforcements", title: "Conscription", description: "Recruit up to three one-figure infantry regiments. Numbers, not quality. Army limit: 24." },
+  { id: "barrage", title: "Opening Barrage", description: `Your first turn of every battle carries ${OPENING_BARRAGE_ORDERS} extra attack orders.` },
+  { id: "canister", title: "Canister Shot", description: `Field guns deal ${CANISTER_POWER} damage per figure at point-blank range, instead of 6.` }
+];
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
   return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
@@ -529,8 +548,8 @@ function resetPlayerUnits(state, player) {
   }));
   return { ...state, grid };
 }
-function ordersPerTurn(state, player) {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0);
+function ordersPerTurn(state, player, turn = state.turnNumber) {
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
 }
 function recoverPlayerUnits(state, player) {
   if (!state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === player && (u.shaken || u.advance)))))
@@ -550,7 +569,7 @@ function endTurn(state) {
   const nextPlayer = state.currentPlayer === 1 ? 2 : 1;
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
-  const orders = ordersPerTurn(state, nextPlayer);
+  const orders = ordersPerTurn(state, nextPlayer, nextTurn);
   return {
     ...newState,
     currentPlayer: nextPlayer,
@@ -604,15 +623,18 @@ function previewAttack(state, fromSquares, target, unitIds) {
     const [col, row] = key.split(",").map(Number);
     const hill = getSquare(state, { col, row })?.terrain === "hill";
     if (hill && units.some((u) => u.type === "artillery"))
-      terrainNotes.push(`Hill at ${String.fromCharCode(65 + col)}${row + 1}: field guns gain +4 damage per shot.`);
+      terrainNotes.push(`Hill at ${String.fromCharCode(65 + col)}${row + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
     for (const unit of units) {
       const distance = Math.abs(target.row - row);
       const modifiers = [];
       let unitPower = power;
       if (unit.type === "artillery") {
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, getArtilleryPower(distance) + (hill ? 4 : 0) - cover));
+        const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        if (canister)
+          modifiers.push(`canister ${CANISTER_POWER}`);
         if (hill)
-          modifiers.push("hill +4");
+          modifiers.push(`hill +${HILL_GUN_POWER}`);
       } else if (unit.type === "cavalry") {
         const charging = unit.hasMoved && unit.movedSquares === 1;
         const openCharge = charging && !cover && getSquare(state, { col, row })?.terrain !== "woods";
@@ -649,6 +671,8 @@ function previewAttack(state, fromSquares, target, unitIds) {
   const heldLineMatters = allAttackers.some((u) => u.type === "cavalry" && !isElite(u));
   if (front?.type === "infantry" && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters)
     roleNotes.push("Flanking bypasses the musketeers’ held line.");
+  if (pools.some((p) => p.modifiers.includes(`canister ${CANISTER_POWER}`)))
+    roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some((p) => p.modifiers.includes("woods prevent charge bonus")))
     roleNotes.push("Woods at either end prevent the cavalry charge bonus.");
   if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
@@ -828,6 +852,8 @@ function stateFingerprint(state) {
     ...u.advance ? [["advance", u.advance.col, u.advance.row]] : []
   ];
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
+  const opening = state.openingOrders ? [["opening", state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
+  const canister = state.canister?.length ? [["canister", ...[...state.canister].sort()]] : [];
   const data = JSON.stringify([
     state.currentPlayer,
     state.turnNumber,
@@ -836,6 +862,8 @@ function stateFingerprint(state) {
     state.maxActionPoints,
     state.winner,
     ...extra,
+    ...opening,
+    ...canister,
     state.grid.map((row) => row.map((sq) => [sq.position.col, sq.position.row, sq.terrain ?? "plain", sq.units.map(unit)])),
     state.p1Reserve.map(unit),
     state.p2Reserve.map(unit)

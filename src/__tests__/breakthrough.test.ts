@@ -138,12 +138,12 @@ describe('farmhouses', () => {
     expect(rides).not.toContainEqual({ col: 1, row: 2 });
     expect(rides).toContainEqual({ col: 2, row: 1 });
   });
-  test('farmhouses give −6 cover and deny the charge bonus', () => {
+  test('farmhouses give −8 cover and deny the charge bonus', () => {
     const rider = createUnit('cavalry', 1, 2);
     let state = field([[1, 0, rider], [0, 1, createUnit('infantry', 2, 3)]], [[0, 1, 'farmhouse']]);
     state = moveUnit(state, rider.id, { col: 1, row: 0 }, { col: 1, row: 1 });
     const pool = forecastAttack(state, [{ col: 1, row: 1 }], { col: 0, row: 1 }).pools[0]!;
-    expect(pool.modifiers).toContain('farmhouse −6');
+    expect(pool.modifiers).toContain('farmhouse −8');
     expect(pool.modifiers).toContain('farmhouse prevents charge bonus');
   });
   test('farmhouses are rare, never on home rows, and never block deployment', () => {

@@ -2,12 +2,12 @@ import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { GUARD_ID_PREFIX, isGuard } from './combat';
-import { DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
+import { CANISTER_POWER, DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
   readonly wave: number;
   readonly army: Unit[];
-  readonly buffs: { power: Record<UnitType, number>; figures: number; orders?: number; guard?: boolean };
+  readonly buffs: { power: Record<UnitType, number>; figures: number; orders?: number; guard?: boolean; barrage?: boolean; canister?: boolean };
   /** The battle chosen for the current wave. */
   readonly plan?: HordePlan;
 }
@@ -77,7 +77,15 @@ const CARDS: readonly HordeCard[] = [
   { id: 'orders', title: 'Staff Officers', description: 'Gain one extra attack order every turn, up to four.' },
   { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'Once per run: an Elite heavy cavalry regiment joins. Elite cavalry breaks held lines. Army limit: 24.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: 'Recruit up to two upgraded field guns. Army limit: 24.' },
+  { id: 'conscript-reinforcements', title: 'Conscription', description: 'Recruit up to three one-figure infantry regiments. Numbers, not quality. Army limit: 24.' },
+  { id: 'barrage', title: 'Opening Barrage', description: `Your first turn of every battle carries ${OPENING_BARRAGE_ORDERS} extra attack orders.` },
+  { id: 'canister', title: 'Canister Shot', description: `Field guns deal ${CANISTER_POWER} damage per figure at point-blank range, instead of 6.` },
 ];
+
+/** Doctrine cards are taken once per run and recorded as a buff flag of the same name. */
+type Doctrine = 'barrage' | 'canister';
+const isDoctrine = (id: string): id is Doctrine => id === 'barrage' || id === 'canister';
+const taken = (run: HordeRun, id: string) => isDoctrine(id) && !!run.buffs[id];
 
 function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   const maxLevel = Math.min(5, level + run.buffs.figures);
@@ -120,10 +128,13 @@ export function createHordeBattle(run: HordeRun): GameState {
   const size = enemyRegiments(run.wave, plan.forced);
   const state = withTerrain(createDeploymentState({ name: `Horde wave ${run.wave}`, description: 'Survive the enemy army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
-  const orders = run.buffs.orders ?? 0;
+  const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   return { ...state, p1Reserve: run.army.map(rested),
     // Blue opens the battle, so its first turn already carries the extra orders.
-    ...(orders ? { extraOrders: { 1: orders }, actionPoints: DEFAULT_AP + orders, maxActionPoints: DEFAULT_AP + orders } : {}),
+    ...(orders ? { extraOrders: { 1: orders } } : {}),
+    ...(run.buffs.barrage ? { openingOrders: { 1: OPENING_BARRAGE_ORDERS } } : {}),
+    ...(run.buffs.canister ? { canister: [1] as const } : {}),
+    ...(first !== DEFAULT_AP ? { actionPoints: first, maxActionPoints: first } : {}),
     p2Reserve: state.p2Reserve.map(unit => ({ ...unit, maxLevel: unit.level, powerBonus: Math.floor((run.wave - 1) / 2) })) };
 }
 
@@ -159,6 +170,7 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
   const choices = CARDS.filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
     && (card.id !== 'orders' || (run.buffs.orders ?? 0) < MAX_EXTRA_ORDERS)
     && (!card.id.endsWith('reinforcements') || run.army.length < 24)
+    && !taken(run, card.id)
     && (card.id !== 'guard-cavalry' || (guardAvailable(run) && random() < GUARD_CHANCE)));
   for (let i = choices.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -173,13 +185,15 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   if (!CARDS.some(card => card.id === id) || (id === 'figures' && run.buffs.figures >= 3)
     || (id === 'orders' && (run.buffs.orders ?? 0) >= MAX_EXTRA_ORDERS)
     || (id.endsWith('reinforcements') && run.army.length >= 24)
-    || (id === 'guard-cavalry' && !guardAvailable(run))) return run;
+    || (id === 'guard-cavalry' && !guardAvailable(run)) || taken(run, id)) return run;
   let army = run.army.map(unit => ({ ...unit }));
-  const buffs = { power: { ...run.buffs.power }, figures: run.buffs.figures, orders: run.buffs.orders ?? 0, guard: run.buffs.guard ?? false };
+  const buffs = { ...run.buffs, power: { ...run.buffs.power }, orders: run.buffs.orders ?? 0, guard: run.buffs.guard ?? false };
   const type = (['infantry', 'cavalry', 'artillery'] as const).find(type => id === `${type}-power`);
   if (type) {
     buffs.power[type] += CARD_POWER;
     army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + CARD_POWER } : unit);
+  } else if (isDoctrine(id)) {
+    buffs[id] = true;
   } else if (id === 'orders') {
     buffs.orders++;
   } else if (id === 'guard-cavalry') {
@@ -192,6 +206,9 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
       const maxLevel = Math.min(5, (unit.maxLevel ?? unit.level) + 1);
       return { ...unit, level: Math.min(maxLevel, unit.level + 1), maxLevel };
     });
+  } else if (id === 'conscript-reinforcements') {
+    // Conscripts skip Expanded Regiments: one figure each, though later figure cards still reach them.
+    army.push(...Array.from({ length: Math.min(3, 24 - army.length) }, () => ({ ...recruit(run, 'infantry'), level: 1, maxLevel: 1 })));
   } else {
     const types: UnitType[] = id === 'infantry-reinforcements' ? ['infantry', 'infantry']
       : id === 'artillery-reinforcements' ? ['artillery', 'artillery'] : ['cavalry', 'artillery'];

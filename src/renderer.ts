@@ -8,7 +8,7 @@ import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
-import { GRID_COLS, GRID_ROWS, VETERAN_XP } from './types';
+import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
@@ -324,9 +324,9 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
         preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
-      : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −4 dmg'
-      : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? 'Cover −6 dmg'
-      : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +4 dmg'
+      : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
+      : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? `Cover −${FARMHOUSE_COVER} dmg`
+      : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
     const fontSize = Math.max(7, Math.min(10, cellSize / 11));
@@ -605,7 +605,7 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
     ctx.fillStyle = '#14231e99'; roundRect(ctx, left.x + 4, left.y + 4, 22, 15, 3); ctx.fill();
     ctx.fillStyle = '#e3dfbd'; ctx.fillText(coordinate(square.position), left.x + 8, left.y + 7);
     if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'farmhouse') {
-      const label = square.terrain === 'woods' ? 'WOODS −4' : square.terrain === 'hill' ? 'HILL +4' : 'FARMHOUSE −6';
+      const label = square.terrain === 'woods' ? `WOODS −${WOODS_COVER}` : square.terrain === 'hill' ? `HILL +${HILL_GUN_POWER}` : `FARMHOUSE −${FARMHOUSE_COVER}`;
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
       const w = ctx.measureText(label).width;
       ctx.fillStyle = '#17251ecc'; ctx.fillRect(right.x - w - 8, right.y + 3, w + 5, 13);

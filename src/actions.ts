@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER } from './types';
+import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
@@ -125,8 +125,9 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
-export function ordersPerTurn(state: GameState, player: Player): number {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0);
+/** Opening orders apply on turn one only; both armies' first turns share that number. */
+export function ordersPerTurn(state: GameState, player: Player, turn = state.turnNumber): number {
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
 }
 
 /** Shaken regiments recover once their own turn has passed; unused advances lapse. */
@@ -149,7 +150,7 @@ export function endTurn(state: GameState): GameState {
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
 
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
-  const orders = ordersPerTurn(state, nextPlayer);
+  const orders = ordersPerTurn(state, nextPlayer, nextTurn);
 
   return {
     ...newState,
@@ -209,14 +210,16 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
-    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +4 damage per shot.`);
+    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
     for (const unit of units) {
       const distance = Math.abs(target.row - row!);
       const modifiers: string[] = [];
       let unitPower = power;
       if (unit.type === 'artillery') {
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, getArtilleryPower(distance) + (hill ? 4 : 0) - cover));
-        if (hill) modifiers.push('hill +4');
+        const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        if (canister) modifiers.push(`canister ${CANISTER_POWER}`);
+        if (hill) modifiers.push(`hill +${HILL_GUN_POWER}`);
       } else if (unit.type === 'cavalry') {
         const charging = unit.hasMoved && unit.movedSquares === 1;
         const openCharge = charging && !cover && getSquare(state, { col: col!, row: row! })?.terrain !== 'woods';
@@ -243,6 +246,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   // Held line only weakens non-Elite cavalry, so flanking is worth suggesting only when they attack.
   const heldLineMatters = allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
   if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
+  if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;

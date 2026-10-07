@@ -3,6 +3,7 @@ import { getSquare, getReserve } from './game-state';
 import { movementRoute, getValidAttacks } from './rules';
 import { flagExposed } from './battle-summary';
 import type { GameState, Position } from './types';
+import { FARMHOUSE_COVER, WOODS_COVER } from './types';
 
 /** Preview and execution use the same pure resolver, including retreat capacity. */
 export function forecastAttack(state: GameState, sources: Position[], target: Position, ids?: string[]) {
@@ -41,8 +42,8 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });
   if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
-  if (getSquare(after, to)?.terrain === 'woods') notes.push('Woods reduce incoming damage by 4 per shot.');
-  if (getSquare(after, to)?.terrain === 'farmhouse') notes.push('Farmhouse garrison: incoming damage −6 per shot, and it never breaks.');
+  if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
+  if (getSquare(after, to)?.terrain === 'farmhouse') notes.push(`Farmhouse garrison: incoming damage −${FARMHOUSE_COVER} per shot, and it never breaks.`);
   const wins = checkWinCondition(after) === state.currentPlayer;
   const exposed = !wins && flagExposed(after, state.currentPlayer);
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);

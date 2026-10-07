@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS } from './types';
 import { figureHp } from './combat';
 
 export type BattleCommand =
@@ -43,7 +43,10 @@ export function stateFingerprint(state: GameState): string {
     ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : [])];
   // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
+  const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
+  const canister = state.canister?.length ? [['canister', ...[...state.canister].sort()]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
+    ...opening, ...canister,
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -93,12 +96,18 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
   return { state: next, attackResult };
 }
 
-/** Each army has DEFAULT_AP orders plus up to MAX_EXTRA_ORDERS from Horde upgrades. */
+const validPerPlayer = (value: unknown, max: number) => value === undefined || (object(value)
+  && Object.keys(value).every(key => key === '1' || key === '2') && [value[1], value[2]].every(n => n === undefined || integer(n, 0, max)));
+
+/** Each army has DEFAULT_AP orders plus up to MAX_EXTRA_ORDERS from Horde upgrades,
+ *  and up to OPENING_BARRAGE_ORDERS more on turn one. */
 function validOrders(value: Record<string, unknown>): boolean {
-  const extra = value.extraOrders;
-  if (extra !== undefined && (!object(extra) || Object.keys(extra).some(key => key !== '1' && key !== '2')
-      || ![extra[1], extra[2]].every(n => n === undefined || integer(n, 0, MAX_EXTRA_ORDERS)))) return false;
-  const max = DEFAULT_AP + (extra ? Number(extra[value.currentPlayer as Player] ?? 0) : 0);
+  const extra = value.extraOrders as Record<string, number> | undefined, opening = value.openingOrders as Record<string, number> | undefined;
+  if (!validPerPlayer(extra, MAX_EXTRA_ORDERS) || !validPerPlayer(opening, OPENING_BARRAGE_ORDERS)) return false;
+  if (value.canister !== undefined && (!Array.isArray(value.canister) || value.canister.length > 2
+      || value.canister.some(player => player !== 1 && player !== 2))) return false;
+  const player = value.currentPlayer as Player;
+  const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (value.turnNumber === 1 ? Number(opening?.[player] ?? 0) : 0);
   return value.maxActionPoints === max && integer(value.actionPoints, 0, max);
 }
 
