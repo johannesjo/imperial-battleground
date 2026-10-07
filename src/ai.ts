@@ -114,7 +114,7 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
         const danger = enemiesNearby.reduce((sum, sq) => sum + sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), 0);
         const attackGain = state.actionPoints ? bestAttack(moved) - previousAttack : 0;
         const terrainValue = (pos: Position) => getSquare(state, pos)?.terrain === 'hill' && unit.type === 'artillery' ? 1.8
-          : getSquare(state, pos)?.terrain === 'woods' ? 0.4 : 0;
+          : getSquare(state, pos)?.terrain === 'woods' ? 0.4 : getSquare(state, pos)?.terrain === 'farmhouse' ? 0.7 : 0;
         const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) &&
           square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;

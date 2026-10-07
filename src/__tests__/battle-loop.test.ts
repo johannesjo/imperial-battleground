@@ -94,11 +94,13 @@ describe('predictable assault resolution', () => {
     expect(result.state.grid[3]![0]!.units[0]!.level).toBe(1);
     expect(result.attackResult.retreats).toEqual([{ col: 0, row: 3 }]);
   });
-  test('blocked fallback neither destroys nor overlaps another army', () => {
-    const state = battlefield([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 3)], [0, 3, createUnit('infantry', 1, 3)]]);
+  test('a cornered regiment loses one more figure instead of overlapping another army', () => {
+    const state = battlefield([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 4)], [0, 3, createUnit('infantry', 1, 3)]]);
     const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(result.state.grid[2]![0]!.units[0]!.level).toBe(1);
+    expect(result.state.grid[2]![0]!.units[0]).toMatchObject({ level: 1, wounds: 0, shaken: true });
+    expect(result.state.grid[3]![0]!.units).toHaveLength(1);
     expect(result.attackResult.retreats).toHaveLength(0);
+    expect(result.attackResult.cornered).toHaveLength(1);
   });
 });
 

@@ -3,7 +3,7 @@ import { getSquare, getReserve } from './game-state';
 import { movementRoute, getValidAttacks } from './rules';
 import { flagExposed } from './battle-summary';
 import type { GameState, Position } from './types';
-import { WOODS_COVER } from './types';
+import { FARMHOUSE_COVER, WOODS_COVER } from './types';
 
 /** Preview and execution use the same pure resolver, including retreat capacity. */
 export function forecastAttack(state: GameState, sources: Position[], target: Position, ids?: string[]) {
@@ -18,7 +18,8 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
   return { ...plan, retreatGhosts, unitDamage: outcome.unitDamage,
     healthDamage: outcome.damagePoints,
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
-    retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [] };
+    retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [],
+    corneredCount: outcome.cornered?.length ?? 0, advanceIds: outcome.advanceIds ?? [] };
 }
 
 /** Simulate the actual order without mutating the battle, including group capacity. */
@@ -32,15 +33,17 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   const distance = from ? Math.abs(to.col - from.col) + Math.abs(to.row - from.row) : 0;
   const notes = units.map(unit => {
     if (!from) return 'Reinforcements can act next turn.';
+    if (unit.advance) return 'Advance into the cleared square. It cannot attack again this turn.';
     if (unit.type !== 'cavalry') return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
     if (distance === 2) return 'Two-square march: cavalry cannot charge this turn.';
     if (state.actionPoints === 0) return 'Cavalry moves one square, but no attack orders remain.';
     const targets = getValidAttacks(after, to, unit.id);
-    const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods.';
+    const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });
   if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
   if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
+  if (getSquare(after, to)?.terrain === 'farmhouse') notes.push(`Farmhouse garrison: incoming damage −${FARMHOUSE_COVER} per shot, and it never breaks.`);
   const wins = checkWinCondition(after) === state.currentPlayer;
   const exposed = !wins && flagExposed(after, state.currentPlayer);
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);

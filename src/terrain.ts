@@ -21,9 +21,14 @@ function weightedCount(weights: readonly number[], random: () => number): number
   return weights.length - 1;
 }
 
-/** Field guns never leave their home row, so hills only appear where artillery can stand on them. */
+/** Share of midfield features that are farmhouses; woods and hills stay far more common. */
+const FARMHOUSE_CHANCE = 0.2;
+
+/** Field guns never leave their home row, so hills only appear where artillery can stand on them.
+ *  Farmhouses stay in the midfield, clear of deployment and the standards. */
 function feature(row: number, random: () => number): Terrain {
-  return (row === 0 || row === GRID_ROWS - 1) && random() < 0.5 ? 'hill' : 'woods';
+  if (row === 0 || row === GRID_ROWS - 1) return random() < 0.5 ? 'hill' : 'woods';
+  return random() < FARMHOUSE_CHANCE ? 'farmhouse' : 'woods';
 }
 
 /** Symmetric fields mirror each feature by rotation, so each army faces the same ground.

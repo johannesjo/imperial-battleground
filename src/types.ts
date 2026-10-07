@@ -16,6 +16,8 @@ export interface Unit {
   hasMoved: boolean; // reset each turn
   hasAttacked: boolean; // reset each turn
   movedSquares: number; // how many squares moved this turn (for cavalry charge)
+  shaken?: boolean; // Broke formation: cannot attack during its army's next turn.
+  advance?: Position; // Emptied enemy square this attacker may still advance into this turn.
 }
 
 export interface Position {
@@ -26,7 +28,7 @@ export interface Position {
 export interface Square {
   readonly position: Position;
   readonly units: Unit[];
-  readonly terrain?: 'plain' | 'woods' | 'hill';
+  readonly terrain?: 'plain' | 'woods' | 'hill' | 'farmhouse';
 }
 
 export type GridRow = readonly [Square, Square, Square];
@@ -123,6 +125,10 @@ export interface AttackResult {
   readonly hasArtillery: boolean;
   readonly retreats?: Position[];
   readonly retreatMoves?: Array<{ unitId: string; to: Position }>;
+  /** Broken regiments with no room to fall back, each losing one more figure. */
+  readonly cornered?: string[];
+  /** Attackers that may advance into the emptied target square this turn. */
+  readonly advanceIds?: string[];
 }
 
 export type BonusType =
@@ -176,6 +182,10 @@ export const BONUS_VALUES: Record<BonusType, number> = {
 /** Terrain: woods cover per incoming shot, and extra damage per shot for field guns on a hill. */
 export const WOODS_COVER = 6;
 export const HILL_GUN_POWER = 8;
+/** Farmhouse garrisons get stronger cover than woods. */
+export const FARMHOUSE_COVER = 8;
+/** Incoming damage per shot is reduced by the target square's cover. */
+export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
 export const CANISTER_POWER = 16;
@@ -196,6 +206,7 @@ export interface SquarePreview {
   readonly attackerSquares?: Position[];
   readonly casualties?: number;
   readonly retreatCount?: number;
+  readonly corneredCount?: number;
   readonly healthDamage?: number;
   readonly terrainNotes?: string[];
   readonly roleNotes?: string[];

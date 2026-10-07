@@ -1,9 +1,9 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, WOODS_COVER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite } from './combat';
+import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER } from './types';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
-import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
+import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
 import { troopPowerBonus } from './horde';
 
 function mapGrid(
@@ -13,6 +13,11 @@ function mapGrid(
   return state.grid.map((gridRow, r) =>
     gridRow.map((sq, c) => fn(sq, c, r)) as unknown as GridRow
   );
+}
+
+/** Drop a spent advance: it is offered once, right after the attack. */
+function withoutAdvance({ advance: _, ...unit }: Unit): Unit {
+  return unit;
 }
 
 function addUnitToSquare(state: GameState, pos: Position, unit: Unit): GameState {
@@ -73,7 +78,7 @@ export function moveUnit(
 
   if (!getValidMoves(state, unit, from).some(p => p.col === to.col && p.row === to.row)) return state;
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
-  const movedUnit: Unit = { ...unit, hasMoved: true, movedSquares: distance };
+  const movedUnit: Unit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
 
   let newState = removeUnitFromSquare(state, from, unitId);
   newState = addUnitToSquare(newState, to, movedUnit);
@@ -100,7 +105,7 @@ export function moveUnits(
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
   let newState = state;
   for (const unit of units) {
-    const movedUnit: Unit = { ...unit, hasMoved: true, movedSquares: distance };
+    const movedUnit: Unit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
     newState = removeUnitFromSquare(newState, from, unit.id);
     newState = addUnitToSquare(newState, to, movedUnit);
   }
@@ -113,7 +118,7 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
     ...sq,
     units: sq.units.map(u =>
       u.owner === player
-        ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 }
+        ? { ...withoutAdvance(u), hasMoved: false, hasAttacked: false, movedSquares: 0 }
         : u
     ),
   }));
@@ -125,12 +130,26 @@ export function ordersPerTurn(state: GameState, player: Player, turn = state.tur
   return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
 }
 
+/** Shaken regiments recover once their own turn has passed; unused advances lapse. */
+function recoverPlayerUnits(state: GameState, player: Player): GameState {
+  if (!state.grid.some(row => row.some(sq => sq.units.some(u => u.owner === player && (u.shaken || u.advance))))) return state;
+  const grid = mapGrid(state, (sq) => ({
+    ...sq,
+    units: sq.units.map(u => {
+      if (u.owner !== player || (!u.shaken && !u.advance)) return u;
+      const { shaken: _, ...rest } = withoutAdvance(u);
+      return rest;
+    }),
+  }));
+  return { ...state, grid };
+}
+
 /** End the current player's turn. Resets next player's unit flags, switches player. */
 export function endTurn(state: GameState): GameState {
   const nextPlayer: Player = state.currentPlayer === 1 ? 2 : 1;
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
 
-  const newState = resetPlayerUnits(state, nextPlayer);
+  const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
 
   return {
@@ -178,14 +197,15 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const allAttackers = [...attackersBySquare.values()].flat();
   const defenders = getSquare(state, target)?.units.filter(u => u.owner !== state.currentPlayer) ?? [];
   const bonuses: BonusType[] = calculateBonuses(attackersBySquare).filter(b => b !== 'cavalry-charge');
-  const targetWoods = getSquare(state, target)?.terrain === 'woods';
+  const targetTerrain = getSquare(state, target)?.terrain ?? 'plain';
   const front = defenceOrder(defenders)[0];
   const heldLine = front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size === 1;
   const roleNotes: string[] = [];
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
-  const cover = getSquare(state, target)?.terrain === 'woods' ? WOODS_COVER : 0;
+  const cover = TERRAIN_COVER[targetTerrain] ?? 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes: string[] = cover ? [`Woods cover: −${WOODS_COVER} damage per incoming shot.`] : [];
+  const terrainNotes: string[] = cover ? [`${targetTerrain === 'farmhouse' ? 'Farmhouse' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
+  if (targetTerrain === 'farmhouse') terrainNotes.push('Garrisoned musketeers never fall back from a farmhouse.');
   const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
@@ -202,16 +222,16 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
         if (hill) modifiers.push(`hill +${HILL_GUN_POWER}`);
       } else if (unit.type === 'cavalry') {
         const charging = unit.hasMoved && unit.movedSquares === 1;
-        const openCharge = charging && !targetWoods && getSquare(state, { col: col!, row: row! })?.terrain !== 'woods';
+        const openCharge = charging && !cover && getSquare(state, { col: col!, row: row! })?.terrain !== 'woods';
         if (openCharge) {
           unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses.filter(b => b !== 'cavalry-charge')) + 6 + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
           modifiers.push('charge +6');
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
-        } else if (charging) modifiers.push('woods prevent charge bonus');
+        } else if (charging) modifiers.push(targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
         if (heldLine && isElite(unit)) modifiers.push('Elite breaks held line');
         else if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
       }
-      if (cover) modifiers.push(`woods −${WOODS_COVER}`);
+      if (cover) modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
       const training = troopPowerBonus(unit);
       if (training) {
@@ -228,10 +248,12 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
+  if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
-  const eliteDefenders = defenders.filter(isElite).length;
-  if (bombardment && eliteDefenders === defenders.length) roleNotes.push('Bombardment: Elite regiments hold their ground.');
-  else if (bombardment) roleNotes.push(`Bombardment: 40+ gun damage forces ${eliteDefenders ? 'non-Elite ' : ''}survivors back after one figure lost, if their rear square has room.`);
+  const holds = (u: Unit) => isElite(u) || (targetTerrain === 'farmhouse' && u.type === 'infantry');
+  const steady = defenders.filter(holds).length;
+  if (bombardment && steady === defenders.length) roleNotes.push(targetTerrain === 'farmhouse' ? 'Bombardment: the farmhouse garrison holds its ground.' : 'Bombardment: Elite regiments hold their ground.');
+  else if (bombardment) roleNotes.push(`Bombardment: 40+ gun damage forces ${steady ? targetTerrain === 'farmhouse' ? 'the other ' : 'non-Elite ' : ''}survivors back after one figure lost; with no room behind, they are cornered and lose another.`);
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -287,22 +309,44 @@ export function attackSquare(
     }),
   };
 
-  // Losing two figures breaks formation; substantial gunfire lowers this to one.
-  // This is deterministic and shown in the rules; a blocked retreat stays in place.
+  // Losing two figures breaks formation; substantial gunfire lowers this to one. Broken regiments
+  // fall back one square and are shaken for their army's next turn. With no room behind them
+  // (board edge, a full square or the enemy) they are cornered and lose one more figure instead.
+  // Elites and musketeers garrisoning a farmhouse hold their ground. All of this is deterministic.
   const retreats: Position[] = [];
   const retreatMoves: Array<{ unitId: string; to: Position }> = [];
-  for (const damage of unitDamage) {
+  const cornered: string[] = [];
+  const garrison = getSquare(state, target)?.terrain === 'farmhouse';
+  for (const [index, damage] of unitDamage.entries()) {
     if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2)) continue;
     const unit = getSquare(newState, target)?.units.find(u => u.id === damage.unitId);
-    if (!unit || isElite(unit)) continue;
+    if (!unit || isElite(unit) || (garrison && unit.type === 'infantry')) continue;
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
-    const destination = getSquare(newState, to);
-    if (!destination || destination.units.length >= MAX_UNITS_PER_SQUARE || destination.units.some(u => u.owner !== unit.owner)) continue;
-    newState = removeUnitFromSquare(newState, target, unit.id);
-    newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1 });
-    retreats.push(to);
-    retreatMoves.push({ unitId: unit.id, to });
+    if (canFitInSquare(newState, to, unit)) {
+      newState = removeUnitFromSquare(newState, target, unit.id);
+      newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1, shaken: true });
+      retreats.push(to);
+      retreatMoves.push({ unitId: unit.id, to });
+      continue;
+    }
+    // The wounded front figure falls; the survivors stand shaken.
+    const hp = figureHp(unit), level = unit.level - 1;
+    const remaining = level * hp;
+    unitDamage[index] = { ...damage, damage: damage.damage + 1, healthDamage: damage.healthDamage + damage.remainingHealth - remaining,
+      remainingHealth: remaining, wounds: 0, destroyed: level === 0 };
+    newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col
+      ? { ...sq, units: sq.units.map(u => u.id === unit.id ? { ...u, level, wounds: 0, shaken: true } : u) } : sq) }
+      : removeUnitFromSquare(newState, target, unit.id);
+    cornered.push(unit.id);
   }
+
+  // Clearing the square lets the line troops that attacked it advance into it this turn.
+  const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers
+    .filter(u => u.type !== 'artillery' && canEnterTerrain(newState, target, u) && plan.attackerSquares.some(p => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 &&
+      getSquare(newState, p)?.units.some(v => v.id === u.id)))
+    .map(u => u.id);
+  if (advanceIds.length) newState = { ...newState, grid: mapGrid(newState, sq => sq.units.some(u => advanceIds.includes(u.id))
+    ? { ...sq, units: sq.units.map(u => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
 
   return {
     state: { ...newState, actionPoints: state.actionPoints - 1 },
@@ -317,6 +361,8 @@ export function attackSquare(
       unitDamage,
       retreats,
       retreatMoves,
+      cornered,
+      advanceIds,
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },
