@@ -56,6 +56,17 @@ the same checks as the Pages build in a job without secrets, then, only for
    its migrations succeeded. A re-run after a failed deploy skips the applied
    migrations and retries the deploy.
 
+**Rules versions.** Every rule change that alters battle outcomes must bump
+`RULES_VERSION` in `src/types.ts` (the `rules-version` test fails until it does)
+and rebuild the referee with `bun run ranked:bundle`. Online and ranked matches
+record the version they started with; older matches can't be continued and
+ranked ones are voided without a rating change. Deploy the backend first so the
+referee's version is live before clients that send it: until then those clients
+get "Ranked battles are being updated" and retry. Migration 0006 replaces
+`ib_join_match(text)` with `ib_join_match(text, integer)`, so casual joins from
+a client built before it fail until the new web client is live. See
+`docs/online-play.md` ("Rules versions").
+
 Each secret is given only to the step that uses it, and the deploy job installs
 no dependencies. The Pages workflow ships the web client independently, so
 keep new clients tolerant of an older `ib-ranked` (as they are today) or

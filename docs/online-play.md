@@ -49,6 +49,31 @@ Unlike 7 seconds, which resolves simultaneous rounds, Imperial Battleground has
 handoffs are confirmed automatically. The log is append-only, and a match can
 always be rebuilt with `reconstructBattle(initial, blue, red, turns)`.
 
+## Rules versions
+
+A match can only be rebuilt under the rules it was played with. Any change to combat, movement,
+terrain, retreats, scenarios or the state shape changes outcomes and fingerprints, so a match begun
+under older rules fails verification under newer ones ("Turn outcome does not match its
+fingerprint"). `RULES_VERSION` in `src/types.ts` names the current rules:
+
+- **Bump it in the same change as any such rule change.** `src/__tests__/rules-version.test.ts`
+  plays three scripted computer-vs-computer battles (fallbacks, cornered regiments, advances, woods,
+  hills and farmhouses) through the command authority and compares them with a golden fingerprint
+  per version. When it fails, bump `RULES_VERSION` and add a `GOLDEN` entry for the new version;
+  never edit an old entry. Art, text, sound and AI changes need no bump. Rebuild the referee
+  (`bun run ranked:bundle`) as for every rule change.
+- **Matches record it.** `ib_matches.rules_version` (migration 0006) is written by the casual host's
+  client and, for ranked matches, by the referee. It is immutable.
+- **Casual.** `ib_join_match(m_id, rules)` refuses a joiner on other rules before seating them (the
+  error names the match's version). A participant on other rules gets the match back, and the client
+  shows "This battle was made with an older version of the game and can't be continued" (or, for a
+  newer match, asks to reload/update) instead of a verification failure. Such matches are left to the
+  idle sweep.
+- **Ranked.** See `docs/ranked-backend.md`: clients send their version with every request, outdated
+  apps are told to update, and a match on older rules is voided (abandoned, no rating change).
+- **Replays** are `BattleReplay { version: 2, rules, ... }`. `replayBattle` refuses version 1 files
+  and other rules versions with "This replay was made with an older (newer) version of the game".
+
 ## Trust model
 
 Clients verify each other: every turn is replayed through the rules, and a
@@ -80,12 +105,12 @@ but the match then stalls. A server referee is phase 3 below.
 
 ## Schema
 
-`supabase/migrations/0001_online_matches.sql`. All tables are prefixed `ib_`,
+`supabase/migrations/0001_online_matches.sql` (0006 adds `rules_version`). All tables are prefixed `ib_`,
 so the game can share the 7 seconds Supabase project.
 
 | table            | key                       | purpose                                              |
 | ---------------- | ------------------------- | ---------------------------------------------------- |
-| `ib_matches`     | `id`                      | seats, scenario, `initial_state`, status, turn count |
+| `ib_matches`     | `id`                      | seats, scenario, `initial_state`, rules version, status, turn count |
 | `ib_deployments` | `(match_id, seat)`        | formation commitment, then reveal                    |
 | `ib_turns`       | `(match_id, turn_index)`  | append-only turn log                                 |
 

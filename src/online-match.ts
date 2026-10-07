@@ -2,8 +2,8 @@
 // and a live snapshot feed (Realtime push with a polling safety net). Rules live in online-core.
 import { ensureAuth, generateMatchId, getSupabaseClient, isPermanentError, withRetry } from './online';
 import { hashFormation, randomSalt, type Formation, type MatchStatus, type TurnRecord } from './online-core';
-import type { BattleCommand } from './commands';
-import type { GameState, Player } from './types';
+import { rulesMismatch, type BattleCommand } from './commands';
+import { RULES_VERSION, type GameState, type Player } from './types';
 import { getRankedClient, RankedError, rankedRequest } from './ranked';
 
 export interface MatchRecord {
@@ -15,6 +15,8 @@ export interface MatchRecord {
   status: MatchStatus;
   turnCount: number;
   ranked: boolean;
+  /** RULES_VERSION the match began under; only clients on that version can continue it. */
+  rulesVersion: number;
 }
 
 export interface DeploymentRecord { seat: Player; commitHash: string; formation: Formation | null; salt: string | null }
@@ -22,12 +24,13 @@ export interface DeploymentRecord { seat: Player; commitHash: string; formation:
 /** Everything needed to rebuild the match locally. */
 export interface MatchSnapshot { match: MatchRecord; deployments: DeploymentRecord[]; turns: TurnRecord[] }
 
-interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean }
+interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean; rules_version?: number }
 interface DeploymentRow { seat: Player; commit_hash: string; formation: Formation | null; salt: string | null }
 interface TurnRow { turn_index: number; seat: Player; commands: BattleCommand[]; fingerprint: string }
 
 const mapMatch = (row: MatchRow): MatchRecord => ({ id: row.id, hostPlayer: row.host_player, guestPlayer: row.guest_player, scenario: row.scenario,
-  initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true });
+  initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true,
+  rulesVersion: row.rules_version ?? 1 });
 const mapDeployment = (row: DeploymentRow): DeploymentRecord => ({ seat: row.seat, commitHash: row.commit_hash, formation: row.formation, salt: row.salt });
 
 export function seatOf(match: MatchRecord, uid: string): Player | null {
@@ -51,7 +54,7 @@ export async function createMatch(scenario: number, initialState: GameState, ran
   const uid = await ensureAuth();
   if (!uid) return null;
   const { data, error } = await getSupabaseClient().from('ib_matches')
-    .insert({ id: generateMatchId(), host_player: uid, scenario, initial_state: initialState }).select().single();
+    .insert({ id: generateMatchId(), host_player: uid, scenario, initial_state: initialState, rules_version: RULES_VERSION }).select().single();
   if (error || !data) { console.warn('createMatch failed', error); return null; }
   return mapMatch(data as MatchRow);
 }
@@ -67,7 +70,10 @@ export async function openMatch(id: string, ranked = false): Promise<{ match: Ma
     return seat ? { match, seat } : { error: 'This battle already has two commanders.' };
   }
   // A set-returning RPC: read the array rather than .maybeSingle(), whose zero-row case is an error.
-  const joined = await withRetry(() => getSupabaseClient().rpc('ib_join_match', { m_id: id }));
+  // The server refuses a joiner on other rules before seating them, naming the match's version.
+  const joined = await withRetry(() => getSupabaseClient().rpc('ib_join_match', { m_id: id, rules: RULES_VERSION }));
+  const version = joined.error?.message?.match(/ib_rules_version (\d+)/)?.[1];
+  if (version) return { error: rulesMismatch(Number(version))! };
   if (joined.error) return { error: 'Could not load the battle. Check your connection and try again.' };
   const row = (joined.data as MatchRow[] | null)?.[0];
   if (!row) return { error: 'This battle no longer exists, or it already has two commanders.' };
@@ -141,7 +147,8 @@ export async function commitDeployment(id: string, seat: Player, formation: Form
   pendingSecrets.set(key, { formation, salt });
   if (ranked) {
     try { await rankedRequest('commit', { id, seat, commitHash }); return true; }
-    catch {
+    catch (error) {
+      if (error instanceof RankedError && error.outdated) throw error;
       const landed = await committedHash(id, seat, true);
       return !!landed && ownsCommitment(id, landed, rankedSeat);
     }
@@ -170,7 +177,9 @@ export async function revealDeployment(id: string, seat: Player, ranked = false)
   const secret = pendingSecrets.get(secretKey(id, rankedSeat)) ?? storedFormation(id, rankedSeat);
   if (!secret) return false;
   if (ranked) {
-    try { await rankedRequest('reveal', { id, seat, ...secret }); return true; } catch { return false; }
+    // Throws only when this app is outdated: retrying can't help then.
+    try { await rankedRequest('reveal', { id, seat, ...secret }); return true; }
+    catch (error) { if (error instanceof RankedError && error.outdated) throw error; return false; }
   }
   const res = await withRetry(() => getSupabaseClient().from('ib_deployments')
     .update({ formation: secret.formation, salt: secret.salt, revealed_at: new Date().toISOString() })
@@ -191,13 +200,13 @@ export function forgetFormation(id: string): void {
 /** Append our turn. The (match, turn_index) key makes this race-safe; a retried insert that already
  *  landed is a success when the stored fingerprint matches. `rejected` means retrying can't help:
  *  the slot holds a different turn, or the match is no longer in play. */
-export async function submitTurn(id: string, index: number, turn: TurnRecord, ranked = false): Promise<'sent' | 'retry' | 'rejected'> {
+export async function submitTurn(id: string, index: number, turn: TurnRecord, ranked = false): Promise<'sent' | 'retry' | 'rejected' | 'outdated'> {
   if (ranked) {
     try {
       const { match } = await rankedRequest<{ match: MatchRow }>('turn', { id, index, turn });
       return match.turn_count > index ? 'sent' : 'rejected';
     }
-    catch (error) { return error instanceof RankedError && !error.retryable ? 'rejected' : 'retry'; }
+    catch (error) { return !(error instanceof RankedError) || error.retryable ? 'retry' : error.outdated ? 'outdated' : 'rejected'; }
   }
   const uid = await ensureAuth();
   if (!uid) return 'retry';

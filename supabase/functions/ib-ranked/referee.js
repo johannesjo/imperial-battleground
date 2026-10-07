@@ -41,6 +41,7 @@ var SCENARIOS = [
     ]
   }
 ];
+var RULES_VERSION = 1;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -1013,6 +1014,7 @@ function refereeTurn(initial, blue, red, turns, proposed) {
   return applyTurn(reconstructBattle(initial, blue, red, turns), proposed).state;
 }
 export {
+  RULES_VERSION,
   rankedInitialState,
   refereeTurn,
   validateRankedReveal

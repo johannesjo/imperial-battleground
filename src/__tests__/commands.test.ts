@@ -3,7 +3,7 @@ import { BattleRecording, applyBattleCommand, commandEnvelope, replayBattle, sta
 import { createBattleState } from '../game-state';
 import { checkWinCondition, confirmHandoff, endTurn } from '../actions';
 import { computerStep } from '../ai';
-import { SCENARIOS } from '../types';
+import { RULES_VERSION, SCENARIOS } from '../types';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
 
 const start = () => createBattleState(SCENARIOS[0]!);
@@ -67,6 +67,11 @@ test.each([...SCENARIOS])('both clients reconstruct every order of $name identic
   expect(() => replayBattle({ ...replay, final: '00000000' })).toThrow();
   expect(() => replayBattle({ ...replay, commands: [...replay.commands, replay.commands[0]] })).toThrow();
   expect(() => replayBattle({ ...replay, initial: { ...replay.initial, currentPlayer: '1' } })).toThrow();
+  // Replays carry their rules version; other versions are refused with a clear reason.
+  expect(replay).toMatchObject({ version: 2, rules: RULES_VERSION });
+  expect(() => replayBattle({ ...replay, version: 1, rules: undefined })).toThrow('made with an older version of the game and can\'t be played back');
+  expect(() => replayBattle({ ...replay, rules: RULES_VERSION - 1 })).toThrow('older version');
+  expect(() => replayBattle({ ...replay, rules: RULES_VERSION + 1 })).toThrow('newer version of the game. Reload the page or update the app');
 });
 
 test('undo removes the abandoned order from the replay before recording a new branch', () => {
@@ -86,7 +91,7 @@ test('undo removes the abandoned order from the replay before recording a new br
     const initial = JSON.parse(JSON.stringify(start()));
     if (field === 'type') initial.grid[0][0].units[0].type = ['infantry'];
     else initial.grid[0][0].terrain = ['hill'];
-    expect(() => replayBattle({ version: 1, initial, commands: [], final: stateFingerprint(initial) })).toThrow();
+    expect(() => replayBattle({ version: 2, rules: RULES_VERSION, initial, commands: [], final: stateFingerprint(initial) })).toThrow();
   }
 });
 

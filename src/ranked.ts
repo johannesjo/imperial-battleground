@@ -2,6 +2,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_KEY, SUPABASE_URL } from './online';
+import { RULES_VERSION } from './types';
 
 interface RankedIdentity {
   isAvailable(): Promise<{ available: boolean }>;
@@ -113,16 +114,18 @@ export async function rankedAvailable(): Promise<boolean> {
   try { return (await identity.isAvailable()).available; } catch { return false; }
 }
 export class RankedError extends Error {
-  constructor(message: string, readonly retryable: boolean) { super(message); }
+  /** `outdated`: the referee runs newer rules, so this app must be updated (HTTP 426). */
+  constructor(message: string, readonly retryable: boolean, readonly outdated = false) { super(message); }
 }
 
-/** A hung request would otherwise block retries; a timeout counts as a retryable failure. Profile
+/** Every request names this client's rules version; the referee refuses moves from outdated apps.
+ *  A hung request would otherwise block retries; a timeout counts as a retryable failure. Profile
  *  linking and deletion get longer: the server makes several Google or database calls, and a
  *  client-side timeout after the server already linked a single-use code forces a new sign-in. */
 const REQUEST_TIMEOUT_MS = 20_000;
 const SLOW_ACTIONS: Record<string, number> = { profile: 60_000, deleteProfile: 60_000 };
 export async function rankedRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, ...params }, timeout: SLOW_ACTIONS[action] ?? REQUEST_TIMEOUT_MS });
+  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, rules: RULES_VERSION, ...params }, timeout: SLOW_ACTIONS[action] ?? REQUEST_TIMEOUT_MS });
   if (!error) return data as T;
   const response = error.context instanceof Response ? error.context : null;
   let message = 'Ranked play is unavailable. Check your connection and try again.';
@@ -130,7 +133,7 @@ export async function rankedRequest<T>(action: string, params: Record<string, un
     const body = await response.clone().json().catch(() => null) as { error?: unknown } | null;
     if (typeof body?.error === 'string') message = body.error;
   }
-  throw new RankedError(message, !response || response.status >= 500 || response.status === 429);
+  throw new RankedError(message, !response || response.status >= 500 || response.status === 429, response?.status === 426);
 }
 
 export async function signInRanked(): Promise<RankedProfile> {

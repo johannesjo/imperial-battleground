@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.2';
-import { rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
+import { RULES_VERSION, rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
 
 const required = (key: string) => {
   const value = Deno.env.get(key);
@@ -45,6 +45,24 @@ async function verifyProfile(code: unknown) {
       || typeof player.displayName !== 'string' || !player.displayName.trim()) throw new Error('Play Games player verification failed');
   return { id: verified.player_id, name: player.displayName.trim().slice(0, 100) };
 }
+// Clients send their RULES_VERSION. Moves from older clients would desync, so they must update; a newer
+// client means this referee is about to be replaced. Matches record the version they began under, and
+// ib_ranked_mutate voids one on older rules (no rating change) as soon as a participant touches it.
+const UPDATE_APP = 'This version of Imperial Battleground is out of date. Reload or update the app to keep playing ranked battles.';
+const UPDATING = 'Ranked battles are being updated to a new version of the game. Try again in a few minutes.';
+const VOIDED = 'This battle was started on an older version of the game and can\'t be continued. It was cancelled with no rating change.';
+function checkRules(body: Record<string, unknown>) {
+  const rules = body.rules, play = ['create', 'join', 'commit', 'reveal', 'turn'].includes(String(body.action));
+  // Reads and profile changes work on any version. Resigning stays open to outdated clients: on an
+  // outdated match it voids instead of rating.
+  if ((play || body.action === 'resign') && Number.isInteger(rules) && Number(rules) > RULES_VERSION) throw new RequestError(UPDATING, 503);
+  if (play && rules !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
+}
+function checkMatchRules(m: { rules_version?: number; status: string }, action: string) {
+  const rules = m.rules_version ?? 1;
+  if (rules > RULES_VERSION) throw new RequestError(UPDATING, 503);
+  if (rules < RULES_VERSION && action !== 'resign') throw new RequestError(VOIDED, 409);
+}
 const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
 function matchId() {
   // Rejection sampling: the alphabet contains 30 characters, not 32.
@@ -69,6 +87,7 @@ Deno.serve(async req => {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request');
     const uid = user.id;
+    checkRules(body);
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
       const p = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
@@ -95,43 +114,47 @@ Deno.serve(async req => {
       const initial = rankedInitialState(body.scenario);
       for (let attempt = 0; attempt < 3; attempt++) {
         let result;
-        try { result = await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario: body.scenario, initial } }); }
+        try { result = await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario: body.scenario, initial, rules: RULES_VERSION } }); }
         catch { throw new RequestError('Backend unavailable; retry', 503); }
         const { data, error } = result;
-        if (!error) return response({ match: data });
+        if (!error) { checkMatchRules(data, 'create'); return response({ match: data }); }
         if (error.code !== '23505') await checked(Promise.resolve({ data, error }));
       }
       throw new Error('Invite creation failed; retry');
     }
     if (!['join', 'commit', 'reveal', 'turn', 'resign'].includes(body.action)) throw new Error('Unknown action');
     if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
-    let payload: Record<string, unknown> = {};
+    let payload: Record<string, unknown> = { rules: RULES_VERSION };
     if (body.action === 'commit') {
       if (![1, 2].includes(body.seat) || typeof body.commitHash !== 'string' || !/^[0-9a-f]{64}$/.test(body.commitHash)) throw new Error('Invalid commitment');
-      payload = { seat: body.seat, commitHash: body.commitHash };
+      payload = { ...payload, seat: body.seat, commitHash: body.commitHash };
     }
     if (body.action === 'reveal' || body.action === 'turn') {
       const m = await checked(db.from('ib_matches').select('*').eq('id', body.id).eq('ranked', true).single());
       const seat = m.host_player === uid ? 1 : m.guest_player === uid ? 2 : null;
       if (!seat) throw new Error('Not your match');
+      if ((m.rules_version ?? 1) !== RULES_VERSION && ['open', 'active'].includes(m.status)) {
+        // Replaying an older log under these rules would fail verification: void the match instead.
+        checkMatchRules(await checked(db.rpc('ib_ranked_mutate', { op: body.action, actor: uid, m_id: body.id, payload })), body.action);
+      }
       const deployments = await checked(db.from('ib_deployments').select('*').eq('match_id', body.id).order('seat'));
       if (body.action === 'reveal') {
         if (body.seat !== undefined && body.seat !== seat) throw new Error('Wrong seat');
         const d = deployments.find(d => d.seat === seat);
         if (!d || deployments.length !== 2) throw new Error('Both players must commit first');
         await validateRankedReveal(m.initial_state, seat, body.formation, body.salt, d.commit_hash);
-        payload = { formation: body.formation, salt: body.salt };
+        payload = { ...payload, formation: body.formation, salt: body.salt };
       } else {
         if (!Number.isInteger(body.index) || body.index < 0 || !body.turn || body.turn.seat !== seat) throw new Error('Invalid turn');
         const prior = await checked(db.from('ib_turns').select('*').eq('match_id', body.id).eq('turn_index', body.index).maybeSingle());
         if (prior) {
           // Compare JSONB in SQL: PostgreSQL may reorder command object keys.
-          const match = await checked(db.rpc('ib_ranked_mutate', { op: 'turn', actor: uid, m_id: body.id, payload: { index: body.index, commands: body.turn.commands, fingerprint: body.turn.fingerprint } }));
+          const match = await checked(db.rpc('ib_ranked_mutate', { op: 'turn', actor: uid, m_id: body.id, payload: { ...payload, index: body.index, commands: body.turn.commands, fingerprint: body.turn.fingerprint } }));
           return response({ match });
         }
         if (m.status !== 'active' || body.index !== m.turn_count) throw new Error('Turn changed; reload');
         if (Date.parse(m.last_move_at) < Date.now() - 14 * 86400000) {
-          await checked(db.rpc('ib_ranked_mutate', { op: 'turn', actor: uid, m_id: body.id, payload: { index: body.index } }));
+          await checked(db.rpc('ib_ranked_mutate', { op: 'turn', actor: uid, m_id: body.id, payload: { ...payload, index: body.index } }));
           throw new RequestError('Match expired before this turn was accepted', 409);
         }
         if (deployments.length !== 2 || deployments.some(d => !d.formation)) throw new Error('Both formations must be revealed first');
@@ -143,10 +166,11 @@ Deno.serve(async req => {
           rows.push(...page);
         }
         const state = refereeTurn(m.initial_state, deployments[0].formation, deployments[1].formation, rows, body.turn);
-        payload = { index: body.index, commands: body.turn.commands, fingerprint: body.turn.fingerprint, winner: state.winner };
+        payload = { ...payload, index: body.index, commands: body.turn.commands, fingerprint: body.turn.fingerprint, winner: state.winner };
       }
     }
     const match = await checked(db.rpc('ib_ranked_mutate', { op: body.action, actor: uid, m_id: body.id, payload }));
+    checkMatchRules(match, body.action);
     if (body.action === 'turn' && match.turn_count <= body.index) throw new RequestError('Match expired before this turn was accepted', 409);
     return response({ match });
   } catch (error) {

@@ -138,6 +138,13 @@ export type BonusType =
   | 'flanking-3'
   | 'cavalry-charge';
 
+/** Version of the battle rules. Bump it in the same change as any rule that alters outcomes or
+ *  fingerprints (combat, movement, terrain, retreats, scenarios, starting armies, state shape): online
+ *  and ranked matches record the version they began under and are only continued by clients and a
+ *  referee on that version, and replays carry it. rules-version.test.ts fails until it is bumped.
+ *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
+export const RULES_VERSION = 1;
+
 // Constants
 export const GRID_COLS = 3;
 export const GRID_ROWS = 4;

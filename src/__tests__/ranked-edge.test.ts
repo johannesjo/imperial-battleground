@@ -1,6 +1,7 @@
 // Exercise the actual Edge handler with its Supabase/Google transport boundaries replaced.
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { unlink } from 'node:fs/promises';
+import { RULES_VERSION } from '../types';
 
 let handle: (req: Request) => Promise<Response>;
 const user = { id: '11111111-1111-1111-1111-111111111111', is_anonymous: false, identities: [{ provider: 'google' }] };
@@ -58,7 +59,9 @@ afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unlink(bundlePath);
 });
-const request = (body: unknown) => handle(new Request('https://test/ib-ranked', { method: 'POST', headers: { Authorization: 'Bearer token' }, body: JSON.stringify(body) }));
+// Clients send their rules version with every request.
+const request = (body: unknown) => handle(new Request('https://test/ib-ranked', { method: 'POST', headers: { Authorization: 'Bearer token' },
+  body: JSON.stringify(body && typeof body === 'object' ? { rules: RULES_VERSION, ...body } : body) }));
 
 test('Edge handler keeps transient database errors retryable and malformed input permanent', async () => {
   fixtures['rpc:ib_ranked_overview'] = { data: null, error: { code: '08006', message: 'Connection unavailable' } };
@@ -73,7 +76,7 @@ test('Edge retry checks persisted turns in SQL rather than comparing reordered J
   expect(res.status).toBe(200);
   expect(calls).toHaveLength(1);
   expect(calls[0]!.op).toBe('turn');
-  expect(calls[0]!.payload).toEqual({ index: 0, commands: [{ type: 'move', ids: ['unit'], to: { col: 1, row: 1 } }], fingerprint: '12345678' });
+  expect(calls[0]!.payload).toEqual({ rules: RULES_VERSION, index: 0, commands: [{ type: 'move', ids: ['unit'], to: { col: 1, row: 1 } }], fingerprint: '12345678' });
 });
 
 test('Edge resolves expiry and refuses to acknowledge an unpersisted turn', async () => {
@@ -134,4 +137,41 @@ test('Edge battle view validates the invite and refuses non-participants', async
   fixtures['rpc:ib_ranked_match_view'] = { data: battle, error: null };
   expect(await (await request({ action: 'match', id: 'abcdef' })).json()).toEqual({ battle });
   expect(calls.at(-1)).toEqual({ actor: user.id, m_id: 'abcdef' });
+});
+
+test('Edge tells outdated clients to update, and waits out a newer client during deployment', async () => {
+  const turn = { action: 'turn', id: 'ranked', index: 1, turn: { seat: 2, commands: [{ type: 'endTurn' }], fingerprint: '12345678' } };
+  for (const rules of [undefined, RULES_VERSION - 1]) {
+    for (const action of ['create', 'join', 'commit', 'reveal', 'turn']) {
+      const res = await request({ ...turn, action, scenario: 0, rules });
+      expect(res.status).toBe(426);
+      expect((await res.json()).error).toContain('update the app');
+    }
+  }
+  const newer = await request({ ...turn, rules: RULES_VERSION + 1 });
+  expect(newer.status).toBe(503);
+  expect((await newer.json()).error).toContain('being updated');
+  expect(calls).toHaveLength(0);
+  // Reads work on any version.
+  fixtures['rpc:ib_ranked_leaderboard'] = { data: { players: [], you: null }, error: null };
+  expect((await request({ action: 'leaderboard', rules: undefined })).status).toBe(200);
+  expect((await request({ action: 'leaderboard', rules: RULES_VERSION + 1 })).status).toBe(200);
+});
+
+test('Edge voids a match from older rules instead of replaying it, with no rating change', async () => {
+  const old = { ...match, guest_player: user.id, host_player: 'host', rules_version: RULES_VERSION - 1 };
+  fixtures.ib_matches = { data: old, error: null };
+  fixtures['rpc:ib_ranked_mutate'] = { data: { ...old, status: 'abandoned' }, error: null };
+  const res = await request({ action: 'turn', id: 'ranked', index: 1, turn: { seat: 2, commands: [{ type: 'endTurn' }], fingerprint: '12345678' } });
+  expect(res.status).toBe(409);
+  expect((await res.json()).error).toContain('started on an older version of the game and can\'t be continued');
+  expect(calls).toEqual([{ op: 'turn', actor: user.id, m_id: 'ranked', payload: { rules: RULES_VERSION } }]);
+  for (const action of ['join', 'commit']) expect((await request({ action, id: 'ranked', seat: 2, commitHash: 'a'.repeat(64) })).status).toBe(409);
+  // Leaving such a battle succeeds and shows it abandoned.
+  const resign = await request({ action: 'resign', id: 'ranked' });
+  expect(resign.status).toBe(200);
+  expect((await resign.json()).match.status).toBe('abandoned');
+  // A match from newer rules than this referee is retried, not voided.
+  fixtures['rpc:ib_ranked_mutate'] = { data: null, error: { code: 'IBRUL', message: 'Ranked battles are being updated; try again shortly' } };
+  expect((await request({ action: 'commit', id: 'ranked', seat: 2, commitHash: 'a'.repeat(64) })).status).toBe(503);
 });

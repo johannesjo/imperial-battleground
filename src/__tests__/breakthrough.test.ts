@@ -6,6 +6,7 @@ import { forecastAttack } from '../forecast';
 import { canDeploy, getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
 import { randomTerrain } from '../terrain';
 import type { GameState, GridRow, Square, Unit } from '../types';
+import { RULES_VERSION } from '../types';
 
 function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
   const state = createInitialState();
@@ -124,7 +125,7 @@ describe('advance edge cases', () => {
   test('replay snapshots reject advances no attack could have granted', () => {
     const guns = { ...createUnit('artillery', 1, 2), advance: { col: 0, row: 1 } };
     const state = field([[0, 0, guns], [2, 3, createUnit('infantry', 2, 2)]]);
-    expect(() => replayBattle({ version: 1, initial: state, commands: [], final: stateFingerprint(state) })).toThrow();
+    expect(() => replayBattle({ version: 2, rules: RULES_VERSION, initial: state, commands: [], final: stateFingerprint(state) })).toThrow();
   });
 });
 

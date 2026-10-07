@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from 'bun:test';
 import { battleStateLabel, formatDelta, getRankedClient, nextRank, profileSummary, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel, timeAgo } from '../ranked';
 import { commitDeployment, forgetFormation, storedFormation, submitTurn } from '../online-match';
 import { verifyFormation } from '../online-core';
+import { RULES_VERSION } from '../types';
 
 const mocks: Array<{ mockRestore(): void }> = [];
 afterEach(() => { for (const mock of mocks.splice(0)) mock.mockRestore(); });
@@ -21,6 +22,15 @@ test('temporary referee failures preserve the completed turn for retry', async (
     expect(error).toBeInstanceOf(RankedError);
     expect((error as RankedError).retryable).toBe(true);
   }
+});
+
+test('requests carry the rules version, and an outdated app stops instead of retrying', async () => {
+  endpoint({ error: 'This version of Imperial Battleground is out of date.' }, 426);
+  expect(await submitTurn('abcdef', 0, turn, true)).toBe('outdated');
+  const invoke = mocks[0] as unknown as { mock: { calls: Array<[string, { body: Record<string, unknown> }]> } };
+  expect(invoke.mock.calls[0]![1].body).toMatchObject({ action: 'turn', rules: RULES_VERSION, index: 0 });
+  try { await rankedRequest('commit'); throw new Error('Expected a failure'); }
+  catch (error) { expect(error).toMatchObject({ retryable: false, outdated: true }); }
 });
 
 test('illegal turns are rejected instead of retried forever', async () => {
