@@ -22,17 +22,20 @@ export interface HordeArmy {
   readonly pattern: readonly UnitType[];
   /** What victory over this army brings, shown before the battle is chosen. */
   readonly spoils: string;
+  readonly captured?: UnitType;
+  readonly experience?: number;
+  readonly cards?: number;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   line: { id: 'line', title: 'Line Regiments', description: 'A balanced army of foot, horse, and guns.',
-    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'Supply train: choose from four upgrades' },
+    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'Supply train: choose from four upgrades', cards: 4 },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders hunting exposed guns and flanks.',
-    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'Captured horses: a fresh cavalry regiment joins' },
-  battery: { id: 'battery', title: 'Grand Battery', description: 'Massed guns behind a thin infantry screen.',
-    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'Captured guns: a fresh field gun joins' },
+    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'Captured horses: a fresh cavalry regiment joins', captured: 'cavalry' },
+  battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin infantry screen.',
+    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'Captured guns: a fresh field gun joins', captured: 'artillery' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns with little support.',
-    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: 'Field promotions: +1 extra XP for deployed survivors' },
+    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: 'Field promotions: +1 extra XP for deployed survivors', experience: 1 },
 };
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
@@ -42,15 +45,18 @@ export interface HordePlan {
   readonly forced?: boolean;
 }
 
-export const FORCED_MARCH_REGIMENTS = 2;
+const FORCED_MARCH_REGIMENTS = 2;
+const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0));
+
+/** Extra enemy regiments a forced march would bring this wave; none once the enemy is at full strength. */
+export function forcedMarchRegiments(wave: number): number {
+  return enemyRegiments(wave, true) - enemyRegiments(wave);
+}
 
 /** Experience for each deployed survivor of the plan's battle. */
 export function hordeExperience(plan: HordePlan | undefined): number {
-  return 1 + (plan?.forced ? 1 : 0) + (plan?.army === 'columns' ? 1 : 0);
+  return 1 + (plan?.forced ? 1 : 0) + (plan ? HORDE_ARMIES[plan.army].experience ?? 0 : 0);
 }
-
-/** Captured horses and guns join beside the usual replacements. */
-const CAPTURED: Partial<Record<HordeArmyId, UnitType>> = { cavalry: 'cavalry', battery: 'artillery' };
 
 export interface HordeCard {
   readonly id: string;
@@ -85,18 +91,19 @@ function rested(unit: Unit): Unit {
 
 export function startHorde(random: () => number = Math.random): HordeRun {
   const run: HordeRun = { wave: 1, army: [], buffs: { power: { infantry: 0, cavalry: 0, artillery: 0 }, figures: 0 },
-    plan: { army: 'line', terrain: randomTerrain({ symmetric: false }, random) } };
+    // The opening battle is not chosen, so its ground is at least fair.
+    plan: { army: 'line', terrain: randomTerrain({ symmetric: true }, random) } };
   return { ...run, army: SCENARIOS[0]!.army.map(({ type, level }) => recruit(run, type, level)) };
 }
 
 /** Two different battles to march into next; often one of them is a forced march. */
-export function chooseHordeRoutes(random: () => number = Math.random): HordePlan[] {
+export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random): HordePlan[] {
   const armies = Object.keys(HORDE_ARMIES) as HordeArmyId[];
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
   return [
     { army: first, terrain: randomTerrain({ symmetric: false }, random) },
-    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...(random() < 0.5 ? { forced: true } : {}) },
+    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...(random() < 0.5 && forcedMarchRegiments(run.wave) ? { forced: true } : {}) },
   ];
 }
 
@@ -110,7 +117,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const types = HORDE_ARMIES[plan.army].pattern;
   // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
-  const size = Math.min(24, run.wave + 2 + (plan.forced ? FORCED_MARCH_REGIMENTS : 0));
+  const size = enemyRegiments(run.wave, plan.forced);
   const state = withTerrain(createDeploymentState({ name: `Horde wave ${run.wave}`, description: 'Survive the enemy army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
   const orders = run.buffs.orders ?? 0;
@@ -137,7 +144,7 @@ export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRu
       experience: (original.experience ?? 0) + (fought.has(original.id) ? experience : 0) })];
   });
   const lost = run.army.filter(original => !surviving.has(original.id));
-  const captured = run.plan && CAPTURED[run.plan.army];
+  const captured = run.plan && HORDE_ARMIES[run.plan.army].captured;
   const joining = [...Array.from({ length: run.plan?.forced ? 2 : 1 }, (_, i) => lost[i]?.type ?? 'infantry'), ...captured ? [captured] : []];
   return { ...run, army: [...army, ...joining.slice(0, Math.max(0, 24 - army.length)).map(type => recruit(run, type))] };
 }
@@ -158,7 +165,7 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
     [choices[i], choices[j]] = [choices[j]!, choices[i]!];
   }
   // Victory over a supply train widens the choice.
-  return choices.slice(0, run.plan?.army === 'line' ? 4 : 3);
+  return choices.slice(0, run.plan ? HORDE_ARMIES[run.plan.army].cards ?? 3 : 3);
 }
 
 /** The reward screen applies one chosen card before starting the next wave. */

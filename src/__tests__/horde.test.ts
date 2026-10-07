@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FORCED_MARCH_REGIMENTS, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, forcedMarchRegiments, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow } from '../types';
 import { confirmHandoff, endTurn } from '../actions';
 import { BattleRecording, replayBattle } from '../commands';
@@ -233,11 +233,16 @@ describe('horde battle plans', () => {
   });
 
   test('offers two different enemy armies, one of them sometimes a forced march', () => {
-    const forced = chooseHordeRoutes(sequence(0, 0, 0.1));
+    const run = { ...startHorde(), wave: 4 };
+    const forced = chooseHordeRoutes(run, sequence(0, 0, 0.1));
     expect(forced).toHaveLength(2);
     expect(forced[0]!.army).not.toBe(forced[1]!.army);
     expect(forced.map(plan => !!plan.forced)).toEqual([false, true]);
-    expect(chooseHordeRoutes(sequence(0.99)).some(plan => plan.forced)).toBe(false);
+    expect(chooseHordeRoutes(run, sequence(0.99)).some(plan => plan.forced)).toBe(false);
+    // Once the enemy is at full strength, a forced march would only be a free reward.
+    expect(forcedMarchRegiments(21)).toBe(1);
+    expect(forcedMarchRegiments(22)).toBe(0);
+    expect(chooseHordeRoutes({ ...run, wave: 22 }, sequence(0, 0, 0.1)).some(plan => plan.forced)).toBe(false);
   });
 
   test('a forced march brings more enemies, and double experience with an extra recruit', () => {
@@ -245,7 +250,7 @@ describe('horde battle plans', () => {
     const normal = createHordeBattle(chooseHordeRoute(run, plan));
     const forcedRun = chooseHordeRoute(run, { ...plan, forced: true });
     const forced = createHordeBattle(forcedRun);
-    expect(forced.p2Reserve).toHaveLength(normal.p2Reserve.length + FORCED_MARCH_REGIMENTS);
+    expect(forced.p2Reserve).toHaveLength(normal.p2Reserve.length + forcedMarchRegiments(1));
 
     const deployedId = forcedRun.army[0]!.id;
     const won = completeHordeWave(forcedRun, victory(placeDeployment(forced, deployedId, { col: 1, row: 0 })));

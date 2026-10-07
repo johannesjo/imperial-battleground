@@ -22,7 +22,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, HORDE_ARMIES, FORCED_MARCH_REGIMENTS } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -659,10 +659,11 @@ function showHordeRoutes() {
   hordeCamp.dataset.screen = 'route';
   document.getElementById('horde-choice')!.textContent = `Choose your next battle → Wave ${horde.wave}`;
   const cards = document.getElementById('horde-cards')!;
-  cards.replaceChildren(...chooseHordeRoutes().map(plan => {
+  delete cards.dataset.count;
+  const run = horde;
+  cards.replaceChildren(...chooseHordeRoutes(run).map(plan => {
     const army = HORDE_ARMIES[plan.army];
     const button = document.createElement('button');
-    button.classList.add('route-card');
     if (plan.forced) button.classList.add('forced-card');
     const title = document.createElement('strong'); title.textContent = army.title;
     const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
@@ -670,7 +671,7 @@ function showHordeRoutes() {
     button.append(title, terrainSketch(plan), description, spoils);
     if (plan.forced) {
       const march = document.createElement('em');
-      march.textContent = `Forced march: +${FORCED_MARCH_REGIMENTS} enemy regiments · +1 XP and an extra recruit`;
+      march.textContent = `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
       button.append(march);
     }
     button.onclick = () => {

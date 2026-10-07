@@ -34,7 +34,7 @@ export function randomTerrain(options: { symmetric: boolean }, random: () => num
   const squares = Array.from({ length: rows * GRID_COLS }, (_, i) => ({ row: Math.floor(i / GRID_COLS), col: i % GRID_COLS }));
   const count = weightedCount(options.symmetric ? FEATURE_WEIGHTS.slice(0, 4) : FEATURE_WEIGHTS, random);
   for (let placed = 0; placed < count; placed++) {
-    const [{ row, col }] = squares.splice(Math.floor(random() * squares.length), 1) as [{ row: number; col: number }];
+    const { row, col } = squares.splice(Math.floor(random() * squares.length), 1)[0]!;
     const terrain = feature(row, random);
     map[row]![col] = terrain;
     if (options.symmetric) map[GRID_ROWS - 1 - row]![GRID_COLS - 1 - col] = terrain;
