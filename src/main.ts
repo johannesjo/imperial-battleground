@@ -1,9 +1,9 @@
 // src/main.ts
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
-import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
+import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
+import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -13,7 +13,7 @@ import { loadArt } from './art';
 import { enemyArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
 import { BattleRecording, replayBattle, stateFingerprint } from './commands';
-import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
+import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
 import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
@@ -273,8 +273,10 @@ function computeSquarePreviews(): void {
       .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
     for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
     const deployed = regimentEntries().filter(e => !e.reserve).length;
-    setFeedback({ title: selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
-      summary: selected ? 'Tap a highlighted home tile to place this regiment. Rearrange freely before Ready.' : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
+    const placing = deployMode && selectedUnitIds.length > 1;
+    setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
+      summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
+        : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.` : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no actions.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
       tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
@@ -371,7 +373,7 @@ function setFeedback(feedback: Feedback) {
 function regimentEntries() {
   return state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
     .filter(entry => entry.unit.owner === state.currentPlayer)
-    .concat(getReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
+    .concat(sortedReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
 }
 function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): string[] {
   const { unit, position, reserve } = entry;
@@ -418,7 +420,8 @@ function updateArmyPanel() {
       if (button.isConnected) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     button.onclick = () => {
-      if (deployMode) clearSelection();
+      // Reserve regiments add to a reserve selection; anything else starts afresh.
+      if (deployMode && !reserve) clearSelection();
       handleAction(reserve ? { type: 'selectReserve', player: unit.owner, unitIndex: index }
         : { type: 'selectGrid', ...position, unitIndex: index });
     };
@@ -1143,6 +1146,15 @@ async function playOnlineTurns() {
   }
 }
 
+/** Tapping reserve troops builds a selection to deploy together; tapping one again drops it. */
+function toggleReserveSelection(index: number) {
+  const unit = sortedReserve(state, state.currentPlayer)[index];
+  const kept = deployMode ? selectedUnitIds : [];
+  const ids = !unit ? [] : kept.includes(unit.id) ? kept.filter(id => id !== unit.id) : [...kept, unit.id];
+  clearSelection();
+  selectedUnitIds = ids;
+  deployMode = ids.length > 0;
+}
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
@@ -1303,14 +1315,12 @@ function handleAction(action: GameAction) {
       battleSound.cue('cancel');
       state = resetDeployment(state); clearSelection();
     } else if (action.type === 'selectReserve' && action.player === state.currentPlayer) {
-      const unit = getReserve(state, state.currentPlayer)[action.unitIndex];
-      clearSelection();
-      if (unit) { selectedUnitIds = [unit.id]; deployMode = true; }
+      toggleReserveSelection(action.unitIndex);
     } else if (action.type === 'selectGrid') {
       const pos = { col: action.col, row: action.row };
       const unit = getSquare(state, pos)?.units[action.unitIndex];
       if (selectedUnitIds[0] && validMoves.some(p => samePos(p, pos)) && (deployMode || !unit)) {
-        animateDeployment(placeDeployment(state, selectedUnitIds[0], pos));
+        animateDeployment(deployMode ? placeDeployments(state, selectedUnitIds, pos) : placeDeployment(state, selectedUnitIds[0], pos));
       } else {
         clearSelection();
         if (unit?.owner === state.currentPlayer) { selectedUnitIds = [unit.id]; selectedSquares = [pos]; }
@@ -1323,18 +1333,9 @@ function handleAction(action: GameAction) {
 
   switch (action.type) {
     case 'selectReserve': {
-      if (action.player !== state.currentPlayer) break;
-      const reserve = getReserve(state, state.currentPlayer);
-      if (reserve.length === 0) break;
-
-      const reserveUnit = reserve[action.unitIndex];
-      if (!reserveUnit) break;
-      clearSelection();
-      deployMode = true;
-      selectedUnitIds = [reserveUnit.id];
-      selectedSquares = [];
-      validMoves = [];
-      validAttacks = [];
+      if (action.player !== state.currentPlayer || !sortedReserve(state, state.currentPlayer)[action.unitIndex]) break;
+      toggleReserveSelection(action.unitIndex);
+      if (!deployMode) break;
 
       const homeRow = getHomeRow(state.currentPlayer);
       for (let c = 0; c < GRID_COLS; c++) {
@@ -1352,12 +1353,12 @@ function handleAction(action: GameAction) {
       const pos: Position = { col: action.col, row: action.row };
 
       // If in deploy mode, try to deploy
-      if (deployMode && selectedUnitIds.length === 1) {
+      if (deployMode) {
         if (validMoves.some(m => m.col === pos.col && m.row === pos.row)) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
-          state = deployUnit(state, selectedUnitIds[0]!, pos);
+          state = deployUnits(state, selectedUnitIds, pos);
           clearSelection();
           const winner = checkWinCondition(state);
           if (winner) state = { ...state, phase: 'game-over', winner };
