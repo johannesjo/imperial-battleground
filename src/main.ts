@@ -532,11 +532,11 @@ document.getElementById('back-to-modes')!.onclick = () => {
   else playMenu.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)!.focus();
 };
 const help = document.getElementById('help') as HTMLDialogElement;
-document.getElementById('rules')!.onclick = () => help.showModal();
+for (const id of ['rules', 'menu-rules']) document.getElementById(id)!.onclick = () => help.showModal();
 document.getElementById('close-help')!.onclick = () => help.close();
 const privacy = document.getElementById('privacy') as HTMLDialogElement;
 const privacyFrame = document.getElementById('privacy-frame') as HTMLIFrameElement;
-for (const id of ['privacy-link', 'ranked-privacy']) document.getElementById(id)!.onclick = event => {
+for (const id of ['privacy-link', 'menu-privacy', 'ranked-privacy']) document.getElementById(id)!.onclick = event => {
   // The Android shell opens same-site links in its only WebView, which would discard the in-memory battle.
   if (Capacitor.getPlatform() !== 'android') return;
   event.preventDefault();
@@ -1454,6 +1454,9 @@ function draw(syncControls = true) {
     const choosingMode = state.phase === 'scenario-select' && !choosingMap;
     document.body.classList.toggle('choosing-modes', choosingMode);
     playMenu.hidden = !choosingMode;
+    const bestBadge = document.getElementById('horde-best-badge')!;
+    bestBadge.hidden = !bestHordeScore;
+    bestBadge.textContent = `Best run · ${bestHordeScore} wave${bestHordeScore === 1 ? '' : 's'}`;
     document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
     const stage = document.getElementById('stage')!;
     if (stage.hidden !== choosingMode) {
