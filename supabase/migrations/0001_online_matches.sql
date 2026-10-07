@@ -138,6 +138,9 @@ create policy ib_turns_insert on public.ib_turns for insert with check (
   player = auth.uid() and seat = public.ib_my_seat(match_id)
   and seat = (case when turn_index % 2 = 0 then 1 else 2 end));
 
+-- An earlier draft exposed ib_seat(m_id, p) to clients; the policies above no longer use it.
+drop function if exists public.ib_seat(text, uuid);
+
 -- ---------------------------------------------------------------------------
 -- Guards (RLS is row-level; these restrict which columns and transitions are allowed)
 -- ---------------------------------------------------------------------------
