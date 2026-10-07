@@ -525,7 +525,7 @@ function moveUnits(state, unitIds, from, to) {
 function resetPlayerUnits(state, player) {
   const grid = mapGrid(state, (sq) => ({
     ...sq,
-    units: sq.units.map((u) => u.owner === player ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 } : u)
+    units: sq.units.map((u) => u.owner === player ? { ...withoutAdvance(u), hasMoved: false, hasAttacked: false, movedSquares: 0 } : u)
   }));
   return { ...state, grid };
 }
@@ -654,11 +654,12 @@ function previewAttack(state, fromSquares, target, unitIds) {
   if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
     roleNotes.push("Cavalry cannot charge into a farmhouse.");
   const bombardment = pools.filter((p) => p.type === "artillery").reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
-  const eliteDefenders = defenders.filter(isElite).length;
-  if (bombardment && eliteDefenders === defenders.length)
-    roleNotes.push("Bombardment: Elite regiments hold their ground.");
+  const holds = (u) => isElite(u) || targetTerrain === "farmhouse" && u.type === "infantry";
+  const steady = defenders.filter(holds).length;
+  if (bombardment && steady === defenders.length)
+    roleNotes.push(targetTerrain === "farmhouse" ? "Bombardment: the farmhouse garrison holds its ground." : "Bombardment: Elite regiments hold their ground.");
   else if (bombardment)
-    roleNotes.push(`Bombardment: 40+ gun damage forces ${eliteDefenders ? "non-Elite " : ""}survivors back after one figure lost, if their rear square has room.`);
+    roleNotes.push(`Bombardment: 40+ gun damage forces ${steady ? targetTerrain === "farmhouse" ? "the other " : "non-Elite " : ""}survivors back after one figure lost; with no room behind, they are cornered and lose another.`);
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter((u) => u.type !== "artillery").reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -749,7 +750,7 @@ function attackSquare(state, fromSquares, target, unitIds) {
     newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col ? { ...sq, units: sq.units.map((u) => u.id === unit.id ? { ...u, level, wounds: 0, shaken: true } : u) } : sq) } : removeUnitFromSquare(newState, target, unit.id);
     cornered.push(unit.id);
   }
-  const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers.filter((u) => u.type !== "artillery" && plan.attackerSquares.some((p) => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 && getSquare(newState, p)?.units.some((v) => v.id === u.id))).map((u) => u.id);
+  const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers.filter((u) => u.type !== "artillery" && canEnterTerrain(newState, target, u) && plan.attackerSquares.some((p) => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 && getSquare(newState, p)?.units.some((v) => v.id === u.id))).map((u) => u.id);
   if (advanceIds.length)
     newState = { ...newState, grid: mapGrid(newState, (sq) => sq.units.some((u) => advanceIds.includes(u.id)) ? { ...sq, units: sq.units.map((u) => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
   return {

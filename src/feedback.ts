@@ -50,7 +50,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} total strength. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
       ? `${first.hasMoved ? 'Line disrupted.' : 'Hold line: −6 frontal cavalry damage.'} Move 1 OR fire. ${remainingHealth(first)} health.`
-      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods.' : 'Exploit openings: move 1 + charge, or move 2. Flank steady musketeers.'
+      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 + charge, or move 2. Flank steady musketeers.'
       : 'Pressure the line: 6 / 20 / 6 per gun. 40+ gun damage can force a retreat.') : '';
   return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
@@ -111,7 +111,7 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       const unit = oldUnits.find(u => u.id === d.unitId)!;
       const destination = after.grid.flat().find(sq => sq.units.some(u => u.id === d.unitId));
       const retreated = destination && coordinate(destination.position) !== coordinate(result.targetSquare);
-      return `${UNIT_NAMES[unit.type]}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}`;
+      return `${UNIT_NAMES[unit.type]}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}${result.cornered?.includes(d.unitId) ? '; cornered with no room to fall back' : ''}`;
     });
     return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
   }

@@ -3,7 +3,7 @@ import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Uni
 import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
-import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canFitInSquare } from './rules';
+import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
 import { troopPowerBonus } from './horde';
 
 function mapGrid(
@@ -118,7 +118,7 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
     ...sq,
     units: sq.units.map(u =>
       u.owner === player
-        ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 }
+        ? { ...withoutAdvance(u), hasMoved: false, hasAttacked: false, movedSquares: 0 }
         : u
     ),
   }));
@@ -246,9 +246,10 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
-  const eliteDefenders = defenders.filter(isElite).length;
-  if (bombardment && eliteDefenders === defenders.length) roleNotes.push('Bombardment: Elite regiments hold their ground.');
-  else if (bombardment) roleNotes.push(`Bombardment: 40+ gun damage forces ${eliteDefenders ? 'non-Elite ' : ''}survivors back after one figure lost, if their rear square has room.`);
+  const holds = (u: Unit) => isElite(u) || (targetTerrain === 'farmhouse' && u.type === 'infantry');
+  const steady = defenders.filter(holds).length;
+  if (bombardment && steady === defenders.length) roleNotes.push(targetTerrain === 'farmhouse' ? 'Bombardment: the farmhouse garrison holds its ground.' : 'Bombardment: Elite regiments hold their ground.');
+  else if (bombardment) roleNotes.push(`Bombardment: 40+ gun damage forces ${steady ? targetTerrain === 'farmhouse' ? 'the other ' : 'non-Elite ' : ''}survivors back after one figure lost; with no room behind, they are cornered and lose another.`);
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -337,7 +338,7 @@ export function attackSquare(
 
   // Clearing the square lets the line troops that attacked it advance into it this turn.
   const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers
-    .filter(u => u.type !== 'artillery' && plan.attackerSquares.some(p => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 &&
+    .filter(u => u.type !== 'artillery' && canEnterTerrain(newState, target, u) && plan.attackerSquares.some(p => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 &&
       getSquare(newState, p)?.units.some(v => v.id === u.id)))
     .map(u => u.id);
   if (advanceIds.length) newState = { ...newState, grid: mapGrid(newState, sq => sq.units.some(u => advanceIds.includes(u.id))

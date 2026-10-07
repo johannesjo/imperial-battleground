@@ -105,6 +105,29 @@ describe('advance after combat', () => {
   });
 });
 
+describe('advance edge cases', () => {
+  test('cavalry clearing a farmhouse is not offered an advance it cannot take', () => {
+    const rider = createUnit('cavalry', 1, 5), garrison = { ...createUnit('infantry', 2, 1), wounds: 30 };
+    const state = field([[1, 0, rider], [1, 1, garrison]], [[1, 1, 'farmhouse']]);
+    expect(attackSquare(state, [{ col: 1, row: 0 }], { col: 1, row: 1 }).attackResult.advanceIds).toEqual([]);
+  });
+  test("an unused advance never limits the opponent's moves while previewing their reply", () => {
+    const musketeer = createUnit('infantry', 2, 5);
+    let state: GameState = { ...field([[1, 1, musketeer], [0, 1, createUnit('infantry', 1, 1)]]), currentPlayer: 2 };
+    state = attackSquare(state, [{ col: 1, row: 1 }], { col: 0, row: 1 }).state;
+    expect(unitAt(state, musketeer.id)!.advance).toEqual({ col: 0, row: 1 });
+    // flagExposed looks ahead with the other army to move, then hands the turn back.
+    const lookahead = endTurn({ ...state, currentPlayer: 1 });
+    expect(unitAt(lookahead, musketeer.id)!.advance).toBeUndefined();
+    expect(getValidMoves(lookahead, unitAt(lookahead, musketeer.id)!, { col: 1, row: 1 })).toContainEqual({ col: 1, row: 0 });
+  });
+  test('replay snapshots reject advances no attack could have granted', () => {
+    const guns = { ...createUnit('artillery', 1, 2), advance: { col: 0, row: 1 } };
+    const state = field([[0, 0, guns], [2, 3, createUnit('infantry', 2, 2)]]);
+    expect(() => replayBattle({ version: 1, initial: state, commands: [], final: stateFingerprint(state) })).toThrow();
+  });
+});
+
 describe('farmhouses', () => {
   test('only musketeers may enter a farmhouse; cavalry cannot ride through it', () => {
     const infantry = createUnit('infantry', 1, 2), cavalry = createUnit('cavalry', 1, 2);

@@ -122,7 +122,10 @@ function validSnapshot(value: unknown): value is GameState {
     && position(sq.position) && sq.position.row === r && sq.position.col === c
     && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill', 'farmhouse'].includes(sq.terrain)))
     && Array.isArray(sq.units) && sq.units.length <= 3 && units(sq.units)
-    && new Set(sq.units.map(u => u.owner)).size <= 1)) && units(value.p1Reserve, 1) && units(value.p2Reserve, 2);
+    && new Set(sq.units.map(u => u.owner)).size <= 1
+    // An advance is only ever offered to the mover's line troops, into an adjacent square.
+    && sq.units.every(u => !u.advance || (u.owner === value.currentPlayer && u.type !== 'artillery'
+      && Math.abs(u.advance.col - c) + Math.abs(u.advance.row - r) === 1)))) && units(value.p1Reserve, 1) && units(value.p2Reserve, 2);
 }
 
 /** Replays are validated from the initial snapshot; no client-supplied outcome is trusted. */

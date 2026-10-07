@@ -37,7 +37,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
     if (distance === 2) return 'Two-square march: cavalry cannot charge this turn.';
     if (state.actionPoints === 0) return 'Cavalry moves one square, but no attack orders remain.';
     const targets = getValidAttacks(after, to, unit.id);
-    const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods.';
+    const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });
   if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
