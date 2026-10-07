@@ -10,6 +10,7 @@ import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { loadArt } from './art';
+import { enemyArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
 import { BattleRecording, replayBattle, stateFingerprint } from './commands';
 import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
@@ -625,6 +626,8 @@ function showHordeCamp() {
     if (card.id === 'guard-cavalry') button.classList.add('guard-card');
     const title = document.createElement('strong'); title.textContent = card.title;
     const description = document.createElement('span'); description.textContent = card.description;
+    const art = upgradeArt(card.id);
+    if (art) button.append(art);
     button.append(title, description);
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'reward') return;
@@ -668,7 +671,9 @@ function showHordeRoutes() {
     const title = document.createElement('strong'); title.textContent = army.title;
     const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
     const spoils = document.createElement('b'); spoils.textContent = `Spoils: ${army.spoils}`;
-    button.append(title, terrainSketch(plan), description, spoils);
+    const visuals = document.createElement('div'); visuals.className = 'route-visuals';
+    visuals.append(enemyArt(plan.army), terrainSketch(plan));
+    button.append(visuals, title, description, spoils);
     if (plan.forced) {
       const march = document.createElement('em');
       march.textContent = `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
