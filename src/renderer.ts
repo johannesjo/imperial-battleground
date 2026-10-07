@@ -261,6 +261,7 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
     const facing = moving ? troopFacing(dx, dy, forward) : forward;
     drawRegiment(ctx, unit.type, player, x, cy, size, facing, unit.level, undefined,
       moving ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined, undefined, flairOf(unit));
+    drawRankBadge(ctx, unit, x, cy, size);
     if (selectedUnitIds.includes(unit.id)) {
       const bounds = regimentBounds(unit.type, player, size, facing, unit.level);
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 2;
@@ -684,14 +685,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     }
     ctx.globalAlpha = pose.opacity;
     const hpY = Math.min(gridTop + cellSize * GRID_ROWS * rc.groundScale - 7, cy + size * 0.43);
-    if ((unit.experience ?? 0) >= VETERAN_XP) {
-      const guard = isGuard(unit);
-      ctx.font = monoFont(guard ? 12 : 9, 'bold'); ctx.textAlign = 'center';
-      ctx.fillStyle = guard ? '#ffd36e' : '#ffe1a0'; ctx.strokeStyle = guard ? '#4a1414' : '#18231e'; ctx.lineWidth = 3;
-      const rank = guard ? '♛' : isElite(unit) ? '★★' : '★';
-      ctx.strokeText(rank, cx + size * 0.36, cy - size * 0.3);
-      ctx.fillText(rank, cx + size * 0.36, cy - size * 0.3);
-    }
+    drawRankBadge(ctx, unit, cx, cy, size);
     if (unit.level > 0 && unit.wounds) {
       ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       ctx.fillStyle = '#251e17'; ctx.fillRect(cx - 16, hpY - 1, 32, 11);
@@ -703,6 +697,17 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     }
     ctx.restore();
   }
+}
+
+/** Veterans earn a star, Elites two, and the Guard a crown — on the field and in reserve alike. */
+function drawRankBadge(ctx: CanvasRenderingContext2D, unit: Unit, cx: number, cy: number, size: number): void {
+  if ((unit.experience ?? 0) < VETERAN_XP) return;
+  const guard = isGuard(unit);
+  ctx.font = monoFont(guard ? 12 : 9, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = guard ? '#ffd36e' : '#ffe1a0'; ctx.strokeStyle = guard ? '#4a1414' : '#18231e'; ctx.lineWidth = 3;
+  const rank = guard ? '♛' : isElite(unit) ? '★★' : '★';
+  ctx.strokeText(rank, cx + size * 0.36, cy - size * 0.3);
+  ctx.fillText(rank, cx + size * 0.36, cy - size * 0.3);
 }
 
 /** Each line begins at a participating regiment, never at an entire selected tile. */
