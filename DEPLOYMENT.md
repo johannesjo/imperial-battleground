@@ -34,6 +34,55 @@ bun test
 bun run build
 ```
 
+## Supabase backend
+
+`.github/workflows/supabase.yml` deploys the online backend whenever files under
+`supabase/` (or the workflow and its migration runner) change on `main`. It runs
+the same checks as the Pages build in a job without secrets, then, only for
+`main` (manual runs from other branches stop after the checks):
+
+1. **Applies migrations** with `scripts/apply-migrations.ts`: every
+   `supabase/migrations/NNNN_*.sql` the database hasn't run yet, in order, each
+   in one transaction together with its history row in
+   `ib_private.schema_migrations` (a schema the Data API doesn't expose). The
+   live project already has this history (0001–0004), so the runner applies
+   only files after those. On a database without the history, the first run
+   records migrations applied by other means (detected by an object each one
+   creates) and applies the rest. Applied migrations are immutable: editing one
+   fails the run with a checksum error, so add a new migration instead. Files
+   may not contain psql meta-commands or their own `begin`/`commit`. A failing
+   migration rolls back completely and stops the deployment.
+2. **Deploys `ib-ranked`** with the Supabase CLI (pinned version), only after
+   its migrations succeeded. A re-run after a failed deploy skips the applied
+   migrations and retries the deploy.
+
+Each secret is given only to the step that uses it, and the deploy job installs
+no dependencies. The Pages workflow ships the web client independently, so
+keep new clients tolerant of an older `ib-ranked` (as they are today) or
+deploy the backend first.
+
+`supabase db push` is not used: the project is shared with 7 Seconds, whose
+migration history the CLI would reject as unknown versions.
+
+Add two repository (or `supabase-production` environment) secrets under
+**Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `SUPABASE_DB_URL` | Dashboard → **Connect** → **Session pooler** connection string, with the database password filled in. GitHub runners have no IPv6, so the direct `db.<ref>.supabase.co` host does not work. |
+| `SUPABASE_ACCESS_TOKEN` | A personal access token from Supabase **Account → Access Tokens**, used to deploy the function. |
+
+Without them the workflow fails at "Check deployment secrets". Restrict the
+`supabase-production` environment's deployment branches to `main` as a second
+guard. To review
+first, run the workflow manually from the Actions tab with **dry run** checked:
+it lists pending migrations and changes nothing. For approval before each
+deployment, add required reviewers to the `supabase-production` environment.
+
+Local equivalent: `SUPABASE_DB_URL=… bun run db:migrate -- --dry-run`, then
+without `--dry-run`, then `supabase functions deploy ib-ranked --project-ref
+puoxmqovckvfoqyihasl`.
+
 ## itch.io
 
 - Game: https://johannesjo.itch.io/imperial-battleground

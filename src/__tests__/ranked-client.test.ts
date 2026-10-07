@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { getRankedClient, RankedError, rankedRequest } from '../ranked';
+import { battleStateLabel, formatDelta, getRankedClient, nextRank, profileSummary, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel, timeAgo } from '../ranked';
 import { commitDeployment, forgetFormation, storedFormation, submitTurn } from '../online-match';
 import { verifyFormation } from '../online-core';
 
@@ -71,4 +71,62 @@ test('opposite ranked seats on one device keep independent sealed formations', a
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('rank titles follow rating bands; new commanders start as Sergeant', () => {
+  expect([999, 1050, 1200, 1249, 1250, 1350, 1450, 1550, 1700, 1850, 2400].map(rankTitle))
+    .toEqual(['Recruit', 'Corporal', 'Sergeant', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Colonel', 'General', 'Marshal', 'Marshal']);
+});
+
+test('rank progress names the next title, and Marshals have none', () => {
+  expect(nextRank(1200)).toEqual({ title: 'Lieutenant', needed: 50 });
+  expect(nextRank(1000)).toEqual({ title: 'Corporal', needed: 50 });
+  expect(nextRank(1849)).toEqual({ title: 'Marshal', needed: 1 });
+  expect(nextRank(1850)).toBeNull();
+});
+
+test('result times are relative for the first month', () => {
+  const now = Date.parse('2026-10-07T12:00:00Z');
+  expect(['2026-10-07T11:59:40Z', '2026-10-07T11:15:00Z', '2026-10-07T09:00:00Z', '2026-10-04T12:00:00Z'].map(iso => timeAgo(iso, now)))
+    .toEqual(['just now', '45 min ago', '3 h ago', '3 d ago']);
+  expect(timeAgo('not a date', now)).toBe('');
+  expect(timeAgo('2026-01-02T12:00:00Z', now)).toContain('2026');
+});
+
+test('rating changes are signed for display', () => {
+  expect([formatDelta(16), formatDelta(-12), formatDelta(0)]).toEqual(['+16', '\u221212', '0']);
+});
+
+test('battle and result labels speak from the player\'s side', () => {
+  const battle = { id: 'abcdef', scenario: 0, status: 'active' };
+  expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true })).toBe('Your move · deploy');
+  expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true, sealed: true })).toBe('Your move · reveal formation');
+  expect(battleStateLabel({ ...battle, state: 'expired' })).toBe('Idle limit reached · resolving');
+  expect(battleStateLabel({ ...battle, state: 'their_turn' })).toBe('Opponent’s turn');
+  expect(battleStateLabel({ ...battle, status: 'host_won' })).toBe('host won'); // older backend without states
+  const result = { match_id: 'abcdef', scenario: 1, opponent: 'Rival', won: true, delta: 18, reason: 'resign' as const, finished_at: '' };
+  expect(resultLabel(result)).toBe('Won by resignation vs Rival · +18');
+  expect(resultLabel({ ...result, won: false, delta: -9, reason: 'timeout', opponent: null })).toBe('Lost on time vs a former commander · \u22129');
+  expect(resultLabel({ ...result, won: false, delta: -9 })).toBe('Resigned vs Rival · \u22129');
+  expect(resultLabel({ ...result, reason: 'battle' })).toBe('Victory vs Rival · +18');
+  expect(profileSummary({ display_name: 'Me', rating: 1310, games: 12, wins: 8, losses: 4, rank: 3, peak_rating: 1342 }))
+    .toBe('Lieutenant · 1310 Elo · #3 · 8W 4L · peak 1342');
+});
+
+test('ranked battle note shows the opponent and stakes, then the rated result', () => {
+  expect(rankedBattleNote(null).tone).toBeNull();
+  const opponent = { display_name: 'Rival', rating: 1400, games: 30, wins: 20, losses: 10 };
+  const view = { seat: 1 as const, status: 'active', opponent, stakes: { win: 24, loss: -8 }, result: null };
+  expect(rankedBattleNote(view).text).toBe('Ranked · Win +24 / Loss \u22128 · vs Rival (1400)');
+  expect(rankedBattleNote({ ...view, stakes: { win: 0, loss: -31 } }).text).toBe('Ranked · Win 0 / Loss \u221231 · vs Rival (1400)');
+  // The live status can be newer than the fetched view: never show stakes for a finished battle.
+  expect(rankedBattleNote(view, 'guest_won')).toEqual({ tone: null, text: 'Ranked · Battle over · rating updating…' });
+  expect(rankedBattleNote(view, 'guest_won', false).text).toBe('Ranked · Battle over · open Ranked for your rating');
+  expect(rankedBattleNote(view, 'abandoned').text).toBe('Ranked · Abandoned · no rating change');
+  expect(rankedBattleNote({ ...view, expired: true, stakes: null }).text).toBe('Ranked · Idle limit reached · resolving');
+  const finished = { ...view, stakes: null, result: { won: true, reason: 'battle' as const, delta: 24, rating: 1224, rank: 7 } };
+  expect(rankedBattleNote(finished)).toEqual({ tone: 'win', text: 'Victory · +24 Elo · now 1224 (Sergeant, #7)' });
+  const resigned = { ...finished, result: { won: false, reason: 'resign' as const, delta: -8, rating: 1192, rank: null } };
+  expect(rankedBattleNote(resigned)).toEqual({ tone: 'loss', text: 'Resigned · \u22128 Elo · now 1192 (Sergeant)' });
+  expect(rankedBattleNote({ ...view, status: 'abandoned', stakes: null }).text).toBe('Ranked · Abandoned · no rating change');
 });
