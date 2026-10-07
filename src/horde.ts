@@ -84,7 +84,7 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] };
 }
 
-function rested(unit: Unit): Unit {
+function rested({ shaken: _, advance: __, ...unit }: Unit): Unit {
   return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }

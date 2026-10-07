@@ -17,7 +17,8 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
   return { ...plan, retreatGhosts, unitDamage: outcome.unitDamage,
     healthDamage: outcome.damagePoints,
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
-    retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [] };
+    retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [],
+    corneredCount: outcome.cornered?.length ?? 0, advanceIds: outcome.advanceIds ?? [] };
 }
 
 /** Simulate the actual order without mutating the battle, including group capacity. */
@@ -31,6 +32,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   const distance = from ? Math.abs(to.col - from.col) + Math.abs(to.row - from.row) : 0;
   const notes = units.map(unit => {
     if (!from) return 'Reinforcements can act next turn.';
+    if (unit.advance) return 'Advance into the cleared square. It cannot attack again this turn.';
     if (unit.type !== 'cavalry') return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
     if (distance === 2) return 'Two-square march: cavalry cannot charge this turn.';
     if (state.actionPoints === 0) return 'Cavalry moves one square, but no attack orders remain.';
@@ -40,6 +42,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   });
   if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
   if (getSquare(after, to)?.terrain === 'woods') notes.push('Woods reduce incoming damage by 4 per shot.');
+  if (getSquare(after, to)?.terrain === 'village') notes.push('Village garrison: incoming damage −6 per shot, and it never breaks.');
   const wins = checkWinCondition(after) === state.currentPlayer;
   const exposed = !wins && flagExposed(after, state.currentPlayer);
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);

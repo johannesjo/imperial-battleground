@@ -11,6 +11,8 @@ export const coordinate = (p: Position) => `${String.fromCharCode(65 + p.col)}${
 export const armyName = (player: number) => player === 1 ? 'Blue army' : 'Red army';
 
 export function attackRestriction(unit: Unit, from: Position, target?: Position): string | null {
+  if (unit.advance) return `Victorious: may advance into ${coordinate(unit.advance)} this turn.`;
+  if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.hasAttacked) return 'Already acted: wait until next turn.';
   if (unit.hasMoved && unit.type !== 'cavalry') return `${UNIT_NAMES[unit.type]} moved: they cannot move and fire in the same turn.`;
   if (unit.hasMoved && unit.movedSquares > 1) return 'Cavalry moved two squares: no charge this turn.';
@@ -35,6 +37,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −4 per shot. Movement is unchanged.`);
     if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +4 per shot. Other troops receive no bonus.`);
+    if (terrain === 'village') reasons.push(`Village at ${coordinate(pos)}: incoming damage −6 per shot. The garrison never breaks.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
   const together = positions.every(p => p.col === positions[0]?.col && p.row === positions[0]?.row);
@@ -78,13 +81,15 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     const blocked = attackRestriction(unit, from, target);
     if (blocked) reasons.push(`Excluded ${UNIT_NAMES[unit.type]} at ${coordinate(from)}: ${blocked}`);
   }
-  reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}.`
+  reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment(s) to ${plan.retreats.map(coordinate).join(', ')}, shaken next turn.`
     : 'No fallback: a survivor must lose two figures (one under bombardment) and have space in its rear square.');
+  if (plan.corneredCount) reasons.push(`Cornered: ${plan.corneredCount} regiment(s) have no room to fall back and lose one more figure.`);
+  if (plan.advanceIds.length) reasons.push('The square is cleared: the adjacent attacking musketeers and cavalry may advance into it this turn.');
   reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after the entire square is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 order`,
-    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${plan.retreatCount ? `${plan.retreatCount} fall back` : 'no fallback'}`,
+    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`].filter(Boolean).join(' · ') || 'no fallback'}`,
     reasons, tags };
 }
 

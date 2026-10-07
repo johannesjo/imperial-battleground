@@ -44,8 +44,9 @@ describe('terrain and exact forecasts', () => {
       const forecast = forecastAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
       const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
       expect(forecast.unitDamage).toEqual(result.attackResult.unitDamage);
-      expect(forecast.healthDamage).toBe(80);
-      expect(forecast.casualties).toBe(2);
+      // Cornered: the wounded third figure (32 health left) falls as well.
+      expect(forecast.healthDamage).toBe(blocked ? 112 : 80);
+      expect(forecast.casualties).toBe(blocked ? 3 : 2);
       expect(forecast.retreatCount).toBe(blocked ? 0 : 1);
       expect(forecast.retreats).toEqual(result.attackResult.retreats ?? []);
       expect(forecast.retreatGhosts).toHaveLength(blocked ? 0 : 1);
@@ -176,7 +177,7 @@ describe('distinct battlefield roles', () => {
     const forecast = forecastAttack(field([[1, 0, guns], [1, 2, elite], [1, 2, createUnit('infantry', 2, 3)]]), [{ col: 1, row: 0 }], { col: 1, row: 2 });
     expect(forecast.roleNotes.join(' ')).toContain('forces non-Elite survivors back');
   });
-  test('bombardment pushes a wounded survivor and breaks its held line; blocked fallback stays put', () => {
+  test('bombardment pushes a wounded survivor and breaks its held line; a cornered survivor loses a figure', () => {
     const guns = createUnit('artillery', 1, 3), enemy = createUnit('infantry', 2, 3);
     for (const blocked of [false, true]) {
       const placements: Array<[number, number, Unit]> = [[1, 0, guns], [1, 2, enemy]];
@@ -184,12 +185,12 @@ describe('distinct battlefield roles', () => {
       const state = field(placements), sources = [{ col: 1, row: 0 }], target = { col: 1, row: 2 };
       const forecast = forecastAttack(state, sources, target);
       const result = attackSquare(state, sources, target);
-      expect(forecast.healthDamage).toBe(60);
-      expect(forecast.casualties).toBe(1);
+      expect(forecast.healthDamage).toBe(blocked ? 80 : 60);
+      expect(forecast.casualties).toBe(blocked ? 2 : 1);
       expect(forecast.retreatMoves).toEqual(blocked ? [] : [{ unitId: enemy.id, to: { col: 1, row: 3 } }]);
       expect(result.attackResult.retreatMoves).toEqual(forecast.retreatMoves);
       const survivor = result.state.grid.flat().flatMap(sq => sq.units).find(u => u.id === enemy.id)!;
-      expect(survivor).toMatchObject({ level: 2, wounds: 20, hasMoved: !blocked });
+      expect(survivor).toMatchObject(blocked ? { level: 1, wounds: 0, hasMoved: false, shaken: true } : { level: 2, wounds: 20, hasMoved: true, shaken: true });
     }
   });
   test('light distant cannon fire cannot trigger bombardment from a pre-existing wound', () => {

@@ -161,7 +161,7 @@ function recalcMoves(): void {
     const onlyId = selectedUnitIds[0]!;
     const onlySq = selectedSquares[0]!;
     const onlyUnit = getSquare(state, onlySq)?.units.find(u => u.id === onlyId);
-    validMoves = onlyUnit && !onlyUnit.hasMoved ? getValidMoves(state, onlyUnit, onlySq) : [];
+    validMoves = onlyUnit ? getValidMoves(state, onlyUnit, onlySq) : [];
     return;
   }
   // Multi-unit: only if all from same square
@@ -399,8 +399,8 @@ function updateArmyPanel() {
     const orders = availableOrders(entry);
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = !reserve && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
+    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
@@ -655,8 +655,9 @@ function terrainSketch(plan: HordePlan): HTMLElement {
 }
 function terrainSummary(plan: HordePlan): string {
   const count = (terrain: string) => plan.terrain.flat().filter(t => t === terrain).length;
-  const woods = count('woods'), hills = count('hill');
-  const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`].filter(Boolean);
+  const woods = count('woods'), hills = count('hill'), villages = count('village');
+  const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`,
+    villages && `${villages} village${villages === 1 ? '' : 's'}`].filter(Boolean);
   return parts.length ? parts.join(', ') : 'Open field';
 }
 function showHordeRoutes() {

@@ -38,7 +38,9 @@ function validCommand(value: unknown): value is BattleCommand {
 export function stateFingerprint(state: GameState): string {
   const unit = (u: Unit) => [u.id, u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares,
     ...(u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined
-      ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : [])];
+      ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : []),
+    // Appended only when set, so fingerprints of earlier battles are unchanged.
+    ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : [])];
   // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
@@ -112,12 +114,13 @@ function validSnapshot(value: unknown): value is GameState {
         || (u.experience !== undefined && !integer(u.experience, 0, Number.MAX_SAFE_INTEGER))
         || (u.maxLevel !== undefined && !integer(u.maxLevel, Number(u.level), 5))
         || (u.powerBonus !== undefined && !integer(u.powerBonus, 0, Number.MAX_SAFE_INTEGER))
-        || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)) return false;
+        || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)
+        || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance))) return false;
     seen.add(u.id); return true;
   });
   return value.grid.every((row, r) => Array.isArray(row) && row.length === 3 && row.every((sq, c) => object(sq)
     && position(sq.position) && sq.position.row === r && sq.position.col === c
-    && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill'].includes(sq.terrain)))
+    && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill', 'village'].includes(sq.terrain)))
     && Array.isArray(sq.units) && sq.units.length <= 3 && units(sq.units)
     && new Set(sq.units.map(u => u.owner)).size <= 1)) && units(value.p1Reserve, 1) && units(value.p2Reserve, 2);
 }

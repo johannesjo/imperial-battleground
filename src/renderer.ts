@@ -320,10 +320,12 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const lines = planned ? [`${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : 'HOLD'}`]
-      : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, `${preview.retreatCount ? `${preview.retreatCount} fall back` : 'No fallback'}`];
+    const lines = planned ? [`${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`]
+      : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
+        preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −4 dmg'
+      : preview.terrainNotes?.some(n => n.startsWith('Village')) ? 'Cover −6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +4 dmg'
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
@@ -517,6 +519,23 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
               radius * (0.16 + (leaf % 3) * 0.07), 0, Math.PI * 2); ctx.fill();
           }
         }
+      } else if (terrain === 'village') {
+        // Cottages line the edges like the groves do, leaving the square's middle for the garrison.
+        const yard = ctx.createRadialGradient(x + cellSize / 2, y + cellSize / 2, 0, x + cellSize / 2, y + cellSize / 2, cellSize * 0.62);
+        yard.addColorStop(0, '#8a744e38'); yard.addColorStop(1, '#8a744e00');
+        ctx.fillStyle = yard; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+        ctx.strokeStyle = '#b39a6a55'; ctx.lineWidth = Math.max(2, cellSize * 0.03);
+        ctx.beginPath(); ctx.moveTo(x + cellSize * 0.04, y + cellSize * 0.55); ctx.quadraticCurveTo(x + cellSize * 0.5, y + cellSize * 0.47, x + cellSize * 0.96, y + cellSize * 0.58); ctx.stroke();
+        const houses: Array<[number, number, number]> = [[0.13, 0.2, 0], [0.24, 0.3, 1], [0.1, 0.72, 2], [0.86, 0.22, 1], [0.78, 0.33, 0], [0.88, 0.7, 2], [0.76, 0.8, 1]];
+        for (const [hx, hy, kind] of houses) {
+          const w = cellSize * (0.09 + kind * 0.012), h = w * 0.62, left = x + cellSize * hx - w / 2, top = y + cellSize * hy;
+          ctx.fillStyle = '#1b1a1440'; ctx.fillRect(left + w * 0.15, top + h * 0.3, w, h);
+          ctx.fillStyle = ['#d8c8a2', '#cbb38a', '#e1d4b2'][kind]!; ctx.fillRect(left, top, w, h);
+          ctx.fillStyle = '#4a3a2a'; ctx.fillRect(left + w * 0.4, top + h * 0.45, w * 0.2, h * 0.55);
+          ctx.fillStyle = ['#8e3b2b', '#6f4a33', '#9a5236'][kind]!;
+          ctx.beginPath(); ctx.moveTo(left - w * 0.1, top); ctx.lineTo(left + w * 0.5, top - h * 0.75); ctx.lineTo(left + w * 1.1, top); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = '#2b1d1488'; ctx.lineWidth = 1; ctx.stroke();
+        }
       } else if (terrain === 'hill') {
         ctx.save(); ctx.translate(x, y); ctx.scale(cellSize, cellSize);
         // Feathered relief sits over the continuous grass, without a cut-out silhouette
@@ -567,8 +586,8 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
     ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillStyle = '#14231e99'; roundRect(ctx, left.x + 4, left.y + 4, 22, 15, 3); ctx.fill();
     ctx.fillStyle = '#e3dfbd'; ctx.fillText(coordinate(square.position), left.x + 8, left.y + 7);
-    if (square.terrain === 'woods' || square.terrain === 'hill') {
-      const label = square.terrain === 'woods' ? 'WOODS −4' : 'HILL +4';
+    if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'village') {
+      const label = square.terrain === 'woods' ? 'WOODS −4' : square.terrain === 'hill' ? 'HILL +4' : 'VILLAGE −6';
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
       const w = ctx.measureText(label).width;
       ctx.fillStyle = '#17251ecc'; ctx.fillRect(right.x - w - 8, right.y + 3, w + 5, 13);
@@ -636,7 +655,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
     const size = pose.size * cellSize * rc.unitScale;
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1));
+    const spent = !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
     ctx.save();
     ctx.globalAlpha = pose.opacity;
     if (selected) {
@@ -694,6 +713,18 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     if (spent) {
       ctx.font = monoFont(9, 'bold'); ctx.fillStyle = '#f9e8bc'; ctx.textAlign = 'center';
       ctx.fillText('✓', cx + size * 0.35, hpY + 5);
+    }
+    if (unit.advance) {
+      ctx.font = monoFont(10, 'bold'); ctx.fillStyle = '#ffd36e'; ctx.textAlign = 'center';
+      ctx.fillText('➜', cx + size * 0.35, hpY + 5);
+    }
+    if (unit.shaken) {
+      // Broken regiments carry a small red pennant until their army's turn has passed.
+      const px = cx - size * 0.38, py = hpY + 5;
+      ctx.fillStyle = '#2a1512ee'; ctx.strokeStyle = '#e07a5f'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffb8a0'; ctx.font = monoFont(10, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('!', px, py + 0.5);
     }
     ctx.restore();
   }

@@ -16,6 +16,8 @@ export interface Unit {
   hasMoved: boolean; // reset each turn
   hasAttacked: boolean; // reset each turn
   movedSquares: number; // how many squares moved this turn (for cavalry charge)
+  shaken?: boolean; // Broke formation: cannot attack during its army's next turn.
+  advance?: Position; // Emptied enemy square this attacker may still advance into this turn.
 }
 
 export interface Position {
@@ -26,7 +28,7 @@ export interface Position {
 export interface Square {
   readonly position: Position;
   readonly units: Unit[];
-  readonly terrain?: 'plain' | 'woods' | 'hill';
+  readonly terrain?: 'plain' | 'woods' | 'hill' | 'village';
 }
 
 export type GridRow = readonly [Square, Square, Square];
@@ -119,6 +121,10 @@ export interface AttackResult {
   readonly hasArtillery: boolean;
   readonly retreats?: Position[];
   readonly retreatMoves?: Array<{ unitId: string; to: Position }>;
+  /** Broken regiments with no room to fall back, each losing one more figure. */
+  readonly cornered?: string[];
+  /** Attackers that may advance into the emptied target square this turn. */
+  readonly advanceIds?: string[];
 }
 
 export type BonusType =
@@ -136,6 +142,8 @@ export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
 export const MAX_EXTRA_ORDERS = 2;
 export const BASE_POWER = 16;
+/** Incoming damage per shot is reduced by the target square's cover. */
+export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: 4, village: 6 };
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
 export const FIGURE_HP = 40;
@@ -184,6 +192,7 @@ export interface SquarePreview {
   readonly attackerSquares?: Position[];
   readonly casualties?: number;
   readonly retreatCount?: number;
+  readonly corneredCount?: number;
   readonly healthDamage?: number;
   readonly terrainNotes?: string[];
   readonly roleNotes?: string[];
