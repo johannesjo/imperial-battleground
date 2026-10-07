@@ -74,11 +74,14 @@ interface PgResult { error: { message?: string; code?: string } | null }
 const PERMANENT = /^(23505|23503|23514|42501|P0001|22\d\d\d|PGRST1\d\d)$/;
 
 /** Retry transient Supabase failures (network blips, 5xx) with backoff. */
+/** Errors a retry can't fix: constraint, RLS or trigger rejections and malformed requests. */
+export const isPermanentError = (code: string | undefined): boolean => PERMANENT.test(code ?? '');
+
 export async function withRetry<T extends PgResult>(run: () => PromiseLike<T>, attempts = 3): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       const result = await run();
-      if (!result.error || PERMANENT.test(result.error.code ?? '') || attempt >= attempts) return result;
+      if (!result.error || isPermanentError(result.error.code) || attempt >= attempts) return result;
     } catch (error) {
       if (attempt >= attempts) throw error;
     }

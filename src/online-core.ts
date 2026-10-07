@@ -54,6 +54,11 @@ export function isFairInitialState(state: unknown, scenario: number): state is G
 
 /** Place `formation` for `player` and mark them ready, exactly as the local deployment screen does. */
 export function applyFormation(state: GameState, player: Player, formation: unknown): GameState {
+  return readyDeployment(placeFormation(state, player, formation));
+}
+
+/** Arrange `player`'s home row as `formation` without marking the side ready. */
+export function placeFormation(state: GameState, player: Player, formation: unknown): GameState {
   if (state.phase !== 'deployment' || !validFormation(formation)) throw new Error('Invalid formation');
   let next = resetDeployment({ ...state, currentPlayer: player });
   for (const { id, col } of formation) {
@@ -61,7 +66,7 @@ export function applyFormation(state: GameState, player: Player, formation: unkn
     if (placed === next) throw new Error('Illegal formation placement');
     next = placed;
   }
-  return readyDeployment(next);
+  return next;
 }
 
 /** The opening battle state once both formations are revealed: Blue to move. */
