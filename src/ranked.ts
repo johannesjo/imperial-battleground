@@ -116,10 +116,13 @@ export class RankedError extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message); }
 }
 
-/** A hung request would otherwise block retries; a timeout counts as a retryable failure. */
+/** A hung request would otherwise block retries; a timeout counts as a retryable failure. Profile
+ *  linking and deletion get longer: the server makes several Google or database calls, and a
+ *  client-side timeout after the server already linked a single-use code forces a new sign-in. */
 const REQUEST_TIMEOUT_MS = 20_000;
+const SLOW_ACTIONS: Record<string, number> = { profile: 60_000, deleteProfile: 60_000 };
 export async function rankedRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, ...params }, timeout: REQUEST_TIMEOUT_MS });
+  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, ...params }, timeout: SLOW_ACTIONS[action] ?? REQUEST_TIMEOUT_MS });
   if (!error) return data as T;
   const response = error.context instanceof Response ? error.context : null;
   let message = 'Ranked play is unavailable. Check your connection and try again.';
@@ -151,15 +154,17 @@ export function rankedInviteId(value: string): string | null {
 
 const FINISHED = ['host_won', 'guest_won'];
 /** The line above the command panel during a ranked battle. `status` is the live match status, which
- *  can be newer than the fetched view. Kept short: on phones it shares one line of the panel. */
-export function rankedBattleNote(view: RankedBattleView | null, status = view?.status): { text: string; tone: 'win' | 'loss' | null } {
+ *  can be newer than the fetched view; `updating` is false once fetching its result has given up. Kept short: on phones it shares one line of the panel. */
+export function rankedBattleNote(view: RankedBattleView | null, status = view?.status, updating = true): { text: string; tone: 'win' | 'loss' | null } {
   if (view?.result) {
     const { delta, rating, rank } = view.result;
     return { tone: view.result.won ? 'win' : 'loss',
       text: `${resultHeadline(view.result)} · ${formatDelta(delta)} Elo · now ${rating} (${rankTitle(rating)}${rank ? `, #${rank}` : ''})` };
   }
   if (status === 'abandoned') return { tone: null, text: 'Ranked · Abandoned · no rating change' };
-  if (status && FINISHED.includes(status)) return { tone: null, text: 'Ranked · Battle over · rating updating…' };
+  if (status && FINISHED.includes(status)) {
+    return { tone: null, text: updating ? 'Ranked · Battle over · rating updating…' : 'Ranked · Battle over · open Ranked for your rating' };
+  }
   if (view?.expired) return { tone: null, text: 'Ranked · Idle limit reached · resolving' };
   const opponent = view?.opponent;
   if (!opponent) return { tone: null, text: 'Ranked · Wins and losses affect Elo' };

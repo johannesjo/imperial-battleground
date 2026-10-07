@@ -121,6 +121,7 @@ test('ranked battle note shows the opponent and stakes, then the rated result', 
   expect(rankedBattleNote({ ...view, stakes: { win: 0, loss: -31 } }).text).toBe('Ranked · Win 0 / Loss \u221231 · vs Rival (1400)');
   // The live status can be newer than the fetched view: never show stakes for a finished battle.
   expect(rankedBattleNote(view, 'guest_won')).toEqual({ tone: null, text: 'Ranked · Battle over · rating updating…' });
+  expect(rankedBattleNote(view, 'guest_won', false).text).toBe('Ranked · Battle over · open Ranked for your rating');
   expect(rankedBattleNote(view, 'abandoned').text).toBe('Ranked · Abandoned · no rating change');
   expect(rankedBattleNote({ ...view, expired: true, stakes: null }).text).toBe('Ranked · Idle limit reached · resolving');
   const finished = { ...view, stakes: null, result: { won: true, reason: 'battle' as const, delta: 24, rating: 1224, rank: 7 } };

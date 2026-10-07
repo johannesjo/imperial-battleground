@@ -14,6 +14,8 @@ const scratchUrl = () => { const url = new URL(server!); url.pathname = `/${data
 const host = '11111111-1111-1111-1111-111111111111';
 // Rated before 0003 against an opponent who has since deleted their profile: 1200 → 1216 → 1196 → 1176.
 const veteran = '55555555-5555-5555-5555-555555555555';
+// Only ever lost before 0003 (1200 → 1184): their peak is still the 1200 start.
+const underdog = '55555555-0000-0000-0000-000000000000';
 const guest = '22222222-2222-2222-2222-222222222222';
 const sql = async (query: string, fail = false) => {
   const command = server ? psql(scratchUrl()) : ['docker', 'exec', '-i', name, ...psql('-U', 'postgres')];
@@ -50,11 +52,13 @@ beforeAll(async () => {
     -- Like Supabase: new functions are executable by API roles unless a migration revokes them.
     alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
   for (const migration of ['0001_online_matches', '0002_ranked_matches']) await sql(await Bun.file(`supabase/migrations/${migration}.sql`).text());
-  await sql(`insert into public.ib_ranked_profiles(player,pgs_player_id,display_name,rating,games,wins,losses) values('${veteran}','pgs-veteran','Veteran',1176,3,1,2);
+  await sql(`insert into public.ib_ranked_profiles(player,pgs_player_id,display_name,rating,games,wins,losses) values('${veteran}','pgs-veteran','Veteran',1176,3,1,2),
+      ('${underdog}','pgs-underdog','Underdog',1184,1,0,1);
     insert into public.ib_ranked_results(match_id,host_player,guest_player,winner,rating_delta,reason,finished_at) values
       ('vetaaa','${veteran}',null,1,16,'battle',now()-interval '3 days'),
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
-      ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day');`);
+      ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
+      ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
   await sql(`begin; ${await Bun.file('supabase/migrations/0003_ranked_ladder.sql').text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
@@ -185,16 +189,16 @@ async function startContainer() {
   // The earlier tests leave Guest at 1202 after an underdog win; their deleted opponent no longer appears.
   const board = await json(`public.ib_ranked_leaderboard('${alba}')`);
   expect(board.players.map((p: { display_name: string; rank: number; you: boolean }) => [p.display_name, p.rank, p.you]))
-    .toEqual([['Brune', 1, false], ['Guest', 2, false], ['Alba', 3, true], ['Veteran', 4, false]]);
-  expect(board.you).toMatchObject({ display_name: 'Alba', rank: 3 });
+    .toEqual([['Brune', 1, false], ['Guest', 2, false], ['Underdog', 3, false], ['Alba', 4, true], ['Veteran', 5, false]]);
+  expect(board.you).toMatchObject({ display_name: 'Alba', rank: 4 });
   expect((await json(`public.ib_ranked_overview('${guest}')`)).history.map((h: { opponent: string | null; won: boolean }) => [h.opponent, h.won]))
     .toEqual([[null, true], [null, false]]);
 });
 
 (enabled ? test : test.skip)('0003 backfills results and peaks from ratings earned before it', async () => {
   expect(await sql(`select string_agg(match_id || ':' || guest_delta || ':' || coalesce(scenario::text, '-'), ',' order by match_id) from public.ib_ranked_results where match_id like 'vet%';`))
-    .toBe('vetaaa:-16:-,vetbbb:-20:-,vetccc:20:-');
-  expect(await sql(`select rating || ',' || peak_rating from public.ib_ranked_profiles where player='${veteran}';`)).toBe('1176,1216');
+    .toBe('vetaaa:-16:-,vetbbb:-20:-,vetccc:20:-,vetddd:-16:-');
+  expect(await sql(`select rating || ',' || peak_rating from public.ib_ranked_profiles where player in ('${veteran}','${underdog}') order by player;`)).toBe('1184,1200\n1176,1216');
   const history = JSON.parse(await sql(service(`select public.ib_ranked_overview('${veteran}');`))).history;
   expect(history.map((h: { match_id: string; delta: number; won: boolean; opponent: null }) => [h.match_id, h.delta, h.won, h.opponent]))
     .toEqual([['vetccc', -20, false, null], ['vetbbb', -20, false, null], ['vetaaa', 16, true, null]]);
@@ -232,6 +236,8 @@ async function startContainer() {
   const one = '88888888-8888-8888-8888-888888888888';
   // vetaaa's match row is gone, but its result remains.
   expect(await sql(service(mutate('create', one, 'vetaaa', '{"scenario":1,"initial":{}}')), true)).toContain('already used');
-  expect(await sql(service(`select public.ib_ranked_mutate('create','${one}','vetaaa','{"scenario":1,"initial":{}}'::jsonb);`) + ` select 1;`, true))
-    .toContain('already used');
+  // A client's direct insert is refused by the referee guard without revealing that the id was rated.
+  const probe = await sql(client(`insert into public.ib_matches(id,host_player,scenario,initial_state,ranked) values('vetaaa','${host}',0,'{}',true);`), true);
+  expect(probe).toContain('require the referee');
+  expect(probe).not.toContain('already used');
 });

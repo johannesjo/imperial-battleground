@@ -685,7 +685,15 @@ interface OnlineSession {
   error: string | null;
   stop: () => void;
   /** Ranked only: opponent, stakes and rated result, reloaded when the match status or seats change. */
-  ranked: { view: RankedBattleView | null; key: string | null; loading: boolean; failures: number; resultText: string | null };
+  ranked: {
+    view: RankedBattleView | null;
+    /** The status|guest the view was last settled for: loaded, or given up on after three failures. */
+    key: string | null;
+    loading: boolean;
+    /** Consecutive failures for `failureKey`; a retry timer is pending while `retrying`. */
+    failures: number; failureKey: string | null; retrying: boolean;
+    resultText: string | null;
+  };
 }
 let online: OnlineSession | null = null;
 const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
@@ -776,7 +784,7 @@ function enterOnline(match: MatchRecord, seat: Player) {
   horde = null; solo = false; onlineMode = true; rankedMode = match.ranked;
   setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
-    ranked: { view: null, key: null, loading: false, failures: 0, resultText: null } };
+    ranked: { view: null, key: null, loading: false, failures: 0, failureKey: null, retrying: false, resultText: null } };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
@@ -846,11 +854,13 @@ function showResultText(session: OnlineSession, winner: Player) {
 }
 
 /** Fetch who this ranked battle is against and what it is worth, once per status or seat change.
- *  Failures retry with backoff, so a blip at the end of a battle doesn't hide the rating change. */
-async function loadRankedView(session: OnlineSession) {
+ *  Failures retry with backoff, so a blip at the end of a battle doesn't hide the rating change;
+ *  snapshots arriving meanwhile wait for the pending retry rather than skipping the backoff. */
+async function loadRankedView(session: OnlineSession, retry = false) {
   const { match, ranked } = session;
   const key = rankedViewKey(match);
-  if (!match.ranked || ranked.loading || ranked.key === key) return;
+  if (!match.ranked || ranked.loading || ranked.key === key || (ranked.retrying && !retry)) return;
+  if (ranked.failureKey !== key) { ranked.failureKey = key; ranked.failures = 0; }
   ranked.loading = true;
   let loaded = false;
   try {
@@ -860,8 +870,14 @@ async function loadRankedView(session: OnlineSession) {
   } catch { /* retried below */ }
   ranked.loading = false;
   if (online !== session) return;
-  if (loaded || ++ranked.failures >= 3) { ranked.key = key; ranked.failures = 0; }
-  else setTimeout(() => { if (online === session) void loadRankedView(session); }, 2000 * 2 ** ranked.failures);
+  if (loaded || ++ranked.failures >= 3) ranked.key = key;
+  else {
+    ranked.retrying = true;
+    setTimeout(() => {
+      ranked.retrying = false;
+      if (online === session) void loadRankedView(session, true);
+    }, 2000 * 2 ** ranked.failures);
+  }
   // Only touch the dialog while it still shows this battle's result, not a later join or invite.
   const text = document.getElementById('online-text')!;
   const winner = statusWinner(session.match.status);
@@ -1521,7 +1537,8 @@ function draw(syncControls = true) {
     const rankedNote = document.getElementById('ranked-match-note')!;
     rankedNote.hidden = !online?.match.ranked;
     if (online?.match.ranked) {
-      const note = rankedBattleNote(online.ranked.view, online.match.status);
+      const settled = online.ranked.key === rankedViewKey(online.match) && !online.ranked.loading;
+      const note = rankedBattleNote(online.ranked.view, online.match.status, !settled);
       rankedNote.textContent = note.text;
       rankedNote.title = note.text;
       rankedNote.className = note.tone ? `ranked-${note.tone}` : '';

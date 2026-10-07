@@ -23,7 +23,7 @@ alter table public.ib_ranked_results alter column guest_delta set not null;
 
 -- Peak: the highest point of each player's rating path, replayed from their own results.
 alter table public.ib_ranked_profiles add column peak_rating integer;
-update public.ib_ranked_profiles p set peak_rating = greatest(p.rating, 1200 + coalesce((
+update public.ib_ranked_profiles p set peak_rating = greatest(p.rating, 1200, 1200 + coalesce((
   select max(path.total) from (
     select sum(case when r.host_player = p.player then r.rating_delta else r.guest_delta end)
            over (order by r.finished_at, r.match_id) total
@@ -36,6 +36,9 @@ create index ib_ranked_profiles_ladder on public.ib_ranked_profiles (rating desc
 create function public.ib_ranked_fresh_id()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- Only the referee's writes; anyone else is refused by ib_ranked_write_guard without learning
+  -- whether an id was ever rated.
+  if current_setting('ib.ranked_write', true) is distinct from 'on' then return new; end if;
   if exists (select 1 from public.ib_ranked_results where match_id = new.id) then
     raise exception 'Match id already used' using errcode = 'unique_violation';
   end if;
