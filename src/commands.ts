@@ -17,7 +17,7 @@ export interface CommandEnvelope {
   before: string;
   command: BattleCommand;
 }
-/** Version 2 records the RULES_VERSION it was played under; version 1 files predate it. */
+/** Version 2 records the RULES_VERSION it was played under; version 1 files predate it (rules 1). */
 export interface BattleReplay { version: 2; rules: number; initial: GameState; commands: CommandEnvelope[]; final: string }
 
 /** Why a battle recorded under `rules` can't be continued or replayed here, or null if it can. */
@@ -152,10 +152,10 @@ function validSnapshot(value: unknown): value is GameState {
 
 /** Replays are validated from the initial snapshot; no client-supplied outcome is trusted. */
 export function replayBattle(value: unknown): GameState[] {
-  if (object(value) && (value.version === 1 || (value.version === 2 && value.rules !== RULES_VERSION))) {
-    throw new Error(rulesMismatch(value.version === 1 ? 0 : value.rules, 'replay')!);
-  }
-  if (!object(value) || value.version !== 2 || !validSnapshot(value.initial) || !Array.isArray(value.commands)
+  // Version 1 files predate the rules field and were made under rules 1.
+  const rules = object(value) ? value.version === 1 ? 1 : value.rules : undefined;
+  if (object(value) && (value.version === 1 || value.version === 2) && rules !== RULES_VERSION) throw new Error(rulesMismatch(rules, 'replay')!);
+  if (!object(value) || (value.version !== 1 && value.version !== 2) || !validSnapshot(value.initial) || !Array.isArray(value.commands)
       || value.commands.length > 10000 || typeof value.final !== 'string') throw new Error('Invalid replay');
   const initial = structuredClone({ ...value.initial, selectedSquare: null, combatLog: [] });
   if (checkWinCondition(initial)) throw new Error('Replay starts after the battle ended');

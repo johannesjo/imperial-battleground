@@ -279,10 +279,12 @@ async function startContainer() {
   // The Edge function's direct service-role update passes the ranked guards.
   await sql(service(`update public.ib_matches set status='abandoned' where id='bumpaa' and status in ('open','active');`));
   await sql(`insert into public.ib_matches(id,host_player,scenario,initial_state) values('bumpcc','${one}',0,'{}');`);
+  // Already on the new rules (2): kept.
+  await sql(`insert into public.ib_matches(id,host_player,scenario,initial_state) values('bumpee','${one}',0,'{"rules":2}');`);
   // What each rules bump ships (see DEPLOYMENT.md). Run as the migration runner: no API role at all.
   await sql(`begin; select set_config('ib.ranked_write','on',true);
-    update public.ib_matches set status='abandoned' where status in ('open','active'); commit;`);
-  expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id like 'bump%';`)).toBe('bumpaa:abandoned,bumpbb:abandoned,bumpcc:abandoned');
+    update public.ib_matches set status='abandoned' where status in ('open','active') and coalesce((initial_state->>'rules')::int, 1) <> 2; commit;`);
+  expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id like 'bump%';`)).toBe('bumpaa:abandoned,bumpbb:abandoned,bumpcc:abandoned,bumpee:open');
   expect(await sql(`select count(*) from public.ib_ranked_results where match_id like 'bump%';`)).toBe('0');
   // Without the setting, the ranked write guard would refuse the migration.
   await sql(service(mutate('create', one, 'bumpdd', '{"scenario":2,"initial":{}}')));

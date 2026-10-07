@@ -142,7 +142,7 @@ test('Edge battle view validates the invite and refuses non-participants', async
 
 test('Edge tells clients on another rules version to update; reads work on any version', async () => {
   const turn = { action: 'turn', id: 'ranked', index: 1, turn: { seat: 2, commands: [{ type: 'endTurn' }], fingerprint: '12345678' } };
-  for (const rules of [undefined, RULES_VERSION - 1, RULES_VERSION + 1]) {
+  for (const rules of [RULES_VERSION - 1, RULES_VERSION + 1]) {
     for (const action of ['create', 'join', 'commit', 'reveal', 'turn']) {
       const res = await request({ ...turn, action, scenario: 0, rules });
       expect(res.status).toBe(426);
@@ -150,6 +150,8 @@ test('Edge tells clients on another rules version to update; reads work on any v
     }
   }
   expect(calls).toHaveLength(0);
+  // Clients from before versioning send no version and played rules 1.
+  expect((await request({ ...turn, action: 'commit', seat: 2, commitHash: 'a'.repeat(64), rules: undefined })).status).toBe(RULES_VERSION === 1 ? 200 : 426);
   fixtures['rpc:ib_ranked_leaderboard'] = { data: { players: [], you: null }, error: null };
   expect((await request({ action: 'leaderboard', rules: undefined })).status).toBe(200);
 });

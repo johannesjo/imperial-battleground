@@ -77,8 +77,8 @@ Deno.serve(async req => {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request');
     const uid = user.id;
-    // Reads, profile changes and resigning work on any version.
-    if (['create', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && body.rules !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
+    // Reads, profile changes and resigning work on any version. Clients that predate versioning send none: rules 1.
+    if (['create', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
       const p = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));

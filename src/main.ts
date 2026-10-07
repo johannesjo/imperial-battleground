@@ -1038,7 +1038,11 @@ async function syncDeployment(snapshot: MatchSnapshot) {
     session.revealing = true;
     let revealed = false;
     try { revealed = await revealDeployment(session.id, session.seat, session.match.ranked); }
-    catch (error) { session.revealing = false; setOnlineError(error instanceof RankedError ? error.message : 'Could not reveal your formation. Retrying…'); return; }
+    // An outdated app stays blocked (revealing) rather than resending on every snapshot.
+    catch (error) {
+      if (!(error instanceof RankedError && error.outdated)) session.revealing = false;
+      setOnlineError(error instanceof RankedError ? error.message : 'Could not reveal your formation. Retrying…'); return;
+    }
     if (!revealed) {
       setOnlineError(storedFormation(session.id, session.match.ranked ? session.seat : undefined) ? 'Could not reveal your formation. Retrying…'
         : 'Your sealed formation was lost from this device, so it cannot be revealed. Open the battle on the device you deployed from.');

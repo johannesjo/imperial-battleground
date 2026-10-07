@@ -1,17 +1,18 @@
 // A tripwire for RULES_VERSION: a fixed grid of attacks and moves, on scripted boards across every
-// troop type, terrain, stack and flank, must end exactly as recorded. No AI is involved, so this
+// troop type, terrain, stack and flank, and each scenario's starting armies, must end exactly as recorded. No AI is involved, so this
 // fails only when rules change outcomes. Then bump RULES_VERSION in src/types.ts, update GOLDEN, and
 // follow the rest of the bump checklist in DEPLOYMENT.md ("Rules versions").
 import { expect, test } from 'bun:test';
 import { attackSquare, confirmHandoff, endTurn } from '../actions';
 import { stateFingerprint } from '../commands';
+import { createDeploymentState } from '../deployment';
 import { createInitialState, createUnit } from '../game-state';
 import { getValidMoves } from '../rules';
-import { RULES_VERSION } from '../types';
+import { RULES_VERSION, SCENARIOS } from '../types';
 import type { GameState, GridRow, Square, Unit, UnitType } from '../types';
 
 /** The recorded results, hashed, and the rules version they were recorded under. */
-const GOLDEN = { rules: 1, fingerprint: '07c41ec1-2016' };
+const GOLDEN = { rules: 1, fingerprint: '201d8d1d-2019' };
 
 type Terrain = NonNullable<Square['terrain']>;
 const TARGET = { col: 1, row: 2 };
@@ -62,6 +63,8 @@ test('the rules grid ends as recorded; bump RULES_VERSION when rules change outc
       const moves = next.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === next.currentPlayer).map(u => getValidMoves(next, u, sq.position)));
       results.push([stateFingerprint(after), stateFingerprint(next), attackResult.damagePoints, moves]);
     }
+  // Starting armies too: unit ids come from a global counter, so leave them out.
+  for (const scenario of SCENARIOS) results.push(JSON.stringify(createDeploymentState(scenario), (key, value) => key === 'id' ? undefined : value));
   for (const key of ['fallback', 'cornered', 'advance'] as const) expect(seen[key]).toBeGreaterThan(0);
   const data = JSON.stringify(results);
   let hash = 2166136261;

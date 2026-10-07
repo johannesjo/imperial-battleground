@@ -61,13 +61,16 @@ the same checks as the Pages build in a job without secrets, then, only for
 
 1. `RULES_VERSION` in `src/types.ts` bumped, and the test's `GOLDEN` updated.
 2. The referee rebuilt: `bun run ranked:bundle`.
-3. A new migration ending every battle in play, with no rating change. Old
-   matches can't be verified under the new rules. Without the `set_config`
-   line, the ranked write guard refuses the update and the deploy stops:
+3. A new migration ending every older battle in play, with no rating change.
+   Old matches can't be verified under the new rules. Keep matches already on
+   the new version (`N`): the web client can deploy before the migration runs.
+   Without the `set_config` line, the ranked write guard refuses the update and
+   the deploy stops:
 
    ```sql
    select set_config('ib.ranked_write', 'on', true);
-   update public.ib_matches set status = 'abandoned' where status in ('open', 'active');
+   update public.ib_matches set status = 'abandoned'
+    where status in ('open', 'active') and coalesce((initial_state->>'rules')::int, 1) <> N;
    ```
 4. The itch.io build re-uploaded (it is a manual, otherwise stale client).
 
