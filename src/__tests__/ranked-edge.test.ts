@@ -18,6 +18,7 @@ const db = {
   },
   rpc: async (name: string, args: Record<string, unknown>) => {
     calls.push(args);
+    if (fixtures[`rpc:${name}`]) return fixtures[`rpc:${name}`];
     return { data: name === 'ib_ranked_profile'
       ? { player: user.id, pgs_player_id: args.pgs_id, display_name: args.pgs_name, rating: 1200, games: 0, wins: 0, losses: 0 }
       : match, error: null };
@@ -60,7 +61,7 @@ afterAll(async () => {
 const request = (body: unknown) => handle(new Request('https://test/ib-ranked', { method: 'POST', headers: { Authorization: 'Bearer token' }, body: JSON.stringify(body) }));
 
 test('Edge handler keeps transient database errors retryable and malformed input permanent', async () => {
-  fixtures.ib_ranked_profiles = { data: null, error: { code: '08006', message: 'Connection unavailable' } };
+  fixtures['rpc:ib_ranked_overview'] = { data: null, error: { code: '08006', message: 'Connection unavailable' } };
   expect((await request({ action: 'me' })).status).toBe(503);
   expect((await request(null)).status).toBe(400);
   user.is_anonymous = true;
@@ -108,4 +109,29 @@ test('Edge binds only the Google-verified application player and exposes public 
     : url.endsWith('/verify') ? { player_id: 'verified' } : { playerId: 'mismatch', displayName: 'Name' })) as unknown as typeof fetch;
   expect((await request({ action: 'profile', serverAuthCode: 'short-lived-code' })).status).toBe(400);
   expect(calls).toHaveLength(0);
+});
+
+test('Edge serves ladder read models for the signed-in player only', async () => {
+  const overview = { profile: { display_name: 'Me', rating: 1220, rank: 1 }, matches: [], history: [] };
+  fixtures['rpc:ib_ranked_overview'] = { data: overview, error: null };
+  const me = await request({ action: 'me', actor: 'someone-else' });
+  expect(await me.json()).toEqual(overview);
+  expect(calls).toEqual([{ actor: user.id }]);
+  calls.length = 0;
+  fixtures['rpc:ib_ranked_leaderboard'] = { data: { players: [], you: null }, error: null };
+  expect(await (await request({ action: 'leaderboard' })).json()).toEqual({ players: [], you: null });
+  expect(calls).toEqual([{ actor: user.id }]);
+});
+
+test('Edge battle view validates the invite and refuses non-participants', async () => {
+  expect((await request({ action: 'match', id: '../etc' })).status).toBe(400);
+  expect(calls).toHaveLength(0);
+  fixtures['rpc:ib_ranked_match_view'] = { data: null, error: null };
+  const refused = await request({ action: 'match', id: 'abcdef' });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toEqual({ error: 'Not your match' });
+  const battle = { seat: 1, status: 'active', opponent: { display_name: 'Rival', rating: 1250 }, stakes: { win: 22, loss: -18 }, result: null };
+  fixtures['rpc:ib_ranked_match_view'] = { data: battle, error: null };
+  expect(await (await request({ action: 'match', id: 'abcdef' })).json()).toEqual({ battle });
+  expect(calls.at(-1)).toEqual({ actor: user.id, m_id: 'abcdef' });
 });

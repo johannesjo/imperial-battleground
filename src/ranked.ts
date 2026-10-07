@@ -12,9 +12,79 @@ let client: SupabaseClient | undefined;
 export function getRankedClient(): SupabaseClient {
   return client ??= createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'ib-ranked-auth' } });
 }
-export interface RankedProfile { display_name: string; rating: number; games: number; wins: number; losses: number }
-export interface RankedBattle { id: string; scenario: number; status: string }
-export interface RankedAccount { profile: RankedProfile | null; matches: RankedBattle[] }
+export interface RankedProfile {
+  display_name: string; rating: number; games: number; wins: number; losses: number;
+  peak_rating?: number;
+  /** Fewer than ten rated games: ratings move faster (K=40 instead of 32). */
+  provisional?: boolean;
+  /** Ladder position among rated players; ties share a rank. Null until the first rated result. */
+  rank?: number | null;
+  /** This card belongs to the signed-in player. */
+  you?: boolean;
+}
+export type RankedBattleState = 'invite' | 'your_turn' | 'their_turn' | 'won' | 'lost' | 'abandoned';
+export interface RankedBattle {
+  id: string; scenario: number; status: string;
+  state?: RankedBattleState; deploying?: boolean; turn_count?: number;
+  opponent?: RankedProfile | null;
+}
+export interface RankedResult {
+  match_id: string; scenario: number | null; opponent: string | null;
+  won: boolean; delta: number; reason: 'battle' | 'resign' | 'timeout'; finished_at: string;
+}
+export interface RankedAccount { profile: RankedProfile | null; matches: RankedBattle[]; history?: RankedResult[] }
+export interface RankedLeaderboard { players: RankedProfile[]; you?: RankedProfile | null }
+/** One battle from this player's side: who they face, what is at stake, and the rated outcome. */
+export interface RankedBattleView {
+  seat: 1 | 2; status: string;
+  opponent: RankedProfile | null;
+  stakes: { win: number; loss: number } | null;
+  result: { won: boolean; reason: RankedResult['reason']; delta: number; rating: number; rank: number | null } | null;
+}
+
+// Imperial ranks by rating. Everyone starts at 1200, a Sergeant.
+const RANK_TITLES: ReadonlyArray<readonly [number, string]> = [
+  [1850, 'Marshal'], [1700, 'General'], [1550, 'Colonel'], [1450, 'Major'], [1350, 'Captain'],
+  [1250, 'Lieutenant'], [1150, 'Sergeant'], [1050, 'Corporal'],
+];
+export function rankTitle(rating: number): string {
+  return RANK_TITLES.find(([min]) => rating >= min)?.[1] ?? 'Recruit';
+}
+
+/** "+16", "−12" (typographic minus) or "±0". */
+export function formatDelta(delta: number): string {
+  return delta > 0 ? `+${delta}` : delta < 0 ? `\u2212${-delta}` : '\u00b10';
+}
+
+export function opponentLabel(opponent: RankedProfile | null | undefined): string {
+  return opponent ? `${opponent.display_name} (${opponent.rating})` : 'Open invite';
+}
+
+/** Short status for the battle list, from this player's point of view. */
+export function battleStateLabel(battle: RankedBattle): string {
+  switch (battle.state) {
+    case 'invite': return 'Waiting for an opponent to join';
+    case 'your_turn': return battle.deploying ? 'Your move · deploy' : 'Your turn';
+    case 'their_turn': return battle.deploying ? 'Opponent deploying' : 'Opponent’s turn';
+    case 'won': return 'Victory';
+    case 'lost': return 'Defeat';
+    case 'abandoned': return 'Abandoned';
+    default: return battle.status.replaceAll('_', ' ');
+  }
+}
+
+export function resultLabel(result: RankedResult): string {
+  const how = result.reason === 'resign' ? (result.won ? ' by resignation' : ' · resigned') : result.reason === 'timeout' ? ' on time' : '';
+  return `${result.won ? 'Victory' : 'Defeat'}${how} vs ${result.opponent ?? 'a former commander'} · ${formatDelta(result.delta)}`;
+}
+
+export function profileSummary(profile: RankedProfile): string {
+  const parts = [`${rankTitle(profile.rating)} · ${profile.rating} Elo`];
+  if (profile.rank) parts.push(`#${profile.rank}`);
+  parts.push(`${profile.wins}W ${profile.losses}L`);
+  if (profile.peak_rating && profile.peak_rating > profile.rating) parts.push(`peak ${profile.peak_rating}`);
+  return parts.join(' · ');
+}
 
 export async function rankedAvailable(): Promise<boolean> {
   if (Capacitor.getPlatform() !== 'android' || !Capacitor.isPluginAvailable('RankedIdentity')) return false;
@@ -53,4 +123,18 @@ export function rankedInviteId(value: string): string | null {
     const id = new URL(input).searchParams.get('match');
     return id && /^[a-z2-9]{6}$/.test(id) ? id : null;
   } catch { return null; }
+}
+
+const IDLE_RULE = 'An idle turn is a loss after 14 days.';
+/** The line above the command panel during a ranked battle. */
+export function rankedBattleNote(view: RankedBattleView | null): { text: string; tone: 'win' | 'loss' | null } {
+  if (view?.result) {
+    const { won, delta, rating, rank } = view.result;
+    return { tone: won ? 'win' : 'loss',
+      text: `${won ? 'Victory' : 'Defeat'} · ${formatDelta(delta)} Elo · now ${rating} (${rankTitle(rating)}${rank ? `, #${rank}` : ''})` };
+  }
+  const opponent = view?.opponent;
+  if (!opponent) return { tone: null, text: `Ranked · Wins and losses affect Elo. ${IDLE_RULE}` };
+  const stakes = view.stakes ? ` · Win ${formatDelta(view.stakes.win)} / Loss ${formatDelta(view.stakes.loss)}` : '';
+  return { tone: null, text: `Ranked vs ${opponent.display_name} · ${rankTitle(opponent.rating)} ${opponent.rating}${stakes}. ${IDLE_RULE}` };
 }

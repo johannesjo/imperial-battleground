@@ -30,6 +30,8 @@ import type { MatchStatus, TurnRecord } from './online-core';
 import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from './online-match';
 import type { MatchRecord, MatchSnapshot } from './online-match';
 import { setupRankedMenu } from './ranked-ui';
+import { rankedBattleNote, rankedRequest } from './ranked';
+import type { RankedBattleView } from './ranked';
 
 let hoveredScenario: number | null = null;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -677,6 +679,8 @@ interface OnlineSession {
   latest: MatchSnapshot | null;
   error: string | null;
   stop: () => void;
+  /** Ranked only: opponent, stakes and rated result, reloaded when the match status or seats change. */
+  ranked: { view: RankedBattleView | null; key: string | null; loading: boolean; resultText: string | null };
 }
 let online: OnlineSession | null = null;
 const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
@@ -766,7 +770,8 @@ function enterOnline(match: MatchRecord, seat: Player) {
   leaveOnline();
   horde = null; solo = false; onlineMode = true; rankedMode = match.ranked;
   setMatchInUrl(match.id, match.ranked);
-  online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {} };
+  online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
+    ranked: { view: null, key: null, loading: false, resultText: null } };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
@@ -781,6 +786,7 @@ function enterOnline(match: MatchRecord, seat: Player) {
 function leaveOnline() {
   if (!online) return;
   online.stop();
+  if (online.match.ranked) void rankedMenu.check();
   if (online.phase === 'over' || ['host_won', 'guest_won', 'abandoned'].includes(online.match.status)) forgetFormation(online.id);
   online = null;
   setMatchInUrl(null);
@@ -793,6 +799,7 @@ function onSnapshot(snapshot: MatchSnapshot) {
   const session = online!;
   session.latest = snapshot;
   session.match = snapshot.match;
+  void loadRankedView(session);
   if (session.busy) return; // playOnlineTurns re-checks the latest snapshot when it finishes
   if (applyMatchStatus(session, snapshot)) return;
 
@@ -813,9 +820,41 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   session.phase = 'over';
   lastEvent = null; clearSelection(); computeSquarePreviews();
   if (!winner) showOnlineDialog('Battle abandoned', 'This battle was idle for too long and has ended.');
-  else showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', `${armyName(winner)} wins by resignation or timeout.${session.match.ranked ? ' Your Elo has been updated. Open Ranked from the menu to see your rating.' : ''}`);
+  else {
+    session.ranked.resultText = `${armyName(winner)} wins by resignation or timeout.`;
+    showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', session.ranked.resultText + rankedResultSuffix(session));
+  }
   draw();
   return true;
+}
+
+const rankedViewKey = (match: MatchRecord) => `${match.status}|${match.guestPlayer ?? ''}`;
+
+function rankedResultSuffix(session: OnlineSession): string {
+  const { match, ranked } = session;
+  if (!match.ranked) return '';
+  if (ranked.view?.result) return ` ${rankedBattleNote(ranked.view).text}.`;
+  return ranked.key === rankedViewKey(match) && !ranked.loading
+    ? ' Your Elo has been updated. Open Ranked from the menu to see your rating.' : ' Updating your Elo…';
+}
+
+/** Fetch who this ranked battle is against and what it is worth, once per status or seat change. */
+async function loadRankedView(session: OnlineSession) {
+  const { match, ranked } = session;
+  const key = rankedViewKey(match);
+  if (!match.ranked || ranked.loading || ranked.key === key) return;
+  ranked.loading = true;
+  try {
+    const { battle } = await rankedRequest<{ battle: RankedBattleView }>('match', { id: session.id });
+    if (online === session) ranked.view = battle;
+  } catch { /* An older backend or a blip: keep the generic note until the status changes. */ }
+  ranked.key = key;
+  ranked.loading = false;
+  if (online !== session) return;
+  if (ranked.resultText && onlineDialog.open) document.getElementById('online-text')!.textContent = ranked.resultText + rankedResultSuffix(session);
+  draw();
+  // The match may have changed while this request was in flight.
+  if (rankedViewKey(session.match) !== key) void loadRankedView(session);
 }
 
 /** Replace local play with the logged battle after its first `turnCount` turns. Throws on a
@@ -1465,7 +1504,13 @@ function draw(syncControls = true) {
     document.getElementById('mode-hint')!.textContent = onlineMode
       ? rankedMode ? 'Ranked · Choose a map to invite an Android opponent' : 'Multiplayer · Choose a map to invite a friend'
       : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
-    document.getElementById('ranked-match-note')!.hidden = !online?.match.ranked;
+    const rankedNote = document.getElementById('ranked-match-note')!;
+    rankedNote.hidden = !online?.match.ranked;
+    if (online?.match.ranked) {
+      const note = rankedBattleNote(online.ranked.view);
+      rankedNote.textContent = note.text;
+      rankedNote.className = note.tone ? `ranked-${note.tone}` : '';
+    }
     (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
     document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
     speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
@@ -1521,6 +1566,7 @@ const rankedMenu = setupRankedMenu(() => {
   rankedMode = true; onlineMode = true; solo = false; choosingMap = true;
   hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
 }, id => joinOnline(id, true));
+void rankedMenu.check();
 const sharedMatch = matchIdFromUrl();
 if (sharedMatch) {
   if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open(sharedMatch);

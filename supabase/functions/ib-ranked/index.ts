@@ -75,13 +75,17 @@ Deno.serve(async req => {
       return response({ profile: publicProfile(p) });
     }
     if (body.action === 'me') {
-      const profile = await checked(db.from('ib_ranked_profiles').select(profileFields).eq('player', uid).maybeSingle());
-      const matches = await checked(db.from('ib_matches').select('*').eq('ranked', true).or(`host_player.eq.${uid},guest_player.eq.${uid}`).order('updated_at', { ascending: false }).limit(30));
-      return response({ profile, matches });
+      // Profile card, battles awaiting either side, and recent rated results. No participant UUIDs.
+      return response(await checked(db.rpc('ib_ranked_overview', { actor: uid })));
     }
     if (body.action === 'leaderboard') {
-      const players = await checked(db.from('ib_ranked_profiles').select(profileFields).gt('games', 0).order('rating', { ascending: false }).order('wins', { ascending: false }).order('display_name').limit(100));
-      return response({ players });
+      return response(await checked(db.rpc('ib_ranked_leaderboard', { actor: uid })));
+    }
+    if (body.action === 'match') {
+      if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
+      const battle = await checked(db.rpc('ib_ranked_match_view', { actor: uid, m_id: body.id }));
+      if (!battle) throw new Error('Not your match');
+      return response({ battle });
     }
     if (body.action === 'deleteProfile') {
       await checked(db.rpc('ib_ranked_delete_profile', { actor: uid }));

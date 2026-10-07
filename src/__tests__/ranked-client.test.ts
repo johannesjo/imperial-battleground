@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { getRankedClient, RankedError, rankedRequest } from '../ranked';
+import { battleStateLabel, formatDelta, getRankedClient, profileSummary, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel } from '../ranked';
 import { commitDeployment, forgetFormation, storedFormation, submitTurn } from '../online-match';
 import { verifyFormation } from '../online-core';
 
@@ -71,4 +71,34 @@ test('opposite ranked seats on one device keep independent sealed formations', a
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('rank titles follow rating bands; new commanders start as Sergeant', () => {
+  expect([999, 1050, 1200, 1249, 1250, 1350, 1450, 1550, 1700, 1850, 2400].map(rankTitle))
+    .toEqual(['Recruit', 'Corporal', 'Sergeant', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Colonel', 'General', 'Marshal', 'Marshal']);
+});
+
+test('rating changes are signed for display', () => {
+  expect([formatDelta(16), formatDelta(-12), formatDelta(0)]).toEqual(['+16', '\u221212', '\u00b10']);
+});
+
+test('battle and result labels speak from the player\'s side', () => {
+  const battle = { id: 'abcdef', scenario: 0, status: 'active' };
+  expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true })).toBe('Your move · deploy');
+  expect(battleStateLabel({ ...battle, state: 'their_turn' })).toBe('Opponent’s turn');
+  expect(battleStateLabel({ ...battle, status: 'host_won' })).toBe('host won'); // older backend without states
+  const result = { match_id: 'abcdef', scenario: 1, opponent: 'Rival', won: true, delta: 18, reason: 'resign' as const, finished_at: '' };
+  expect(resultLabel(result)).toBe('Victory by resignation vs Rival · +18');
+  expect(resultLabel({ ...result, won: false, delta: -9, reason: 'timeout', opponent: null })).toBe('Defeat on time vs a former commander · \u22129');
+  expect(profileSummary({ display_name: 'Me', rating: 1310, games: 12, wins: 8, losses: 4, rank: 3, peak_rating: 1342 }))
+    .toBe('Lieutenant · 1310 Elo · #3 · 8W 4L · peak 1342');
+});
+
+test('ranked battle note shows the opponent and stakes, then the rated result', () => {
+  expect(rankedBattleNote(null).tone).toBeNull();
+  const opponent = { display_name: 'Rival', rating: 1400, games: 30, wins: 20, losses: 10 };
+  const view = { seat: 1 as const, status: 'active', opponent, stakes: { win: 24, loss: -8 }, result: null };
+  expect(rankedBattleNote(view).text).toBe('Ranked vs Rival · Captain 1400 · Win +24 / Loss \u22128. An idle turn is a loss after 14 days.');
+  const finished = { ...view, stakes: null, result: { won: true, reason: 'battle' as const, delta: 24, rating: 1224, rank: 7 } };
+  expect(rankedBattleNote(finished)).toEqual({ tone: 'win', text: 'Victory · +24 Elo · now 1224 (Sergeant, #7)' });
 });

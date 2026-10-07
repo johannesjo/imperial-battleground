@@ -242,9 +242,19 @@
     #ranked-status { color: #f3dab0; }
     #ranked-dialog a { color: #eed6a1; }
     #ranked-battles { list-style: none; padding: 0; }
-    #ranked-leaderboard { padding-left: 24px; }
-    #ranked-leaderboard li { padding: 5px 0; overflow-wrap: anywhere; }
+    #ranked-leaderboard { list-style: none; padding-left: 0; }
+    #ranked-leaderboard li { padding: 5px 0; overflow-wrap: anywhere; font-size: 14px; }
     #ranked-match-note { font-size: 12px; color: #eed6a1; }
+    #ranked-match-note.ranked-win { color: #b9e3a0; font-weight: bold; }
+    #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
+    #ranked-battles button { width: 100%; text-align: left; line-height: 1.4; }
+    #ranked-battles button.ranked-your-turn { border-color: #e6c36a; box-shadow: inset 4px 0 0 #e6c36a; }
+    #ranked-history { list-style: none; padding: 0; }
+    #ranked-history li { padding: 4px 0 4px 10px; border-left: 3px solid transparent; overflow-wrap: anywhere; font-size: 14px; }
+    #ranked-history li.ranked-win { border-left-color: #8fc46f; }
+    #ranked-history li.ranked-loss { border-left-color: #c9654f; }
+    #ranked-leaderboard li.ranked-you { color: #f3dab0; font-weight: bold; }
+    #ranked-account small { color: #eed6a1; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -332,7 +342,7 @@
   </dialog>
   <dialog id="ranked-dialog" aria-labelledby="ranked-title">
     <h2 id="ranked-title">Ranked battles</h2>
-    <p>Android ranked invites use your Google account and Play Games profile. Your gamer name, Elo and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains.</p>
+    <p>Android ranked invites use your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
     <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Resigning or deleting your profile concedes joined battles.</p>
     <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
     <p id="ranked-status" role="status"></p>
@@ -344,6 +354,8 @@
     <div id="ranked-details" hidden>
     <h3>Your battles</h3>
     <ul id="ranked-battles"></ul>
+    <h3>Recent results</h3>
+    <ul id="ranked-history"></ul>
     <h3>Elo leaderboard</h3>
     <ol id="ranked-leaderboard"></ol>
     </div>
