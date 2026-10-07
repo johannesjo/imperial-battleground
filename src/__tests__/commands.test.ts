@@ -104,4 +104,7 @@ test('horde attributes survive replay and changes to training invalidate the fin
   const malformed = structuredClone(replay);
   malformed.initial.grid[0]![0]!.units[0]!.experience = -1;
   expect(() => replayBattle(malformed)).toThrow();
+  const veteran = structuredClone(replay); // Veteran figures have 45 health, so 45 wounds would be a lost figure.
+  Object.assign(veteran.initial.grid[0]![0]!.units[0]!, { experience: 2, powerBonus: 0, wounds: 45 });
+  expect(() => replayBattle(veteran)).toThrow('Invalid');
 });

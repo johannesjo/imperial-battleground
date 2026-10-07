@@ -220,12 +220,14 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   }
   if (pools.some(p => p.modifiers.includes('held line −6'))) roleNotes.push('Held line: steady front musketeers reduce cavalry damage by 6 per rider. Attack from multiple squares to bypass it.');
   if (pools.some(p => p.modifiers.includes('Elite breaks held line'))) roleNotes.push('Elite cavalry rides through the musketeers’ held line at full strength.');
-  const heldLineMatters = !allAttackers.some(u => u.type === 'cavalry') || allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
+  // Held line only weakens non-Elite cavalry, so flanking is worth suggesting only when they attack.
+  const heldLineMatters = allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
   if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
-  if (bombardment && defenders.every(isElite)) roleNotes.push('Bombardment: Elite regiments hold their ground.');
-  else if (bombardment) roleNotes.push('Bombardment: 40+ gun damage forces survivors back after one figure lost, if their rear square has room.');
+  const eliteDefenders = defenders.filter(isElite).length;
+  if (bombardment && eliteDefenders === defenders.length) roleNotes.push('Bombardment: Elite regiments hold their ground.');
+  else if (bombardment) roleNotes.push(`Bombardment: 40+ gun damage forces ${eliteDefenders ? 'non-Elite ' : ''}survivors back after one figure lost, if their rear square has room.`);
   const totalShots = allAttackers.reduce((sum, u) => sum + u.level, 0);
   const lineShots = allAttackers.filter(u => u.type !== 'artillery').reduce((sum, u) => sum + u.level, 0);
   const damage = pools.reduce((sum, pool) => sum + pool.shots * pool.power / FIGURE_HP, 0);
@@ -339,6 +341,9 @@ function rideOptions(state: GameState, ids: string[], from: Position, target: Po
 export function planRides(state: GameState, groups: Array<{ ids: string[]; from: Position }>, target: Position,
   support: { squares: Position[]; ids: string[] } = { squares: [], ids: [] }, split = false): RidePlan | null {
   if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
+  // Only formations two squares away can ride one square into contact; skipping the rest keeps
+  // their split enumeration from eating the search budget.
+  groups = groups.filter(g => distance(g.from, target) === 2);
   let best: (RidePlan & { damage: number; riders: number }) | null = null;
   let budget = 1500;
   const search = (current: GameState, index: number, rides: Ride[], remaining = groups[0]?.ids ?? []): void => {
