@@ -2,7 +2,7 @@ import { forecastAttack } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged } from './rules';
-import { BASE_POWER, BONUS_VALUES } from './types';
+import { BASE_POWER, BONUS_VALUES, HILL_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns' };
@@ -33,8 +33,8 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   if (!reserve && units.some((u, i) => isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
-    if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −4 per shot. Movement is unchanged.`);
-    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +4 per shot. Other troops receive no bonus.`);
+    if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
+    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +${HILL_GUN_POWER} per shot. Other troops receive no bonus.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
   const together = positions.every(p => p.col === positions[0]?.col && p.row === positions[0]?.row);

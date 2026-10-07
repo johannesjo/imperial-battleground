@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
+import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, WOODS_COVER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
@@ -183,23 +183,23 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const heldLine = front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size === 1;
   const roleNotes: string[] = [];
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
-  const cover = getSquare(state, target)?.terrain === 'woods' ? 4 : 0;
+  const cover = getSquare(state, target)?.terrain === 'woods' ? WOODS_COVER : 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes: string[] = cover ? ['Woods cover: −4 damage per incoming shot.'] : [];
+  const terrainNotes: string[] = cover ? [`Woods cover: −${WOODS_COVER} damage per incoming shot.`] : [];
   const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
-    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +4 damage per shot.`);
+    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
     for (const unit of units) {
       const distance = Math.abs(target.row - row!);
       const modifiers: string[] = [];
       let unitPower = power;
       if (unit.type === 'artillery') {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? 4 : 0) - cover));
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
         if (canister) modifiers.push(`canister ${CANISTER_POWER}`);
-        if (hill) modifiers.push('hill +4');
+        if (hill) modifiers.push(`hill +${HILL_GUN_POWER}`);
       } else if (unit.type === 'cavalry') {
         const charging = unit.hasMoved && unit.movedSquares === 1;
         const openCharge = charging && !targetWoods && getSquare(state, { col: col!, row: row! })?.terrain !== 'woods';
@@ -211,7 +211,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
         if (heldLine && isElite(unit)) modifiers.push('Elite breaks held line');
         else if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
       }
-      if (cover) modifiers.push('woods −4');
+      if (cover) modifiers.push(`woods −${WOODS_COVER}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
       const training = troopPowerBonus(unit);
       if (training) {

@@ -173,6 +173,10 @@ export const BONUS_VALUES: Record<BonusType, number> = {
   'cavalry-charge': 6,
 };
 
+/** Terrain: woods cover per incoming shot, and extra damage per shot for field guns on a hill. */
+export const WOODS_COVER = 6;
+export const HILL_GUN_POWER = 8;
+
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
 export const CANISTER_POWER = 16;
 
