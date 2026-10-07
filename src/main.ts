@@ -742,7 +742,7 @@ interface OnlineSession {
   latest: MatchSnapshot | null;
   error: string | null;
   stop: () => void;
-  /** Ranked only: opponent, stakes and rated result, reloaded when the match status or seats change. */
+  /** Ranked only: opponent, stakes and rated result, reloaded when the match status, seats or turn change. */
   ranked: {
     view: RankedBattleView | null;
     /** The status|guest the view was last settled for: loaded, or given up on after three failures. */
@@ -899,7 +899,9 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   return true;
 }
 
-const rankedViewKey = (match: MatchRecord) => `${match.status}|${match.guestPlayer ?? ''}`;
+// Stakes come from both players' current ratings, which another ranked battle can change at any
+// time, so the view is also refreshed every turn, not only on status or seat changes.
+const rankedViewKey = (match: MatchRecord) => `${match.status}|${match.guestPlayer ?? ''}|${match.turnCount}`;
 
 /** The resignation/timeout dialog text. Ranked battles name the exact outcome once it is rated. */
 function showResultText(session: OnlineSession, winner: Player) {
@@ -911,7 +913,7 @@ function showResultText(session: OnlineSession, winner: Player) {
   document.getElementById('online-text')!.textContent = text;
 }
 
-/** Fetch who this ranked battle is against and what it is worth, once per status or seat change.
+/** Fetch who this ranked battle is against and what it is worth, once per status, seat or turn change.
  *  Failures retry with backoff, so a blip at the end of a battle doesn't hide the rating change;
  *  snapshots arriving meanwhile wait for the pending retry rather than skipping the backoff. */
 async function loadRankedView(session: OnlineSession, retry = false) {
