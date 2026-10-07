@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createDeploymentState, placeDeployment, returnToReserve, resetDeployment, quickDeployment, readyDeployment, deploymentView } from '../deployment';
 import { confirmHandoff, deployUnit } from '../actions';
-import { SCENARIOS } from '../types';
+import { SCENARIOS, type GameState } from '../types';
+import { withTerrain } from '../terrain';
 
 const start = () => createDeploymentState(SCENARIOS[2]!);
 const troops = (state: ReturnType<typeof start>) => state.grid.flat().flatMap(s => s.units);
@@ -81,4 +82,13 @@ describe('private initial deployment', () => {
     state = deployUnit(state, id, { col: 0, row: 0 });
     expect(troops(state).find(u => u.id === id)).toMatchObject({ hasMoved: true, hasAttacked: true });
   });
+});
+
+test('quick formation sends guns to home-row hills', () => {
+  const terrain = (hills: Array<[number, number]>) => [0, 1, 2, 3].map(row => [0, 1, 2].map(col =>
+    hills.some(([r, c]) => r === row && c === col) ? 'hill' as const : 'plain' as const));
+  const state = withTerrain(start(), terrain([[0, 0], [3, 2]]));
+  const guns = (s: GameState, row: number) => s.grid[row]!.filter(sq => sq.units.some(u => u.type === 'artillery')).map(sq => sq.position.col);
+  expect(guns(quickDeployment(state), 0)).toContain(0);
+  expect(guns(quickDeployment({ ...state, currentPlayer: 2 }), 3)).toContain(2);
 });
