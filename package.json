@@ -13,7 +13,8 @@
     "cap:build": "bun run cap:sync && cd android && ./gradlew bundleRelease",
     "cap:apk": "bun run cap:sync && cd android && ./gradlew assembleDebug",
     "ranked:bundle": "bun scripts/build-ranked-referee.ts",
-    "ranked:check": "bun scripts/build-ranked-referee.ts --check"
+    "ranked:check": "bun scripts/build-ranked-referee.ts --check",
+    "db:migrate": "bun scripts/apply-migrations.ts"
   },
   "devDependencies": {
     "@capacitor/cli": "8.1.0",

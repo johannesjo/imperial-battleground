@@ -34,6 +34,44 @@ bun test
 bun run build
 ```
 
+## Supabase backend
+
+`.github/workflows/supabase.yml` deploys the online backend whenever files under
+`supabase/` (or the workflow and its migration runner) change on `main`. It runs
+the same checks as the Pages build, then:
+
+1. **Applies migrations** with `scripts/apply-migrations.ts`: every
+   `supabase/migrations/NNNN_*.sql` the database hasn't run yet, in order, each
+   in one transaction together with its history row in
+   `ib_private.schema_migrations` (a schema the Data API doesn't expose). The
+   first run records the hand-applied 0001/0002 by detecting their tables, so
+   on the live project it applies only the newer files. Applied migrations
+   are immutable: editing one fails the run with a checksum error, so add a new
+   migration instead. A failing migration rolls back completely and stops the
+   deployment.
+2. **Deploys `ib-ranked`** with the Supabase CLI, only after its migrations
+   succeeded.
+
+`supabase db push` is not used: the project is shared with 7 Seconds, whose
+migration history the CLI would reject as unknown versions.
+
+Add two repository (or `supabase-production` environment) secrets under
+**Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `SUPABASE_DB_URL` | Dashboard → **Connect** → **Session pooler** connection string, with the database password filled in. GitHub runners have no IPv6, so the direct `db.<ref>.supabase.co` host does not work. |
+| `SUPABASE_ACCESS_TOKEN` | A personal access token from Supabase **Account → Access Tokens**, used to deploy the function. |
+
+Without them the workflow fails at "Check deployment secrets". To review
+first, run the workflow manually from the Actions tab with **dry run** checked:
+it lists pending migrations and changes nothing. For approval before each
+deployment, add required reviewers to the `supabase-production` environment.
+
+Local equivalent: `SUPABASE_DB_URL=… bun run db:migrate -- --dry-run`, then
+without `--dry-run`, then `supabase functions deploy ib-ranked --project-ref
+puoxmqovckvfoqyihasl`.
+
 ## itch.io
 
 - Game: https://johannesjo.itch.io/imperial-battleground

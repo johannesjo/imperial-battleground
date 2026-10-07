@@ -1,0 +1,63 @@
+name: Deploy Supabase backend
+
+# Applies new SQL migrations, then deploys the ib-ranked Edge Function, whenever backend files
+# change on main. The function is deployed only after its migrations succeed, because its actions
+# call the read models they create. See DEPLOYMENT.md, "Supabase backend".
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - 'scripts/apply-migrations.ts'
+      - '.github/workflows/supabase.yml'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list pending migrations; change nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Never run two deployments against the database at once, and never cancel one halfway.
+concurrency:
+  group: supabase-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: supabase-production
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: puoxmqovckvfoqyihasl
+      DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run ranked:check
+      - run: docker pull postgres:16-alpine
+      - run: IB_RANKED_SQL_TEST=1 bun test --timeout 30000 src/__tests__/ranked-sql.test.ts
+      - name: Check deployment secrets
+        run: |
+          missing=0
+          for name in SUPABASE_DB_URL SUPABASE_ACCESS_TOKEN; do
+            if [ -z "${!name}" ]; then echo "::error::Missing secret $name. See DEPLOYMENT.md, \"Supabase backend\"."; missing=1; fi
+          done
+          exit $missing
+      - name: Apply migrations
+        run: bun scripts/apply-migrations.ts $DRY_RUN
+      - uses: supabase/setup-cli@v1
+        if: ${{ !inputs.dry_run }}
+        with:
+          version: latest
+      - name: Deploy ib-ranked
+        if: ${{ !inputs.dry_run }}
+        run: supabase functions deploy ib-ranked --project-ref "$SUPABASE_PROJECT_REF" --use-api
