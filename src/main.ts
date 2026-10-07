@@ -655,9 +655,9 @@ function terrainSketch(plan: HordePlan): HTMLElement {
 }
 function terrainSummary(plan: HordePlan): string {
   const count = (terrain: string) => plan.terrain.flat().filter(t => t === terrain).length;
-  const woods = count('woods'), hills = count('hill'), villages = count('village');
+  const woods = count('woods'), hills = count('hill'), farmhouses = count('farmhouse');
   const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`,
-    villages && `${villages} village${villages === 1 ? '' : 's'}`].filter(Boolean);
+    farmhouses && `${farmhouses} farmhouse${farmhouses === 1 ? '' : 's'}`].filter(Boolean);
   return parts.length ? parts.join(', ') : 'Open field';
 }
 function showHordeRoutes() {

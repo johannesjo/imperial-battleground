@@ -203,8 +203,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
   const cover = TERRAIN_COVER[targetTerrain] ?? 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes: string[] = cover ? [`${targetTerrain === 'village' ? 'Village' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
-  if (targetTerrain === 'village') terrainNotes.push('Garrisoned musketeers never fall back from a village.');
+  const terrainNotes: string[] = cover ? [`${targetTerrain === 'farmhouse' ? 'Farmhouse' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
+  if (targetTerrain === 'farmhouse') terrainNotes.push('Garrisoned musketeers never fall back from a farmhouse.');
   const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
@@ -224,7 +224,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses.filter(b => b !== 'cavalry-charge')) + 6 + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
           modifiers.push('charge +6');
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
-        } else if (charging) modifiers.push(targetTerrain === 'village' ? 'village prevents charge bonus' : 'woods prevent charge bonus');
+        } else if (charging) modifiers.push(targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
         if (heldLine && isElite(unit)) modifiers.push('Elite breaks held line');
         else if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
       }
@@ -244,7 +244,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const heldLineMatters = allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
   if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
-  if (pools.some(p => p.modifiers.includes('village prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a village.');
+  if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const eliteDefenders = defenders.filter(isElite).length;
   if (bombardment && eliteDefenders === defenders.length) roleNotes.push('Bombardment: Elite regiments hold their ground.');
@@ -307,11 +307,11 @@ export function attackSquare(
   // Losing two figures breaks formation; substantial gunfire lowers this to one. Broken regiments
   // fall back one square and are shaken for their army's next turn. With no room behind them
   // (board edge, a full square or the enemy) they are cornered and lose one more figure instead.
-  // Elites and musketeers garrisoning a village hold their ground. All of this is deterministic.
+  // Elites and musketeers garrisoning a farmhouse hold their ground. All of this is deterministic.
   const retreats: Position[] = [];
   const retreatMoves: Array<{ unitId: string; to: Position }> = [];
   const cornered: string[] = [];
-  const garrison = getSquare(state, target)?.terrain === 'village';
+  const garrison = getSquare(state, target)?.terrain === 'farmhouse';
   for (const [index, damage] of unitDamage.entries()) {
     if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2)) continue;
     const unit = getSquare(newState, target)?.units.find(u => u.id === damage.unitId);

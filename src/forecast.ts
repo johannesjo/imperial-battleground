@@ -42,7 +42,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   });
   if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
   if (getSquare(after, to)?.terrain === 'woods') notes.push('Woods reduce incoming damage by 4 per shot.');
-  if (getSquare(after, to)?.terrain === 'village') notes.push('Village garrison: incoming damage −6 per shot, and it never breaks.');
+  if (getSquare(after, to)?.terrain === 'farmhouse') notes.push('Farmhouse garrison: incoming damage −6 per shot, and it never breaks.');
   const wins = checkWinCondition(after) === state.currentPlayer;
   const exposed = !wins && flagExposed(after, state.currentPlayer);
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);

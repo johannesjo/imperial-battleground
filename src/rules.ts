@@ -7,9 +7,9 @@ function isInBounds(pos: Position): boolean {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
 }
 
-/** Only musketeers can garrison a village; horses and guns cannot enter or ride through it. */
+/** Only musketeers can garrison a farmhouse; horses and guns cannot enter or ride through it. */
 export function canEnterTerrain(state: GameState, pos: Position, unit: Unit): boolean {
-  return getSquare(state, pos)?.terrain !== 'village' || unit.type === 'infantry';
+  return getSquare(state, pos)?.terrain !== 'farmhouse' || unit.type === 'infantry';
 }
 
 /** Whether the unit may stand in the square: in bounds, enterable, room and no enemies. */
@@ -125,7 +125,7 @@ export function canDeploy(state: GameState, player: Player, target: Position): b
   if (target.row !== homeRow) return false;
   if (!isInBounds(target)) return false;
   const sq = getSquare(state, target);
-  if (!sq || sq.terrain === 'village') return false;
+  if (!sq || sq.terrain === 'farmhouse') return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every(u => u.owner === player);
 }
 

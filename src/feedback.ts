@@ -37,7 +37,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −4 per shot. Movement is unchanged.`);
     if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +4 per shot. Other troops receive no bonus.`);
-    if (terrain === 'village') reasons.push(`Village at ${coordinate(pos)}: incoming damage −6 per shot. The garrison never breaks.`);
+    if (terrain === 'farmhouse') reasons.push(`Farmhouse at ${coordinate(pos)}: incoming damage −6 per shot. The garrison never breaks.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
   const together = positions.every(p => p.col === positions[0]?.col && p.row === positions[0]?.row);

@@ -120,7 +120,7 @@ function validSnapshot(value: unknown): value is GameState {
   });
   return value.grid.every((row, r) => Array.isArray(row) && row.length === 3 && row.every((sq, c) => object(sq)
     && position(sq.position) && sq.position.row === r && sq.position.col === c
-    && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill', 'village'].includes(sq.terrain)))
+    && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill', 'farmhouse'].includes(sq.terrain)))
     && Array.isArray(sq.units) && sq.units.length <= 3 && units(sq.units)
     && new Set(sq.units.map(u => u.owner)).size <= 1)) && units(value.p1Reserve, 1) && units(value.p2Reserve, 2);
 }

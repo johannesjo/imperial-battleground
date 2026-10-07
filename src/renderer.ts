@@ -325,7 +325,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
         preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? 'Cover −4 dmg'
-      : preview.terrainNotes?.some(n => n.startsWith('Village')) ? 'Cover −6 dmg'
+      : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? 'Cover −6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? 'Hill +4 dmg'
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
@@ -519,23 +519,41 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
               radius * (0.16 + (leaf % 3) * 0.07), 0, Math.PI * 2); ctx.fill();
           }
         }
-      } else if (terrain === 'village') {
-        // Cottages line the edges like the groves do, leaving the square's middle for the garrison.
-        const yard = ctx.createRadialGradient(x + cellSize / 2, y + cellSize / 2, 0, x + cellSize / 2, y + cellSize / 2, cellSize * 0.62);
-        yard.addColorStop(0, '#8a744e38'); yard.addColorStop(1, '#8a744e00');
-        ctx.fillStyle = yard; ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-        ctx.strokeStyle = '#b39a6a55'; ctx.lineWidth = Math.max(2, cellSize * 0.03);
-        ctx.beginPath(); ctx.moveTo(x + cellSize * 0.04, y + cellSize * 0.55); ctx.quadraticCurveTo(x + cellSize * 0.5, y + cellSize * 0.47, x + cellSize * 0.96, y + cellSize * 0.58); ctx.stroke();
-        const houses: Array<[number, number, number]> = [[0.13, 0.2, 0], [0.24, 0.3, 1], [0.1, 0.72, 2], [0.86, 0.22, 1], [0.78, 0.33, 0], [0.88, 0.7, 2], [0.76, 0.8, 1]];
-        for (const [hx, hy, kind] of houses) {
-          const w = cellSize * (0.09 + kind * 0.012), h = w * 0.62, left = x + cellSize * hx - w / 2, top = y + cellSize * hy;
-          ctx.fillStyle = '#1b1a1440'; ctx.fillRect(left + w * 0.15, top + h * 0.3, w, h);
-          ctx.fillStyle = ['#d8c8a2', '#cbb38a', '#e1d4b2'][kind]!; ctx.fillRect(left, top, w, h);
-          ctx.fillStyle = '#4a3a2a'; ctx.fillRect(left + w * 0.4, top + h * 0.45, w * 0.2, h * 0.55);
-          ctx.fillStyle = ['#8e3b2b', '#6f4a33', '#9a5236'][kind]!;
-          ctx.beginPath(); ctx.moveTo(left - w * 0.1, top); ctx.lineTo(left + w * 0.5, top - h * 0.75); ctx.lineTo(left + w * 1.1, top); ctx.closePath(); ctx.fill();
-          ctx.strokeStyle = '#2b1d1488'; ctx.lineWidth = 1; ctx.stroke();
+      } else if (terrain === 'farmhouse') {
+        // One farmhouse at troop scale: its door is about a figure tall. It stands at the back of the
+        // square so the garrison forms up in its yard, in front of it.
+        ctx.save(); ctx.translate(x, y); ctx.scale(cellSize, cellSize); ctx.translate(0, 0.07);
+        const yard = ctx.createRadialGradient(0.5, 0.42, 0.02, 0.5, 0.45, 0.42);
+        yard.addColorStop(0, '#9a845a40'); yard.addColorStop(1, '#9a845a00');
+        ctx.fillStyle = yard; ctx.fillRect(0, 0, 1, 1);
+        // Low dry-stone wall around the yard, open toward both armies.
+        ctx.strokeStyle = '#8f8a7499'; ctx.lineWidth = 0.018; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(0.18, 0.62); ctx.lineTo(0.16, 0.3); ctx.lineTo(0.27, 0.2);
+        ctx.moveTo(0.73, 0.2); ctx.lineTo(0.84, 0.3); ctx.lineTo(0.82, 0.62); ctx.stroke();
+        const left = 0.3, top = 0.2, w = 0.4, h = 0.15;
+        ctx.fillStyle = '#1b1a1450'; ctx.fillRect(left + 0.03, top + 0.03, w, h);
+        // Whitewashed walls with a door and shuttered windows.
+        ctx.fillStyle = '#ddd0ac'; ctx.fillRect(left, top, w, h);
+        ctx.fillStyle = '#b9a984'; ctx.fillRect(left, top + h - 0.02, w, 0.02);
+        ctx.fillStyle = '#4a3726'; ctx.fillRect(left + w * 0.44, top + h * 0.35, w * 0.12, h * 0.65);
+        for (const wx of [0.12, 0.72]) {
+          ctx.fillStyle = '#5b6e78'; ctx.fillRect(left + w * wx, top + h * 0.3, w * 0.13, h * 0.32);
+          ctx.fillStyle = '#6a4a2e'; ctx.fillRect(left + w * wx - 0.012, top + h * 0.3, 0.012, h * 0.32);
+          ctx.fillRect(left + w * (wx + 0.13), top + h * 0.3, 0.012, h * 0.32);
         }
+        // Tiled roof and chimney.
+        const roof = ctx.createLinearGradient(0, top - 0.12, 0, top);
+        roof.addColorStop(0, '#a5503a'); roof.addColorStop(1, '#7a3526');
+        ctx.fillStyle = '#5a5248'; ctx.fillRect(left + w * 0.72, top - 0.13, 0.035, 0.08);
+        ctx.fillStyle = roof; ctx.beginPath();
+        ctx.moveTo(left - 0.025, top + 0.005); ctx.lineTo(left + 0.05, top - 0.1); ctx.lineTo(left + w - 0.05, top - 0.1); ctx.lineTo(left + w + 0.025, top + 0.005);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#4a221855'; ctx.lineWidth = 0.004;
+        for (let row = 1; row < 4; row++) {
+          const ry = top - 0.1 + row * 0.026;
+          ctx.beginPath(); ctx.moveTo(left + 0.05 - row * 0.019, ry); ctx.lineTo(left + w - 0.05 + row * 0.019, ry); ctx.stroke();
+        }
+        ctx.restore();
       } else if (terrain === 'hill') {
         ctx.save(); ctx.translate(x, y); ctx.scale(cellSize, cellSize);
         // Feathered relief sits over the continuous grass, without a cut-out silhouette
@@ -586,8 +604,8 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
     ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillStyle = '#14231e99'; roundRect(ctx, left.x + 4, left.y + 4, 22, 15, 3); ctx.fill();
     ctx.fillStyle = '#e3dfbd'; ctx.fillText(coordinate(square.position), left.x + 8, left.y + 7);
-    if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'village') {
-      const label = square.terrain === 'woods' ? 'WOODS −4' : square.terrain === 'hill' ? 'HILL +4' : 'VILLAGE −6';
+    if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'farmhouse') {
+      const label = square.terrain === 'woods' ? 'WOODS −4' : square.terrain === 'hill' ? 'HILL +4' : 'FARMHOUSE −6';
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
       const w = ctx.measureText(label).width;
       ctx.fillStyle = '#17251ecc'; ctx.fillRect(right.x - w - 8, right.y + 3, w + 5, 13);

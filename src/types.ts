@@ -28,7 +28,7 @@ export interface Position {
 export interface Square {
   readonly position: Position;
   readonly units: Unit[];
-  readonly terrain?: 'plain' | 'woods' | 'hill' | 'village';
+  readonly terrain?: 'plain' | 'woods' | 'hill' | 'farmhouse';
 }
 
 export type GridRow = readonly [Square, Square, Square];
@@ -143,7 +143,7 @@ export const DEFAULT_AP = 2;
 export const MAX_EXTRA_ORDERS = 2;
 export const BASE_POWER = 16;
 /** Incoming damage per shot is reduced by the target square's cover. */
-export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: 4, village: 6 };
+export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: 4, farmhouse: 6 };
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
 export const FIGURE_HP = 40;

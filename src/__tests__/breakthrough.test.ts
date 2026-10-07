@@ -49,7 +49,7 @@ describe('shaken regiments', () => {
 });
 
 describe('cornered regiments', () => {
-  test('the board edge corners a broken regiment, but Elites and village garrisons hold', () => {
+  test('the board edge corners a broken regiment, but Elites and farmhouse garrisons hold', () => {
     const edge = field([[0, 2, createUnit('infantry', 1, 5)], [0, 3, createUnit('infantry', 2, 4)]]);
     const result = attackSquare(edge, [{ col: 0, row: 2 }], { col: 0, row: 3 });
     expect(result.attackResult.cornered).toHaveLength(1);
@@ -59,7 +59,7 @@ describe('cornered regiments', () => {
     const elite = field([[0, 2, createUnit('infantry', 1, 5)], [0, 3, { ...createUnit('infantry', 2, 4), experience: 6 }]]);
     expect(attackSquare(elite, [{ col: 0, row: 2 }], { col: 0, row: 3 }).attackResult.cornered).toEqual([]);
 
-    const garrison = field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 4)]], [[0, 2, 'village']]);
+    const garrison = field([[0, 1, createUnit('infantry', 1, 5)], [0, 2, createUnit('infantry', 2, 4)]], [[0, 2, 'farmhouse']]);
     const held = attackSquare(garrison, [{ col: 0, row: 1 }], { col: 0, row: 2 });
     expect(held.attackResult.retreats).toEqual([]);
     expect(held.attackResult.cornered).toEqual([]);
@@ -105,37 +105,37 @@ describe('advance after combat', () => {
   });
 });
 
-describe('villages', () => {
-  test('only musketeers may enter a village; cavalry cannot ride through it', () => {
+describe('farmhouses', () => {
+  test('only musketeers may enter a farmhouse; cavalry cannot ride through it', () => {
     const infantry = createUnit('infantry', 1, 2), cavalry = createUnit('cavalry', 1, 2);
-    const state = field([[0, 0, infantry], [1, 0, cavalry]], [[0, 1, 'village'], [1, 1, 'village']]);
+    const state = field([[0, 0, infantry], [1, 0, cavalry]], [[0, 1, 'farmhouse'], [1, 1, 'farmhouse']]);
     expect(getValidMoves(state, infantry, { col: 0, row: 0 })).toContainEqual({ col: 0, row: 1 });
     const rides = getValidMoves(state, cavalry, { col: 1, row: 0 });
     expect(rides).not.toContainEqual({ col: 1, row: 1 });
     expect(rides).not.toContainEqual({ col: 1, row: 2 });
     expect(rides).toContainEqual({ col: 2, row: 1 });
   });
-  test('villages give −6 cover and deny the charge bonus', () => {
+  test('farmhouses give −6 cover and deny the charge bonus', () => {
     const rider = createUnit('cavalry', 1, 2);
-    let state = field([[1, 0, rider], [0, 1, createUnit('infantry', 2, 3)]], [[0, 1, 'village']]);
+    let state = field([[1, 0, rider], [0, 1, createUnit('infantry', 2, 3)]], [[0, 1, 'farmhouse']]);
     state = moveUnit(state, rider.id, { col: 1, row: 0 }, { col: 1, row: 1 });
     const pool = forecastAttack(state, [{ col: 1, row: 1 }], { col: 0, row: 1 }).pools[0]!;
-    expect(pool.modifiers).toContain('village −6');
-    expect(pool.modifiers).toContain('village prevents charge bonus');
+    expect(pool.modifiers).toContain('farmhouse −6');
+    expect(pool.modifiers).toContain('farmhouse prevents charge bonus');
   });
-  test('villages are rare, never on home rows, and never block deployment', () => {
+  test('farmhouses are rare, never on home rows, and never block deployment', () => {
     let seed = 7;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    let villages = 0, woods = 0;
+    let farmhouses = 0, woods = 0;
     for (let i = 0; i < 400; i++) {
       const map = randomTerrain({ symmetric: i % 2 === 0 }, random);
       for (const [row, terrains] of map.entries()) for (const terrain of terrains) {
-        if (terrain === 'village') { villages++; expect(row === 1 || row === 2).toBe(true); }
+        if (terrain === 'farmhouse') { farmhouses++; expect(row === 1 || row === 2).toBe(true); }
         if (terrain === 'woods') woods++;
       }
     }
-    expect(villages).toBeGreaterThan(0);
-    expect(villages * 2).toBeLessThan(woods);
-    expect(canDeploy(field([], [[0, 0, 'village']]), 1, { col: 0, row: 0 })).toBe(false);
+    expect(farmhouses).toBeGreaterThan(0);
+    expect(farmhouses * 2).toBeLessThan(woods);
+    expect(canDeploy(field([], [[0, 0, 'farmhouse']]), 1, { col: 0, row: 0 })).toBe(false);
   });
 });

@@ -46,7 +46,7 @@ var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
 var BASE_POWER = 16;
-var TERRAIN_COVER = { woods: 4, village: 6 };
+var TERRAIN_COVER = { woods: 4, farmhouse: 6 };
 var MIN_POWER = 2;
 var MAX_POWER = 36;
 var FIGURE_HP = 40;
@@ -284,7 +284,7 @@ function isInBounds(pos) {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
 }
 function canEnterTerrain(state, pos, unit) {
-  return getSquare(state, pos)?.terrain !== "village" || unit.type === "infantry";
+  return getSquare(state, pos)?.terrain !== "farmhouse" || unit.type === "infantry";
 }
 function canFitInSquare(state, pos, unit) {
   const sq = getSquare(state, pos);
@@ -379,7 +379,7 @@ function canDeploy(state, player, target) {
   if (!isInBounds(target))
     return false;
   const sq = getSquare(state, target);
-  if (!sq || sq.terrain === "village")
+  if (!sq || sq.terrain === "farmhouse")
     return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every((u) => u.owner === player);
 }
@@ -596,9 +596,9 @@ function previewAttack(state, fromSquares, target, unitIds) {
   const exposedGuns = defenders.length > 0 && defenders.every((u) => u.type === "artillery");
   const cover = TERRAIN_COVER[targetTerrain] ?? 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes = cover ? [`${targetTerrain === "village" ? "Village" : "Woods"} cover: −${cover} damage per incoming shot.`] : [];
-  if (targetTerrain === "village")
-    terrainNotes.push("Garrisoned musketeers never fall back from a village.");
+  const terrainNotes = cover ? [`${targetTerrain === "farmhouse" ? "Farmhouse" : "Woods"} cover: −${cover} damage per incoming shot.`] : [];
+  if (targetTerrain === "farmhouse")
+    terrainNotes.push("Garrisoned musketeers never fall back from a farmhouse.");
   const pools = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(",").map(Number);
@@ -622,7 +622,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
           if (!bonuses.includes("cavalry-charge"))
             bonuses.push("cavalry-charge");
         } else if (charging)
-          modifiers.push(targetTerrain === "village" ? "village prevents charge bonus" : "woods prevent charge bonus");
+          modifiers.push(targetTerrain === "farmhouse" ? "farmhouse prevents charge bonus" : "woods prevent charge bonus");
         if (heldLine && isElite(unit))
           modifiers.push("Elite breaks held line");
         else if (heldLine) {
@@ -651,8 +651,8 @@ function previewAttack(state, fromSquares, target, unitIds) {
     roleNotes.push("Flanking bypasses the musketeers’ held line.");
   if (pools.some((p) => p.modifiers.includes("woods prevent charge bonus")))
     roleNotes.push("Woods at either end prevent the cavalry charge bonus.");
-  if (pools.some((p) => p.modifiers.includes("village prevents charge bonus")))
-    roleNotes.push("Cavalry cannot charge into a village.");
+  if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
+    roleNotes.push("Cavalry cannot charge into a farmhouse.");
   const bombardment = pools.filter((p) => p.type === "artillery").reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const eliteDefenders = defenders.filter(isElite).length;
   if (bombardment && eliteDefenders === defenders.length)
@@ -721,7 +721,7 @@ function attackSquare(state, fromSquares, target, unitIds) {
   const retreats = [];
   const retreatMoves = [];
   const cornered = [];
-  const garrison = getSquare(state, target)?.terrain === "village";
+  const garrison = getSquare(state, target)?.terrain === "farmhouse";
   for (const [index, damage] of unitDamage.entries()) {
     if (damage.destroyed || damage.damage < (plan.bombardment ? 1 : 2))
       continue;
