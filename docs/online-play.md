@@ -58,10 +58,10 @@ fingerprint"). `RULES_VERSION` in `src/types.ts` names the current rules:
 
 - **Bump it in the same change as any such rule change.** `src/__tests__/rules-version.test.ts`
   plays three scripted computer-vs-computer battles (fallbacks, cornered regiments, advances, woods,
-  hills and farmhouses) through the command authority and compares them with a golden fingerprint
-  per version. When it fails, bump `RULES_VERSION` and add a `GOLDEN` entry for the new version;
-  never edit an old entry. Art, text, sound and AI changes need no bump. Rebuild the referee
-  (`bun run ranked:bundle`) as for every rule change.
+  hills and farmhouses) through the command authority and compares them with a recorded
+  fingerprint. When it fails, update `GOLDEN`, and bump `RULES_VERSION` too unless only the AI
+  changed (the AI plays those battles). Art, text, sound and AI changes need no bump. Rebuild the
+  referee (`bun run ranked:bundle`) as for every rule change.
 - **Matches record it.** `ib_matches.rules_version` (migration 0006) is written by the casual host's
   client and, for ranked matches, by the referee. It is immutable.
 - **Casual.** `ib_join_match(m_id, rules)` refuses a joiner on other rules before seating them (the

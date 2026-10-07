@@ -1,7 +1,7 @@
-// Guards RULES_VERSION: scripted computer-vs-computer battles, played through the command authority,
-// must end in the golden fingerprints recorded for the current rules version. A rule change that
-// alters any outcome fails here. Then bump RULES_VERSION in src/types.ts and add a new GOLDEN entry
-// for it; never edit an existing entry, since matches and replays of that version still exist.
+// A tripwire for RULES_VERSION: computer-vs-computer battles, played through the command authority,
+// must end exactly as recorded. When this fails, decide why and update GOLDEN:
+// - rules changed outcomes: bump RULES_VERSION in src/types.ts, then copy the new fingerprint;
+// - only the AI changed (it plays these battles): copy the new fingerprint, keep the version.
 import { expect, test } from 'bun:test';
 import { checkWinCondition, confirmHandoff, endTurn } from '../actions';
 import { computerStep } from '../ai';
@@ -12,10 +12,8 @@ import { CLASSIC_TERRAIN, withTerrain, type TerrainMap } from '../terrain';
 import { RULES_VERSION, SCENARIOS } from '../types';
 import type { GameState, Unit } from '../types';
 
-/** Every battle's fingerprints, hashed together, by rules version. */
-const GOLDEN: Record<number, string> = {
-  1: 'f18637df-30.47.70',
-};
+/** Every battle's fingerprints hashed together, and the rules version they were recorded under. */
+const GOLDEN = { rules: 1, fingerprint: 'f18637df-30.47.70' };
 
 // Woods, hills and farmhouses on both halves, so cover, hill guns and garrisons all come into play.
 const ROUGH: TerrainMap = [
@@ -53,7 +51,7 @@ function playBattle(scenario: number, terrain: TerrainMap) {
   return { fingerprints: frames.map(stateFingerprint), seen };
 }
 
-test('the golden battles match RULES_VERSION; bump it when rules change outcomes', () => {
+test('the golden battles still end as recorded; bump RULES_VERSION if rules changed', () => {
   const battles = BATTLES.map(([scenario, terrain]) => playBattle(scenario, terrain));
   // The battles must keep exercising fallbacks, cornered regiments and advances.
   for (const key of ['fallback', 'cornered', 'advance'] as const) expect(battles.reduce((n, b) => n + b.seen[key], 0)).toBeGreaterThan(0);
@@ -61,7 +59,5 @@ test('the golden battles match RULES_VERSION; bump it when rules change outcomes
   let hash = 2166136261;
   for (let i = 0; i < data.length; i++) hash = Math.imul(hash ^ data.charCodeAt(i), 16777619);
   const fingerprint = `${(hash >>> 0).toString(16).padStart(8, '0')}-${battles.map(b => b.fingerprints.length).join('.')}`;
-  expect(Math.max(...Object.keys(GOLDEN).map(Number))).toBe(RULES_VERSION);
-  expect({ rules: RULES_VERSION, fingerprint }).toEqual({ rules: RULES_VERSION, fingerprint: GOLDEN[RULES_VERSION]! });
-  expect(new Set(Object.values(GOLDEN)).size).toBe(Object.keys(GOLDEN).length);
+  expect({ rules: RULES_VERSION, fingerprint }).toEqual(GOLDEN);
 });
