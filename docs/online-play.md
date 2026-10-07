@@ -110,6 +110,31 @@ The game uses the 7 seconds project by default. Set `VITE_SUPABASE_URL` /
 3. *(Optional)* Enable `pg_cron` so idle matches are abandoned hourly.
 4. Rebuild and redeploy the client (GitHub Pages / Android).
 
+## Live verification — October 7, 2026
+
+The shared project `puoxmqovckvfoqyihasl` has the multiplayer tables, RLS,
+Realtime publication, invite RPC and current result guard installed. Checks passed:
+
+- 229 tests, TypeScript check and production build.
+- Two independent anonymous players: invite privacy, joining/rejoining, both
+  formation commitments/reveals, alternating turns and matching reconstructed state.
+- Realtime events on all three tables; rejection of wrong-seat turns, self-awarded
+  wins, forged progress/activity, changed scenario and repeated reveals.
+- Two browser origins using the current build: create/join, sealed-formation reload,
+  reveal, turn handoff and opponent-turn resignation with the guest receiving the result.
+
+The previous server on port 3001 and the public GitHub Pages site were serving older
+builds. GitHub Pages had no Online menu and its privacy-policy URL returned 404.
+The corrected privacy text is local; publish it with the multiplayer client.
+Review the Play Data safety draft for the newly stored online match/authentication data.
+No web deployment or Git push was performed during these checks.
+
+With explicit approval, `pg_cron` was enabled and the active job
+`ib-expire-abandoned-matches` was scheduled for minute 17 of every hour
+(`17 * * * *`). It calls `public.ib_expire_abandoned_matches()` to mark open or
+active matches abandoned after 14 idle days. A manual verification call succeeded
+and returned 0 expired matches. Expiration does not delete match data or anonymous users.
+
 ## Next phases
 
 - **Phase 2:**
