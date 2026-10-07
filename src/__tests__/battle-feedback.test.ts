@@ -22,6 +22,28 @@ function resolve(before: GameState, ids?: string[]): BattleAnimation {
 }
 
 describe('readable battle timeline', () => {
+  test('prepared timelines remain deterministic across frames, orientations and caller edits', () => {
+    const attacker = createUnit('cavalry', 1, 3);
+    const animation = resolve(field([[0, 1, attacker], [0, 2, createUnit('infantry', 2, 5)]]));
+    const expected = animatedTroops(animation, 0.3, false);
+    const edited = animatedTroops(animation, 0.3, false);
+    edited[0]!.x = 100;
+    edited[0]!.facing = 'east';
+    animatedTroops(animation, 0.8, true);
+    animatedTroops(animation, 1, false);
+    expect(animatedTroops(animation, 0.3, false)).toEqual(expected);
+    const fresh = { ...animation };
+    expect(animatedTroops(fresh, 0.3, true)).toEqual(animatedTroops(animation, 0.3, true));
+  });
+  test('charges accelerate and settle without a positional snap at either end', () => {
+    const attacker = createUnit('cavalry', 1, 3);
+    const animation = resolve(field([[0, 1, attacker], [0, 2, createUnit('infantry', 2, 5)]]));
+    const pose = (t: number) => animatedTroops(animation, t, false).find(p => p.unit.id === attacker.id)!;
+    const distance = (a: number, b: number) => Math.hypot(pose(a).x - pose(b).x, pose(a).y - pose(b).y);
+    expect(distance(0.18, 0.181)).toBeLessThan(distance(0.25, 0.251) / 10);
+    expect(distance(0.619, 0.62)).toBeLessThan(distance(0.55, 0.551) / 10);
+    expect(distance(0, 1)).toBeCloseTo(0);
+  });
   test('musket arrivals, reactions, casualties and reload share the impact clock', () => {
     const victim = createUnit('infantry', 2, 1);
     const animation = resolve(field([[0, 1, createUnit('infantry', 1, 3)], [0, 2, victim]]));

@@ -62,17 +62,37 @@ export function battlePhase(animation: BattleAnimation, progress: number): strin
   return 'Reload & fallback';
 }
 
+// A battle keeps immutable before/after snapshots. Prepare formation and route data once
+// per orientation; weak keys release it when the animation is no longer referenced.
+function prepareAnimation(animation: BattleAnimation, flipped: boolean) {
+  const before = troopPoses(animation.before, flipped), after = troopPoses(animation.after, flipped);
+  const fromSquares = new Map(animation.before.grid.flat().flatMap(sq => sq.units.map(u => [u.id, sq] as const)));
+  const toSquares = new Map(animation.after.grid.flat().flatMap(sq => sq.units.map(u => [u.id, sq] as const)));
+  const corners = new Map<string, { x: number; y: number }>();
+  if (!animation.attack) for (const [id, pose] of before) {
+    const from = fromSquares.get(id)!.position, to = toSquares.get(id)?.position;
+    if (!to || Math.abs(from.col - to.col) !== 1 || Math.abs(from.row - to.row) !== 1) continue;
+    const via = movementRoute(animation.before, pose.unit, from, to)[1];
+    if (via) corners.set(id, { x: (flipped ? 2 - via.col : via.col) + 0.5, y: (flipped ? via.row : 3 - via.row) + 0.5 });
+  }
+  return { before, after, fromSquares, toSquares, corners, ids: [...new Set([...before.keys(), ...after.keys()])] };
+}
+const preparedAnimations = new WeakMap<BattleAnimation, Map<boolean, ReturnType<typeof prepareAnimation>>>();
+
 /** Pure timeline: casualties remain visible until impact; retreat follows the volley. */
 export function animatedTroops(animation: BattleAnimation, progress: number, flipped: boolean, reserveStarts: ReadonlyMap<string, TroopPose> = new Map()): TroopPose[] {
-  const before = troopPoses(animation.before, flipped);
-  const after = troopPoses(animation.after, flipped);
+  let orientations = preparedAnimations.get(animation);
+  if (!orientations) preparedAnimations.set(animation, orientations = new Map());
+  let prepared = orientations.get(flipped);
+  if (!prepared) orientations.set(flipped, prepared = prepareAnimation(animation, flipped));
+  const { before, after, fromSquares, toSquares, corners, ids } = prepared;
   const t = clamp(progress);
   const attack = animation.attack;
   const targetX = attack ? (flipped ? 2 - attack.targetSquare.col : attack.targetSquare.col) + 0.5 : 0;
   const targetY = attack ? (flipped ? attack.targetSquare.row : 3 - attack.targetSquare.row) + 0.5 : 0;
   const travel = attack ? ease((t - 0.62) / 0.3) : ease(t);
   const result: TroopPose[] = [];
-  for (const id of new Set([...before.keys(), ...after.keys()])) {
+  for (const id of ids) {
     const oldPose = before.get(id);
     const newPose = after.get(id);
     const fallback = newPose!;
@@ -85,26 +105,19 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     let dx = end.x - start.x, dy = end.y - start.y;
     let x = start.x + (end.x - start.x) * travel;
     let y = start.y + (end.y - start.y) * travel;
-    if (!attack && oldPose && newPose) {
-      const from = animation.before.grid.flat().find(sq => sq.units.some(u => u.id === id))!.position;
-      const to = animation.after.grid.flat().find(sq => sq.units.some(u => u.id === id))!.position;
-      if (Math.abs(from.col - to.col) === 1 && Math.abs(from.row - to.row) === 1) {
-        // Cavalry turns a corner along a legal route instead of sliding diagonally.
-        const via = movementRoute(animation.before, start.unit, from, to)[1];
-        if (via) {
-          const mx = (flipped ? 2 - via.col : via.col) + 0.5;
-          const my = (flipped ? via.row : 3 - via.row) + 0.5;
-          const leg = travel < 0.5 ? travel * 2 : (travel - 0.5) * 2;
-          dx = travel < 0.5 ? mx - start.x : end.x - mx;
-          dy = travel < 0.5 ? my - start.y : end.y - my;
-          x = travel < 0.5 ? start.x + (mx - start.x) * leg : mx + (end.x - mx) * leg;
-          y = travel < 0.5 ? start.y + (my - start.y) * leg : my + (end.y - my) * leg;
-        }
-      }
+    const corner = corners.get(id);
+    if (corner) {
+      // Ease each leg through the turn, staying on the legal route.
+      const firstLeg = t < 0.5;
+      const leg = ease(firstLeg ? t * 2 : (t - 0.5) * 2);
+      dx = firstLeg ? corner.x - start.x : end.x - corner.x;
+      dy = firstLeg ? corner.y - start.y : end.y - corner.y;
+      x = firstLeg ? start.x + dx * leg : corner.x + dx * leg;
+      y = firstLeg ? start.y + dy * leg : corner.y + dy * leg;
     }
     if (attack?.attackerIds.includes(id)) {
-      const pulse = t < IMPACT_TIME ? Math.sin(clamp((t - 0.18) / (IMPACT_TIME - 0.18)) * Math.PI / 2)
-        : Math.cos(clamp((t - IMPACT_TIME) / (0.62 - IMPACT_TIME)) * Math.PI / 2);
+      const pulse = t < IMPACT_TIME ? ease((t - 0.18) / (IMPACT_TIME - 0.18))
+        : (1 - ease((t - IMPACT_TIME) / (0.62 - IMPACT_TIME)));
       const dx = targetX - start.x, dy = targetY - start.y;
       const length = Math.hypot(dx, dy) || 1;
       const distance = start.unit.type === 'cavalry' ? 0.5 : start.unit.type === 'artillery' ? -0.07 : -0.025;
@@ -121,8 +134,8 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     }
     const unit = attack && t < IMPACT_TIME ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
     const losses = start.unit.level - unit.level;
-    const fromSquare = animation.before.grid.flat().find(sq => sq.units.some(u => u.id === id));
-    const toSquare = animation.after.grid.flat().find(sq => sq.units.some(u => u.id === id));
+    const fromSquare = fromSquares.get(id);
+    const toSquare = toSquares.get(id);
     const moving = !!toSquare && (!fromSquare || Math.hypot(end.x - start.x, end.y - start.y) > 0.01);
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;

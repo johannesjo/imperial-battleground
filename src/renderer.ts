@@ -168,7 +168,7 @@ export function render(
 
 
 
-  if (animation?.attack) renderBattleEffects(rc, animation, animationProgress, gridTop, flipped);
+  if (animation?.attack) renderBattleEffects(rc, animation, animationProgress, gridTop, flipped, poses);
 
   // Deployment hint when board is empty and current player has reserve units
   const currentReserve = state.currentPlayer === 1 ? state.p1Reserve : state.p2Reserve;
@@ -186,9 +186,10 @@ export function render(
     // Background panel
     const panelW = Math.min(260, width - 40);
     const panelH = 56;
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillStyle = '#14231ef2';
     roundRect(ctx, gridCenterX - panelW / 2, gridCenterY - panelH / 2, panelW, panelH, 8);
     ctx.fill();
+    ctx.strokeStyle = '#cbb27c80'; ctx.lineWidth = 1; ctx.stroke();
 
     ctx.font = themeFont(14, 'bold');
     drawTextWithShadow(ctx, 'Tap a unit in your reserve', gridCenterX, gridCenterY - 10, COLORS.text);
@@ -209,7 +210,10 @@ function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y:
   const current = state.currentPlayer === player;
   const left = Math.max(14, rc.gridOffsetX);
   const right = Math.min(width - 14, rc.gridOffsetX + rc.cellSize * GRID_COLS);
-  ctx.fillStyle = '#131c18'; ctx.fillRect(0, y, width, rc.statusBarHeight);
+  const bar = ctx.createLinearGradient(0, y, width, y);
+  bar.addColorStop(0, '#101b19'); bar.addColorStop(0.5, current ? '#2d382a' : '#1d2822'); bar.addColorStop(1, '#101b19');
+  ctx.fillStyle = bar; ctx.fillRect(0, y, width, rc.statusBarHeight);
+  ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
   ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + 12, 5, 12);
   ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + 18);
@@ -411,10 +415,13 @@ function renderGround(rc: RenderContext, state: GameState, moves: Position[], at
     .forEach((p, i) => i ? rc.ctx.lineTo(p.x, p.y) : rc.ctx.moveTo(p.x, p.y));
   rc.ctx.closePath();
   rc.ctx.shadowColor = '#0009'; rc.ctx.shadowBlur = 22; rc.ctx.shadowOffsetY = 8;
+  rc.ctx.save(); rc.ctx.translate(0, 6);
+  rc.ctx.fillStyle = '#302a1e'; rc.ctx.fill();
+  rc.ctx.strokeStyle = '#171b15'; rc.ctx.lineWidth = 7; rc.ctx.stroke(); rc.ctx.restore();
   rc.ctx.fillStyle = '#17221a'; rc.ctx.fill();
   rc.ctx.shadowBlur = 0; rc.ctx.shadowOffsetY = 0;
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
-  rc.ctx.strokeStyle = '#bfa97490'; rc.ctx.lineWidth = 2; rc.ctx.stroke(); rc.ctx.restore();
+  rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
       const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
@@ -440,8 +447,13 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
   const reserveDepth = rc.reserveHeight / rc.groundScale;
   // One continuous texture shares the same scale and projection across field and reserves.
   drawTerrain(ctx, gridOffsetX, gridTop - reserveDepth, gridWidth, gridHeight + reserveDepth * 2);
-  ctx.fillStyle = '#b1af8b24';
-  ctx.fillRect(gridOffsetX, gridTop, gridWidth, gridHeight);
+  const daylight = ctx.createLinearGradient(gridOffsetX, gridTop, gridOffsetX + gridWidth, gridTop + gridHeight);
+  daylight.addColorStop(0, '#e6dba32e'); daylight.addColorStop(0.48, '#7d966515'); daylight.addColorStop(1, '#173c3238');
+  ctx.fillStyle = daylight; ctx.fillRect(gridOffsetX, gridTop, gridWidth, gridHeight);
+  // Reserve areas read as shaded staging grounds around the active field.
+  ctx.fillStyle = '#172b284a';
+  ctx.fillRect(gridOffsetX, gridTop - reserveDepth, gridWidth, reserveDepth);
+  ctx.fillRect(gridOffsetX, gridTop + gridHeight, gridWidth, reserveDepth);
 
   for (let r = 0; r < GRID_ROWS; r++) {
     for (let c = 0; c < GRID_COLS; c++) {
@@ -451,6 +463,26 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
       const x = gridOffsetX + displayCol * cellSize;
       const y = gridTop + (GRID_ROWS - 1 - displayRow) * cellSize;
       const terrain = state.grid[r]![c]!.terrain;
+      // Broad variations break up the grass texture without suggesting new terrain rules.
+      const meadow = ctx.createRadialGradient(x + cellSize * 0.3, y + cellSize * 0.22, 0,
+        x + cellSize * 0.45, y + cellSize * 0.4, cellSize * 0.72);
+      meadow.addColorStop(0, (r + c) % 2 ? '#c4bc7930' : '#42684730');
+      meadow.addColorStop(1, '#64805600');
+      ctx.fillStyle = meadow; ctx.fillRect(x, y, cellSize, cellSize);
+      // Stable, sparse ground detail: leave the central formation area uncluttered.
+      for (let detail = 0; detail < 48; detail++) {
+        const seed = detail + r * 53 + c * 97;
+        const px = ((seed * 73) % 997) / 997, py = ((seed * 137) % 991) / 991;
+        if (px > 0.24 && px < 0.76 && py > 0.3 && py < 0.7) continue;
+        const gx = x + (0.04 + px * 0.92) * cellSize, gy = y + (0.04 + py * 0.92) * cellSize;
+        const size = cellSize * 0.008;
+        ctx.strokeStyle = detail % 3 ? '#485d3760' : '#c7bc7b65'; ctx.lineWidth = Math.max(0.6, cellSize * 0.002);
+        ctx.beginPath(); ctx.moveTo(gx - size, gy); ctx.lineTo(gx - size * 1.5, gy - size * 2);
+        ctx.moveTo(gx, gy); ctx.lineTo(gx + size * 0.4, gy - size * 3); ctx.stroke();
+        if (detail % 11 === 0) {
+          ctx.fillStyle = '#d3c69b80'; ctx.beginPath(); ctx.ellipse(gx + size * 2, gy, size * 1.2, size * 0.65, 0.4, 0, Math.PI * 2); ctx.fill();
+        }
+      }
       if (terrain === 'woods') {
         const shade = ctx.createRadialGradient(x + cellSize / 2, y + cellSize / 2, 0, x + cellSize / 2, y + cellSize / 2, cellSize * 0.65);
         shade.addColorStop(0, '#334f3230'); shade.addColorStop(1, '#334f3200');
@@ -461,10 +493,13 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
         for (const [tree, position] of trees.entries()) {
           const tx = x + cellSize * position[0]!, ty = y + cellSize * position[1]!;
           const radius = cellSize * (0.045 + (tree % 3) * 0.009);
-          ctx.fillStyle = '#1c2a2340'; ctx.beginPath(); ctx.ellipse(tx + radius, ty + radius, radius * 1.4, radius * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#172b2355'; ctx.beginPath(); ctx.ellipse(tx + radius, ty + radius, radius * 1.4, radius * 0.6, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#5d4c37'; ctx.fillRect(tx - 1, ty, 3, radius * 1.4);
+          // Low undergrowth makes each grove feel rooted in the ground.
+          ctx.fillStyle = '#3b573640'; ctx.beginPath();
+          ctx.ellipse(tx, ty + radius * 0.6, radius * 1.65, radius, -0.3, 0, Math.PI * 2); ctx.fill();
           const crown = ctx.createRadialGradient(tx - radius * 0.35, ty - radius * 0.6, 1, tx, ty, radius * 1.35);
-          crown.addColorStop(0, '#88916a'); crown.addColorStop(0.5, '#526b49'); crown.addColorStop(1, '#304936');
+          crown.addColorStop(0, '#a4a471'); crown.addColorStop(0.45, '#617951'); crown.addColorStop(1, '#253f32');
           ctx.fillStyle = crown;
           for (let lobe = 0; lobe < 5; lobe++) {
             const angle = lobe * Math.PI * 0.4;
@@ -479,53 +514,42 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
         }
       } else if (terrain === 'hill') {
         ctx.save(); ctx.translate(x, y); ctx.scale(cellSize, cellSize);
-        // A broad grassy summit, with a lit upper-left slope and a steeper near face.
-        ctx.beginPath(); ctx.moveTo(0.07, 0.72);
-        ctx.bezierCurveTo(0.13, 0.55, 0.2, 0.3, 0.39, 0.24);
-        ctx.bezierCurveTo(0.48, 0.2, 0.5, 0.28, 0.59, 0.29);
-        ctx.bezierCurveTo(0.71, 0.31, 0.75, 0.38, 0.83, 0.47);
-        ctx.bezierCurveTo(0.89, 0.58, 0.92, 0.7, 0.95, 0.81);
-        ctx.bezierCurveTo(0.73, 0.9, 0.53, 0.88, 0.34, 0.85);
-        ctx.bezierCurveTo(0.21, 0.82, 0.12, 0.79, 0.07, 0.72);
-        ctx.closePath();
-        const slope = ctx.createLinearGradient(0.28, 0.22, 0.65, 0.89);
-        slope.addColorStop(0, '#b4b37b'); slope.addColorStop(0.35, '#999c62');
-        slope.addColorStop(0.6, '#7b8150'); slope.addColorStop(0.82, '#59653d');
-        slope.addColorStop(1, '#59653d40');
-        ctx.fillStyle = slope; ctx.fill();
-        ctx.save(); ctx.clip(); ctx.globalAlpha = 0.44;
-        drawTerrain(ctx, 0, 0, 1, 1); ctx.restore();
-        // Broad translucent light follows the ridge; fine grass blends its foot into the field.
-        ctx.save(); ctx.clip();
-        const crest = ctx.createRadialGradient(0.35, 0.34, 0.01, 0.39, 0.42, 0.36);
-        crest.addColorStop(0, '#ded8a43d'); crest.addColorStop(1, '#ded8a400');
-        ctx.fillStyle = crest; ctx.fillRect(0, 0, 1, 1);
-        ctx.lineWidth = 0.004;
-        for (let tuft = 0; tuft < 70; tuft++) {
-          const tx = 0.08 + ((tuft * 37) % 87) / 100;
-          const ty = 0.32 + ((tuft * 19) % 52) / 100;
-          ctx.strokeStyle = tuft % 3 ? '#66734455' : '#b5ad7155';
-          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + 0.005, ty - 0.012); ctx.stroke();
-        }
-        ctx.restore();
+        // Feathered relief sits over the continuous grass, without a cut-out silhouette
+        // or a second texture crop that makes the hill look like a separate object.
+        ctx.translate(0.5, 0.53); ctx.rotate(-0.18); ctx.scale(1, 0.72);
+        const slope = ctx.createRadialGradient(0.08, 0.1, 0.02, 0.04, 0.06, 0.45);
+        slope.addColorStop(0, '#34462a65');
+        slope.addColorStop(0.5, '#495b3538'); slope.addColorStop(1, '#495b3500');
+        ctx.fillStyle = slope; ctx.fillRect(-0.5, -0.5, 1, 1);
+        const crest = ctx.createRadialGradient(-0.1, -0.13, 0.025, -0.07, -0.09, 0.35);
+        crest.addColorStop(0, '#dfd39a78'); crest.addColorStop(0.45, '#c7c08048');
+        crest.addColorStop(1, '#c7c08000');
+        ctx.fillStyle = crest; ctx.fillRect(-0.5, -0.5, 1, 1);
         ctx.restore();
       }
 
       // Grid lines
-      ctx.strokeStyle = '#25362490';
+      ctx.strokeStyle = '#263d3066';
       ctx.lineWidth = 1;
-      ctx.setLineDash([3, 5]);
+      ctx.setLineDash([2, 7]);
       ctx.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
       ctx.setLineDash([]);
-
-
+      ctx.strokeStyle = '#e0ce9555'; ctx.lineWidth = 1;
+      const mark = cellSize * 0.035;
+      ctx.beginPath(); ctx.moveTo(x + 3, y + mark); ctx.lineTo(x + 3, y + 3); ctx.lineTo(x + mark, y + 3); ctx.stroke();
 
     }
   }
 
-  ctx.strokeStyle = '#3b3424';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(gridOffsetX - 1, gridTop - 1, gridWidth + 2, gridHeight + 2);
+  ctx.strokeStyle = '#27382be0'; ctx.lineWidth = 5;
+  ctx.strokeRect(gridOffsetX, gridTop, gridWidth, gridHeight);
+  ctx.strokeStyle = '#d1ba7c99'; ctx.lineWidth = 1;
+  ctx.strokeRect(gridOffsetX + 2, gridTop + 2, gridWidth - 4, gridHeight - 4);
+  for (const edgeX of [gridOffsetX + 4, gridOffsetX + gridWidth - 4]) {
+    for (const edgeY of [gridTop + 4, gridTop + gridHeight - 4]) {
+      ctx.fillStyle = '#e0c58a'; ctx.beginPath(); ctx.arc(edgeX, edgeY, 2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
 }
 
 function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean): void {
@@ -536,7 +560,8 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
     const y = flipped ? square.position.row : 3 - square.position.row;
     const left = boardToScreen(rc, x, y), right = boardToScreen(rc, x + 1, y);
     ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.fillStyle = '#28372880'; ctx.fillText(coordinate(square.position).toLowerCase(), left.x + 6, left.y + 6);
+    ctx.fillStyle = '#14231e99'; roundRect(ctx, left.x + 4, left.y + 4, 22, 15, 3); ctx.fill();
+    ctx.fillStyle = '#e3dfbd'; ctx.fillText(coordinate(square.position), left.x + 8, left.y + 7);
     if (square.terrain === 'woods' || square.terrain === 'hill') {
       const label = square.terrain === 'woods' ? 'WOODS −4' : 'HILL +4';
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
@@ -746,19 +771,37 @@ function gridCellScreen(
   return boardToScreen(rc, displayCol, GRID_ROWS - 1 - displayRow);
 }
 
+// These soft particles only change position, scale and opacity during a battle.
+// Rasterize their gradients once rather than rebuilding every puff on every frame.
+const particleSprites = new Map<string, HTMLCanvasElement>();
+function drawSoftParticle(ctx: CanvasRenderingContext2D, kind: 'smoke' | 'dust' | 'flash', x: number, y: number, radius: number): void {
+  let sprite = particleSprites.get(kind);
+  if (!sprite) {
+    sprite = document.createElement('canvas'); sprite.width = sprite.height = 96;
+    const paint = sprite.getContext('2d')!;
+    const gradient = paint.createRadialGradient(48, 48, 0, 48, 48, 48);
+    const stops = kind === 'smoke' ? ['#f1ede1ee', '#d6d5c9b0', '#c2c9ba00']
+      : kind === 'dust' ? ['#b7a57a90', '#aa99776a', '#9b906e00'] : ['#ffedb2', '#e6b16aac', '#dca35a00'];
+    gradient.addColorStop(0, stops[0]!);
+    gradient.addColorStop(kind === 'flash' ? 0.35 : kind === 'dust' ? 0.55 : 0.5, stops[1]!);
+    gradient.addColorStop(1, stops[2]!);
+    paint.fillStyle = gradient; paint.fillRect(0, 0, 96, 96);
+    particleSprites.set(kind, sprite);
+  }
+  ctx.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2);
+}
+
 /** Black-powder smoke expands quickly, then drifts and thins through the reload. */
 function renderPowderSmoke(ctx: CanvasRenderingContext2D, x: number, y: number, age: number, scale: number, cannon: boolean): void {
   if (age < 0 || age >= 1) return;
   ctx.save();
   const spread = Math.sqrt(age);
-  ctx.globalAlpha = 0.65 * Math.pow(1 - age, 1.3);
+  ctx.globalAlpha = 0.65 * Math.min(1, age / 0.035) * Math.pow(1 - age, 1.3);
   for (let puff = 0; puff < (cannon ? 7 : 5); puff++) {
     const radius = ((cannon ? 5 : 3) + spread * (cannon ? 15 : 10)) * scale;
     const sx = x + (spread * ((puff * 17) % 23 - 8) + age * 12) * scale;
     const sy = y - (spread * 12 + age * 14 + ((puff * 11) % 9 - 4) * spread) * scale;
-    const haze = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
-    haze.addColorStop(0, '#f1ede1ee'); haze.addColorStop(0.5, '#d6d5c9b0'); haze.addColorStop(1, '#c2c9ba00');
-    ctx.fillStyle = haze; ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.fill();
+    drawSoftParticle(ctx, 'smoke', sx, sy, radius);
   }
   ctx.restore();
 }
@@ -772,9 +815,7 @@ function renderCannonImpact(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.beginPath(); ctx.ellipse(x, y + 2 * scale, (4 + age * 5) * scale, 2 * scale, 0, 0, Math.PI * 2); ctx.fill();
   if (age < 0.18) {
     const radius = (5 + age * 35) * scale;
-    const flash = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    flash.addColorStop(0, '#ffedb2'); flash.addColorStop(0.35, '#e6b16aac'); flash.addColorStop(1, '#dca35a00');
-    ctx.fillStyle = flash; ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
+    drawSoftParticle(ctx, 'flash', x, y, radius);
   }
   for (let grain = 0; grain < 9; grain++) {
     const angle = grain * 2.4;
@@ -787,19 +828,17 @@ function renderCannonImpact(ctx: CanvasRenderingContext2D, x: number, y: number,
   for (let puff = 0; puff < 4; puff++) {
     const radius = (5 + Math.sqrt(age) * 17) * scale;
     const sx = x + (puff - 1.5) * age * 14 * scale, sy = y - age * (12 + puff * 3) * scale;
-    const dust = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
-    dust.addColorStop(0, '#b7a57a90'); dust.addColorStop(0.55, '#aa99776a'); dust.addColorStop(1, '#9b906e00');
-    ctx.fillStyle = dust; ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.fill();
+    drawSoftParticle(ctx, 'dust', sx, sy, radius);
   }
   ctx.restore();
 }
 
 /** Gunfire comes from participating regiments, never every unit in the source square. */
-function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: number, gridTop: number, flipped: boolean): void {
+function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: number, gridTop: number, flipped: boolean, poses: TroopPose[]): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   const result = animation.attack!;
   const before = troopPoses(animation.before, flipped);
-  const moving = new Map(animatedTroops(animation, t, flipped).map(p => [p.unit.id, p]));
+  const moving = new Map(poses.map(p => [p.unit.id, p]));
   const target = boardToScreen(rc, (flipped ? 2 - result.targetSquare.col : result.targetSquare.col) + 0.5,
     (flipped ? result.targetSquare.row : 3 - result.targetSquare.row) + 0.58);
   const tx = target.x, ty = target.y;
@@ -810,9 +849,11 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
     if (!pose) continue;
     const facesRight = pose.facing === 'east';
     const vertical = pose.facing === 'north' || pose.facing === 'south';
+    const center = boardToScreen(rc, pose.x, pose.y);
+    const start = before.get(id) ?? pose;
+    const origin = boardToScreen(rc, start.x, start.y);
     for (let figure = 0; figure < pose.unit.level; figure++) {
       const slot = FIGURE_SLOTS[figure]!;
-      const center = boardToScreen(rc, pose.x, pose.y);
       const x = center.x + slot[0] * pose.size * cellSize;
       const y = center.y + slot[1] * pose.size * cellSize;
       const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
@@ -833,11 +874,15 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       }
       const cannon = pose.unit.type === 'artillery';
       if (t >= shotAt && t < shotAt + 0.035) {
-        const flash = cannon ? 6 : 3;
-        ctx.fillStyle = '#f9bc4b'; ctx.fillRect(muzzleX - flash, muzzleY - 3, flash * 2, 6);
-        ctx.fillStyle = '#fff1b1'; ctx.fillRect(muzzleX - 3, muzzleY - flash, 6, flash * 2);
+        const fade = 1 - (t - shotAt) / 0.035;
+        ctx.save(); ctx.globalAlpha *= fade;
+        drawSoftParticle(ctx, 'flash', muzzleX, muzzleY, (cannon ? 17 : 9) * effectScale);
+        ctx.translate(muzzleX, muzzleY); ctx.rotate(Math.atan2(dy, dx));
+        ctx.fillStyle = '#fff1b1'; ctx.beginPath();
+        ctx.moveTo(-2, -2 * effectScale); ctx.lineTo((cannon ? 16 : 9) * effectScale, 0);
+        ctx.lineTo(-2, 2 * effectScale); ctx.closePath(); ctx.fill(); ctx.restore();
       }
-      renderPowderSmoke(ctx, muzzleX, muzzleY, (t - shotAt) / (0.98 - shotAt), effectScale, cannon);
+      renderPowderSmoke(ctx, muzzleX + origin.x - center.x, muzzleY + origin.y - center.y, (t - shotAt) / (0.98 - shotAt), effectScale, cannon);
       // Each ball has its own fixed landing point, shared by its trajectory and impact.
       const landX = tx + (cannon ? ((figure + index) % 5 - 2) * cellSize * 0.035 : 0);
       const landY = ty + (cannon ? (figure % 3 - 1) * cellSize * 0.035 : 0);
@@ -873,6 +918,7 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
           ctx.fillRect(x + Math.cos(angle) * impact * 65, y + Math.sin(angle) * impact * 65, 3, 3);
         }
       }
+      ctx.save(); ctx.globalAlpha *= Math.min(1, impact / 0.06, (1 - impact) / 0.18);
       ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const oldPose = before.get(damage.unitId)!;
       const retreated = !damage.destroyed && (Math.abs(pose.y - oldPose.y) > 0.35);
@@ -881,6 +927,7 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       const w = ctx.measureText(text).width + 8;
       ctx.fillStyle = '#231c17e8'; ctx.fillRect(x - w / 2, labelY - 9, w, 18);
       ctx.fillStyle = damage.destroyed ? '#ffb9a0' : '#fff0c1'; ctx.fillText(text, x, labelY);
+      ctx.restore();
     }
   }
   ctx.restore();
@@ -1028,20 +1075,26 @@ export function renderGameOver(rc: RenderContext, winner: Player, reason = ''): 
 
 /** Keep painted cards and their touch targets on the same responsive layout. */
 function scenarioLayout(rc: RenderContext, count: number) {
+  const wide = rc.width >= 900 && rc.height >= 600;
+  if (wide) {
+    const gap = 22, cardW = Math.min(300, (rc.width - 120 - gap * (count - 1)) / count);
+    return { wide, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
+      startY: Math.max(280, rc.height * 0.46) };
+  }
   const cardW = Math.min(440, rc.width - 36), cardH = rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = 12;
   const totalH = count * cardH + (count - 1) * gap;
-  return { cardW, cardH, gap, x: (rc.width - cardW) / 2,
+  return { wide, cardW, cardH, gap, x: (rc.width - cardW) / 2,
     startY: rc.height < 520 ? 162 : Math.max(190, (rc.height - totalH) / 2 + 65) };
 }
 
-export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[]): void {
+export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[], hovered: number | null = null): void {
   const { ctx, width, height } = rc;
   ctx.save();
   drawTerrain(ctx, 0, 0, width, height);
   const shade = ctx.createRadialGradient(width / 2, height * 0.46, 20, width / 2, height * 0.46, Math.max(width, height) * 0.7);
-  shade.addColorStop(0, '#14262070'); shade.addColorStop(0.55, '#101c1bd9'); shade.addColorStop(1, '#070f12f5');
+  shade.addColorStop(0, '#142620a0'); shade.addColorStop(0.55, '#101c1bdf'); shade.addColorStop(1, '#070f12fa');
   ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
-  const { cardW, cardH, gap, x, startY } = scenarioLayout(rc, scenarios.length);
+  const { wide, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
   const titleY = Math.max(height < 520 ? 54 : 64, startY - 150);
   // Fine cartographic rings and an engraved border frame the painted field.
   ctx.strokeStyle = '#d5bd7d12'; ctx.lineWidth = 1;
@@ -1053,33 +1106,53 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
     ctx.strokeStyle = '#d5bd7d90'; ctx.beginPath(); ctx.moveTo(cx!, cy! + dy! * 24); ctx.lineTo(cx!, cy!); ctx.lineTo(cx! + dx! * 24, cy!); ctx.stroke();
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#c8b786'; ctx.font = monoFont(9, 'bold');
-  ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - 39);
-  ctx.font = themeFont(Math.min(64, width / 7.5), 'bold');
+  ctx.fillStyle = '#c8b786'; ctx.font = monoFont(wide ? 11 : 9, 'bold');
+  ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - (wide ? 65 : 39));
+  ctx.font = themeFont(Math.min(wide ? 86 : 64, width / 7.5), 'bold');
   drawTextWithShadow(ctx, 'IMPERIAL', width / 2, titleY + 2, '#f6e9c5', '#081311', 3);
-  ctx.font = themeFont(Math.min(30, width / 14), 'bold');
-  drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + 43, '#d8bd80', '#081311', 2);
-  drawDecorativeLine(ctx, width / 2 - cardW * 0.4, titleY + 73, cardW * 0.8);
-  ctx.font = monoFont(9); ctx.fillStyle = '#d3c8a6';
+  ctx.font = themeFont(Math.min(wide ? 36 : 30, width / 14), 'bold');
+  drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + (wide ? 55 : 43), '#d8bd80', '#081311', 2);
+  drawDecorativeLine(ctx, width / 2 - (wide ? 220 : cardW * 0.4), titleY + 83, wide ? 440 : cardW * 0.8);
+  ctx.font = monoFont(wide ? 10 : 9); ctx.fillStyle = '#d3c8a6';
   ctx.fillText('CHOOSE YOUR BATTLE', width / 2, startY - 20);
   scenarios.forEach((scenario, i) => {
-    const y = startY + i * (cardH + gap);
+    const x = originX + (wide ? i * (cardW + gap) : 0);
+    const y = startY + (wide ? 0 : i * (cardH + gap));
+    const active = hovered === i;
     const card = ctx.createLinearGradient(x, y, x + cardW, y + cardH);
-    card.addColorStop(0, '#344337f5'); card.addColorStop(1, '#111f1df5');
+    card.addColorStop(0, active ? '#4d5540' : '#2e3c32f5'); card.addColorStop(1, '#101e1cf5');
     ctx.shadowColor = '#0007'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 5;
     ctx.fillStyle = card; roundRect(ctx, x, y, cardW, cardH, 5); ctx.fill();
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = '#bfa97480'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = active ? '#edce8c' : '#bfa97470'; ctx.lineWidth = 1; ctx.stroke();
     ctx.strokeStyle = '#ddc78c18'; ctx.strokeRect(x + 5.5, y + 5.5, cardW - 11, cardH - 11);
     ctx.fillStyle = '#d7be7b'; ctx.fillRect(x, y + 15, 2, cardH - 30);
-    drawRegiment(ctx, ['infantry', 'cavalry', 'artillery'][i] as UnitType, 1, x + 48, y + cardH / 2, 79);
-    ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
-    ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9, cardW - 128);
-    ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
-    ctx.fillText(scenario.description, x + 96, y + cardH / 2 + 15, cardW - 125);
-    ctx.fillStyle = '#cdb782'; ctx.font = themeFont(23); ctx.textAlign = 'right'; ctx.fillText('›', x + cardW - 16, y + cardH / 2);
+    const type = ['infantry', 'cavalry', 'artillery'][i] as UnitType;
+    if (wide) {
+      ctx.textAlign = 'left'; ctx.font = monoFont(10); ctx.fillStyle = '#bba779';
+      ctx.fillText(`0${i + 1}  /  ${['SKIRMISH', 'TACTICAL BATTLE', 'TOTAL WAR'][i]}`, x + 22, y + 25);
+      // A quiet halo separates the painted miniatures from the card surface.
+      const halo = ctx.createRadialGradient(x + cardW / 2, y + 100, 0, x + cardW / 2, y + 100, 95);
+      halo.addColorStop(0, '#c5b77c24'); halo.addColorStop(1, '#c5b77c00');
+      ctx.fillStyle = halo; ctx.fillRect(x + 12, y + 35, cardW - 24, 130);
+      drawRegiment(ctx, type, 1, x + cardW / 2, y + 90, 132);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(22, 'bold');
+      ctx.fillText(scenario.name, x + cardW / 2, y + 166, cardW - 32);
+      ctx.fillStyle = '#b9c2af'; ctx.font = monoFont(10);
+      ctx.fillText(scenario.description, x + cardW / 2, y + 192, cardW - 32);
+      ctx.strokeStyle = '#cfb37730'; ctx.beginPath(); ctx.moveTo(x + 22, y + 211); ctx.lineTo(x + cardW - 22, y + 211); ctx.stroke();
+      ctx.fillStyle = active ? '#ffe2a5' : '#ceb984'; ctx.font = monoFont(10, 'bold');
+      ctx.fillText('TAKE COMMAND  →', x + cardW / 2, y + 232);
+    } else {
+      drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, 79);
+      ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
+      ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9, cardW - 128);
+      ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
+      ctx.fillText(scenario.description, x + 96, y + cardH / 2 + 15, cardW - 125);
+      ctx.fillStyle = '#cdb782'; ctx.font = themeFont(23); ctx.textAlign = 'right'; ctx.fillText('›', x + cardW - 16, y + cardH / 2);
+    }
   });
-  const footerY = startY + scenarios.length * (cardH + gap) + (height < 520 ? 6 : 18);
+  const footerY = startY + (wide ? cardH + 24 : scenarios.length * (cardH + gap)) + (height < 520 ? 6 : 18);
   drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
   ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
   ctx.fillText('HOLD THE LINE. TAKE THEIR STANDARD.', width / 2, footerY + 24);
@@ -1087,9 +1160,10 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
 }
 
 export function screenToScenario(rc: RenderContext, x: number, y: number, scenarioCount: number): number | null {
-  const { cardW, cardH, gap, x: cardX, startY } = scenarioLayout(rc, scenarioCount);
+  const { wide, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarioCount);
   for (let i = 0; i < scenarioCount; i++) {
-    const cardY = startY + i * (cardH + gap);
+    const cardX = originX + (wide ? i * (cardW + gap) : 0);
+    const cardY = startY + (wide ? 0 : i * (cardH + gap));
     if (x >= cardX && x <= cardX + cardW && y >= cardY && y <= cardY + cardH) return i;
   }
   return null;

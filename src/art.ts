@@ -72,7 +72,11 @@ function cacheSprite(key: string, sprite: HTMLCanvasElement): void {
   const ctx = shadow.getContext('2d')!;
   ctx.drawImage(sprite, 0, 0); ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = '#172018'; ctx.fillRect(0, 0, shadow.width, shadow.height);
-  shadows.set(key, shadow);
+  // Soften at atlas resolution once instead of filtering every figure every frame.
+  const softened = document.createElement('canvas'); softened.width = shadow.width; softened.height = shadow.height;
+  const softCtx = softened.getContext('2d')!;
+  softCtx.filter = 'blur(3px)'; softCtx.drawImage(shadow, 0, 0);
+  shadows.set(key, softened);
 }
 
 export async function loadArt(): Promise<void> {
@@ -251,7 +255,7 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.translate(Math.round(cx), Math.round(cy));
+  ctx.translate(cx, cy);
   const facingRight = facing === 'east';
   const view = facing === 'north' || facing === 'south' ? `-${facing}` : '';
   // Fixed slots keep survivors in place when their neighbours fall.
@@ -267,7 +271,6 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     // Sunlight always comes from the upper left, even when the sprites face right.
     ctx.transform(1, 0, facingRight ? 0.62 : -0.62, 0.26, 0, 0);
     ctx.globalAlpha *= 0.3;
-    ctx.filter = 'blur(0.7px)';
     ctx.drawImage(shadow, -figureSize / 2, -figureSize * 0.91, figureSize, figureSize);
     ctx.restore();
   }
@@ -282,11 +285,15 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     if (motion && !fallen) {
       const t = motion.progress;
       if (motion.kind === 'march') {
-        const stride = Math.sin(t * Math.PI * 4 + i * Math.PI * 0.5);
+        const envelope = Math.min(1, t / 0.12, (1 - t) / 0.12);
+        const stride = Math.sin(t * Math.PI * 4 + i * Math.PI * 0.5) * envelope;
         const lift = type === 'artillery' ? 0.006 : type === 'cavalry' ? 0.025 : 0.018;
         ctx.translate(0, -Math.abs(stride) * size * lift);
       } else if (type === 'cavalry') {
-        if (t > 0.18 && t < 0.62) ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 12 + i)) * size * 0.035);
+        if (t > 0.18 && t < 0.62) {
+          const envelope = Math.min(1, (t - 0.18) / 0.06, (0.62 - t) / 0.06);
+          ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 12 + i)) * size * 0.035 * envelope);
+        }
       } else {
         const sinceShot = t - volleyTime(motion.volleyIndex, i, type);
         if (sinceShot >= 0 && sinceShot < 0.1) {

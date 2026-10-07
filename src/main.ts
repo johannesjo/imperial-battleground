@@ -30,7 +30,24 @@ import type { MatchStatus, TurnRecord } from './online-core';
 import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from './online-match';
 import type { MatchRecord, MatchSnapshot } from './online-match';
 
+let hoveredScenario: number | null = null;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
+
+canvas.addEventListener('pointermove', event => {
+  if (state.phase !== 'scenario-select') return;
+  const bounds = canvas.getBoundingClientRect();
+  const next = screenToScenario(rc, event.clientX - bounds.left, event.clientY - bounds.top, SCENARIOS.length);
+  if (next !== hoveredScenario) {
+    hoveredScenario = next;
+    canvas.style.cursor = next === null ? 'default' : 'pointer';
+    draw();
+  }
+});
+canvas.addEventListener('pointerleave', () => {
+  hoveredScenario = null;
+  canvas.style.cursor = 'default';
+  if (state.phase === 'scenario-select') draw();
+});
 
 function resize() {
   const dpr = pixelRatio();
@@ -1370,7 +1387,7 @@ function animTick(timestamp: number): void {
     draw();
   } else if (activeAnimation || timestamp - lastIdleFrame >= IDLE_FRAME_MS - 2) {
     lastIdleFrame = timestamp;
-    draw();
+    draw(false);
   }
 
   if (needsAnimation()) {
@@ -1380,32 +1397,36 @@ function animTick(timestamp: number): void {
   }
 }
 
-function draw() {
+function draw(syncControls = true) {
   if (state.phase === 'game-over' && state.winner && !announcedWinner) {
     announcedWinner = state.winner;
     const local = localArmy();
     battleSound.cue(local && state.winner !== local ? 'defeat' : 'victory',
       activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0);
   }
-  if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
-  document.body.classList.toggle('deploying', state.phase === 'deployment');
-  document.body.classList.toggle('choosing', state.phase === 'scenario-select');
-  modeButton.hidden = state.phase !== 'scenario-select';
-  hordeButton.hidden = state.phase !== 'scenario-select';
-  (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
-  document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
-  speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
-  undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
-  const optionsParent = rc.mobile && state.phase !== 'scenario-select' ? document.getElementById('command-actions')! : document.querySelector('header')!;
-  if (optionsToggle.parentElement !== optionsParent) optionsParent.append(optionsToggle);
-  if (rc.mobile && !undoButton.hidden) {
-    const buttons = battleButtons(rc), bounds = canvas.getBoundingClientRect();
-    Object.assign(undoButton.style, { left: `${bounds.left + buttons.undoX}px`, top: `${bounds.top + buttons.y}px`,
-      width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
-  } else undoButton.removeAttribute('style');
-  speedButton.disabled = !!activeAnimation;
-  undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || !maneuverHistory.length;
-  commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
+  // Animation frames repaint canvas and phase feedback without rewriting the control panel.
+  if (syncControls) {
+    if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
+    document.body.classList.toggle('deploying', state.phase === 'deployment');
+    document.body.classList.toggle('choosing', state.phase === 'scenario-select');
+    if (state.phase !== 'scenario-select') canvas.style.cursor = 'default';
+    modeButton.hidden = state.phase !== 'scenario-select';
+    hordeButton.hidden = state.phase !== 'scenario-select';
+    (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
+    document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
+    speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
+    undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
+    const optionsParent = rc.mobile && state.phase !== 'scenario-select' ? document.getElementById('command-actions')! : document.querySelector('header')!;
+    if (optionsToggle.parentElement !== optionsParent) optionsParent.append(optionsToggle);
+    if (rc.mobile && !undoButton.hidden) {
+      const buttons = battleButtons(rc), bounds = canvas.getBoundingClientRect();
+      Object.assign(undoButton.style, { left: `${bounds.left + buttons.undoX}px`, top: `${bounds.top + buttons.y}px`,
+        width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
+    } else undoButton.removeAttribute('style');
+    speedButton.disabled = !!activeAnimation;
+    undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || !maneuverHistory.length;
+    commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
+  }
   if (activeAnimation && state.phase !== 'deployment') {
     const t = animationProgress();
     const phase = battlePhase(activeAnimation, t);
@@ -1418,7 +1439,7 @@ function draw() {
   }
   setAnimTime(performance.now() / 1000);
   if (state.phase === 'scenario-select') {
-    renderScenarioSelect(rc, SCENARIOS);
+    renderScenarioSelect(rc, SCENARIOS, hoveredScenario);
     return;
   }
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
@@ -1439,9 +1460,9 @@ setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
 }), () => state.phase === 'scenario-select', () => deploymentView(state), () => validMoves);
 draw();
 // Canvas text does not wait for web fonts, so repaint once they arrive.
-void document.fonts?.ready.then(draw);
+void document.fonts?.ready.then(() => draw());
 
-void loadArt().then(draw);
+void loadArt().then(() => draw());
 const sharedMatch = matchIdFromUrl();
 if (sharedMatch) void joinOnline(sharedMatch);
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);
