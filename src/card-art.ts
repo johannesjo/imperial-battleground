@@ -1,0 +1,71 @@
+import { drawRegiment, type RegimentFlair } from './art';
+import { roundRect } from './theme';
+import { HORDE_ARMIES, type HordeArmyId } from './horde';
+import type { Player, UnitType } from './types';
+
+interface CardPicture {
+  readonly regiments: ReadonlyArray<{ type: UnitType; strength?: number; flair?: RegimentFlair }>;
+  /** A short gold seal naming the gain, so the card reads at a glance. */
+  readonly badge?: string;
+  readonly owner?: Player;
+}
+
+const PICTURES: Record<string, CardPicture> = {
+  'infantry-power': { regiments: [{ type: 'infantry' }], badge: '+3 ⚔' },
+  'cavalry-power': { regiments: [{ type: 'cavalry' }], badge: '+3 ⚔' },
+  'artillery-power': { regiments: [{ type: 'artillery' }], badge: '+3 ⚔' },
+  figures: { regiments: [{ type: 'infantry', strength: 5 }], badge: '+1 ♟' },
+  'infantry-reinforcements': { regiments: [{ type: 'infantry' }, { type: 'infantry' }], badge: '+2' },
+  'combined-reinforcements': { regiments: [{ type: 'cavalry' }, { type: 'artillery' }], badge: '+2' },
+  'artillery-reinforcements': { regiments: [{ type: 'artillery' }, { type: 'artillery' }], badge: '+2' },
+  orders: { regiments: [{ type: 'infantry' }, { type: 'cavalry' }], badge: '+1 ✉' },
+  'guard-cavalry': { regiments: [{ type: 'cavalry', flair: 'guard' }], badge: '♛' },
+};
+
+const WIDTH = 200, HEIGHT = 84;
+
+function paint(picture: CardPicture): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'card-art';
+  canvas.setAttribute('aria-hidden', 'true');
+  const ratio = Math.min(3, window.devicePixelRatio || 1);
+  canvas.width = WIDTH * ratio; canvas.height = HEIGHT * ratio;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.scale(ratio, ratio);
+  // A soft pool of light keeps the miniatures off the card's dark ground.
+  // Squashed into an ellipse so it fades out before reaching the canvas edges.
+  ctx.save();
+  ctx.translate(WIDTH / 2, HEIGHT * 0.55); ctx.scale(1, HEIGHT / WIDTH);
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, WIDTH * 0.48);
+  halo.addColorStop(0, '#d7be7b30'); halo.addColorStop(1, '#d7be7b00');
+  ctx.fillStyle = halo; ctx.fillRect(-WIDTH / 2, -WIDTH / 2, WIDTH, WIDTH);
+  ctx.restore();
+  const count = picture.regiments.length, size = count > 2 ? 62 : count > 1 ? 74 : 86;
+  picture.regiments.forEach(({ type, strength = 3, flair }, i) => {
+    const x = WIDTH * (i + 1) / (count + 1);
+    drawRegiment(ctx, type, picture.owner ?? 1, x, HEIGHT * 0.58, size, picture.owner === 2 ? 'east' : 'west', strength,
+      undefined, undefined, undefined, flair);
+  });
+  if (picture.badge) {
+    ctx.font = 'bold 15px Cinzel, serif';
+    const w = Math.max(30, ctx.measureText(picture.badge).width + 16), h = 24, x = WIDTH - w - 4, y = 4;
+    ctx.fillStyle = '#20271ee6'; ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 1.5;
+    roundRect(ctx, x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe1a0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(picture.badge, x + w / 2, y + h / 2 + 1);
+  }
+  return canvas;
+}
+
+/** The regiments an upgrade card grants or strengthens. */
+export function upgradeArt(id: string): HTMLCanvasElement | undefined {
+  const picture = PICTURES[id];
+  return picture && paint(picture);
+}
+
+/** The enemy army waiting at the end of a route, in red. */
+export function enemyArt(army: HordeArmyId): HTMLCanvasElement {
+  const pattern = HORDE_ARMIES[army].pattern;
+  return paint({ owner: 2, regiments: pattern.slice(0, 3).map(type => ({ type })) });
+}

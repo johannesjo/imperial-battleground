@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, completeHordeWave, createHordeBattle, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, forcedMarchRegiments, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow } from '../types';
 import { confirmHandoff, endTurn } from '../actions';
 import { BattleRecording, replayBattle } from '../commands';
@@ -81,7 +81,7 @@ describe('horde campaign', () => {
   });
 
   test('offers exactly three distinct randomized cards and filters capped rewards', () => {
-    const run = startHorde();
+    const start = startHorde(), run = chooseHordeRoute(start, { army: 'battery', terrain: start.plan!.terrain });
     const first = chooseHordeCards(run, () => 0), other = chooseHordeCards(run, () => 0.99);
     expect(first).toHaveLength(3);
     expect(new Set(first.map(card => card.id)).size).toBe(3);
@@ -218,5 +218,63 @@ describe('staff officers', () => {
     const next = completeHordeWave(run, lost);
     expect(next.army.some(isGuard)).toBe(false);
     expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0 });
+  });
+});
+
+describe('horde battle plans', () => {
+  const sequence = (...values: number[]) => () => values.length > 1 ? values.shift()! : values[0]!;
+
+  test('a plan sets the enemy army type and the terrain', () => {
+    const terrain = [['hill', 'plain', 'plain'], ['plain', 'woods', 'plain'], ['plain', 'plain', 'plain'], ['plain', 'plain', 'hill']] as const;
+    const run = chooseHordeRoute({ ...startHorde(), wave: 3 }, { army: 'battery', terrain: terrain.map(row => [...row]) });
+    const state = createHordeBattle(run);
+    expect(state.grid.map(row => row.map(square => square.terrain))).toEqual(terrain.map(row => [...row]));
+    expect(state.p2Reserve.map(unit => unit.type).sort()).toEqual([...HORDE_ARMIES.battery.pattern].sort());
+  });
+
+  test('offers two different enemy armies, one of them sometimes a forced march', () => {
+    const run = { ...startHorde(), wave: 4 };
+    const forced = chooseHordeRoutes(run, sequence(0, 0, 0.1));
+    expect(forced).toHaveLength(2);
+    expect(forced[0]!.army).not.toBe(forced[1]!.army);
+    expect(forced.map(plan => !!plan.forced)).toEqual([false, true]);
+    expect(chooseHordeRoutes(run, sequence(0.99)).some(plan => plan.forced)).toBe(false);
+    // Once the enemy is at full strength, a forced march would only be a free reward.
+    expect(forcedMarchRegiments(21)).toBe(1);
+    expect(forcedMarchRegiments(22)).toBe(0);
+    expect(chooseHordeRoutes({ ...run, wave: 22 }, sequence(0, 0, 0.1)).some(plan => plan.forced)).toBe(false);
+  });
+
+  test('a forced march brings more enemies, and double experience with an extra recruit', () => {
+    const run = startHorde(), plan = { army: 'line' as const, terrain: run.plan!.terrain };
+    const normal = createHordeBattle(chooseHordeRoute(run, plan));
+    const forcedRun = chooseHordeRoute(run, { ...plan, forced: true });
+    const forced = createHordeBattle(forcedRun);
+    expect(forced.p2Reserve).toHaveLength(normal.p2Reserve.length + forcedMarchRegiments(1));
+
+    const deployedId = forcedRun.army[0]!.id;
+    const won = completeHordeWave(forcedRun, victory(placeDeployment(forced, deployedId, { col: 1, row: 0 })));
+    expect(won.army.find(unit => unit.id === deployedId)?.experience).toBe(2);
+    expect(won.army).toHaveLength(forcedRun.army.length + 2);
+    expect(completeHordeWave(chooseHordeRoute(run, plan), victory(normal)).army).toHaveLength(run.army.length + 1);
+  });
+
+  test('each enemy army brings its own spoils', () => {
+    const start = startHorde();
+    const won = (army: 'line' | 'cavalry' | 'battery' | 'columns') => {
+      const run = chooseHordeRoute(start, { army, terrain: start.plan!.terrain });
+      const deployedId = run.army[0]!.id;
+      return { run, deployedId, next: completeHordeWave(run, victory(placeDeployment(createHordeBattle(run), deployedId, { col: 1, row: 0 }))) };
+    };
+    const joined = ({ run, next }: ReturnType<typeof won>) => next.army.slice(run.army.length).map(unit => unit.type);
+    expect(joined(won('cavalry'))).toEqual(['infantry', 'cavalry']);
+    expect(joined(won('battery'))).toEqual(['infantry', 'artillery']);
+    expect(joined(won('line'))).toEqual(['infantry']);
+    const columns = won('columns');
+    expect(columns.next.army.find(unit => unit.id === columns.deployedId)?.experience).toBe(2);
+    const line = won('line');
+    expect(line.next.army.find(unit => unit.id === line.deployedId)?.experience).toBe(1);
+    expect(chooseHordeCards(line.next, () => 0)).toHaveLength(4);
+    expect(chooseHordeCards(won('cavalry').next, () => 0)).toHaveLength(3);
   });
 });

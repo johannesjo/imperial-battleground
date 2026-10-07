@@ -10,6 +10,7 @@ import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { loadArt } from './art';
+import { enemyArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
 import { BattleRecording, replayBattle, stateFingerprint } from './commands';
 import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
@@ -22,8 +23,9 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, troopRank, troopPowerBonus } from './horde';
-import type { HordeRun } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES } from './horde';
+import type { HordePlan, HordeRun } from './horde';
+import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from './online-core';
 import type { MatchStatus, TurnRecord } from './online-core';
@@ -341,7 +343,7 @@ function setFeedback(feedback: Feedback) {
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
-  commandTitle.textContent = `${horde ? `Wave ${horde.wave} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${horde ? `Wave ${horde.wave}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
@@ -534,11 +536,11 @@ document.getElementById('back-to-modes')!.onclick = () => {
   else playMenu.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)!.focus();
 };
 const help = document.getElementById('help') as HTMLDialogElement;
-document.getElementById('rules')!.onclick = () => help.showModal();
+for (const id of ['rules', 'menu-rules']) document.getElementById(id)!.onclick = () => help.showModal();
 document.getElementById('close-help')!.onclick = () => help.close();
 const privacy = document.getElementById('privacy') as HTMLDialogElement;
 const privacyFrame = document.getElementById('privacy-frame') as HTMLIFrameElement;
-for (const id of ['privacy-link', 'ranked-privacy']) document.getElementById(id)!.onclick = event => {
+for (const id of ['privacy-link', 'menu-privacy', 'ranked-privacy']) document.getElementById(id)!.onclick = event => {
   // The Android shell opens same-site links in its only WebView, which would discard the in-memory battle.
   if (Capacitor.getPlatform() !== 'android') return;
   event.preventDefault();
@@ -605,8 +607,9 @@ function showHordeCamp() {
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
-  const reinforcement = horde.army.find(unit => !previousArmy.some(previous => previous.id === unit.id));
-  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforcement ? ` · +1 ${UNIT_NAMES[reinforcement.type].toLowerCase()}` : ''}`;
+  const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
+  const recruited = reinforcements.map(unit => `+1 ${UNIT_NAMES[unit.type].toLowerCase()}`).join(' · ');
+  document.getElementById('horde-summary')!.textContent = `Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -618,23 +621,76 @@ function showHordeCamp() {
     : '';
   document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1}`;
   const cards = document.getElementById('horde-cards')!;
-  cards.replaceChildren(...chooseHordeCards(horde).map(card => {
+  const offered = chooseHordeCards(horde);
+  cards.dataset.count = String(offered.length);
+  cards.replaceChildren(...offered.map(card => {
     const button = document.createElement('button');
     if (card.id === 'guard-cavalry') button.classList.add('guard-card');
     const title = document.createElement('strong'); title.textContent = card.title;
     const description = document.createElement('span'); description.textContent = card.description;
+    const art = upgradeArt(card.id);
+    if (art) button.append(art);
     button.append(title, description);
     button.onclick = () => {
-      if (!horde || !hordeCamp.open) return;
+      if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'reward') return;
       horde = applyHordeCard(horde, card.id);
+      showHordeRoutes();
+    };
+    return button;
+  }));
+  document.getElementById('horde-leave')!.textContent = 'End run';
+  hordeCamp.showModal();
+}
+/** A miniature of the field, enemy home row on top, as blue sees it. */
+function terrainSketch(plan: HordePlan): HTMLElement {
+  const sketch = document.createElement('div');
+  sketch.className = 'route-map';
+  sketch.setAttribute('aria-hidden', 'true');
+  for (const row of [...plan.terrain].reverse()) for (const terrain of row) {
+    const cell = document.createElement('i');
+    cell.className = terrain;
+    sketch.append(cell);
+  }
+  return sketch;
+}
+function terrainSummary(plan: HordePlan): string {
+  const count = (terrain: string) => plan.terrain.flat().filter(t => t === terrain).length;
+  const woods = count('woods'), hills = count('hill');
+  const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'Open field';
+}
+function showHordeRoutes() {
+  if (!horde) return;
+  hordeCamp.dataset.screen = 'route';
+  document.getElementById('horde-choice')!.textContent = `Choose your next battle → Wave ${horde.wave}`;
+  const cards = document.getElementById('horde-cards')!;
+  delete cards.dataset.count;
+  const run = horde;
+  cards.replaceChildren(...chooseHordeRoutes(run).map(plan => {
+    const army = HORDE_ARMIES[plan.army];
+    const button = document.createElement('button');
+    if (plan.forced) button.classList.add('forced-card');
+    const title = document.createElement('strong'); title.textContent = army.title;
+    const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
+    const spoils = document.createElement('b'); spoils.textContent = `Spoils: ${army.spoils}`;
+    const visuals = document.createElement('div'); visuals.className = 'route-visuals';
+    visuals.append(enemyArt(plan.army), terrainSketch(plan));
+    button.append(visuals, title, description, spoils);
+    if (plan.forced) {
+      const march = document.createElement('em');
+      march.textContent = `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
+      button.append(march);
+    }
+    button.onclick = () => {
+      if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
+      horde = chooseHordeRoute(horde, plan);
       hordeCamp.close();
       startBattle(createHordeBattle(horde));
       draw();
     };
     return button;
   }));
-  document.getElementById('horde-leave')!.textContent = 'End run';
-  hordeCamp.showModal();
+  (cards.firstElementChild as HTMLElement | null)?.focus();
 }
 function showHordeFinal(cleared: number) {
   const newBest = cleared > bestHordeScore;
@@ -653,6 +709,8 @@ function showHordeFinal(cleared: number) {
 }
 document.getElementById('horde-leave')!.onclick = () => {
   if (horde && hordeCamp.dataset.screen === 'reward') { showHordeFinal(horde.wave); return; }
+  // The upgrade already advanced the wave counter.
+  if (horde && hordeCamp.dataset.screen === 'route') { showHordeFinal(horde.wave - 1); return; }
   hordeCamp.close(); horde = null;
   state = createInitialState(); lastEvent = null;
   clearSelection(); draw();
@@ -1171,7 +1229,8 @@ function handleAction(action: GameAction) {
       if (idx != null && onlineMode) void hostOnline(idx);
       else if (idx != null) {
         horde = null;
-        startBattle(createDeploymentState(SCENARIOS[idx]!));
+        // Local battles vary the ground; online battles keep the classic field both sides verify.
+        startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
       }
     }
     draw();
@@ -1523,6 +1582,9 @@ function draw(syncControls = true) {
     const choosingMode = state.phase === 'scenario-select' && !choosingMap;
     document.body.classList.toggle('choosing-modes', choosingMode);
     playMenu.hidden = !choosingMode;
+    const bestBadge = document.getElementById('horde-best-badge')!;
+    bestBadge.hidden = !bestHordeScore;
+    bestBadge.textContent = `Best run · ${bestHordeScore} wave${bestHordeScore === 1 ? '' : 's'}`;
     document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
     const stage = document.getElementById('stage')!;
     if (stage.hidden !== choosingMode) {

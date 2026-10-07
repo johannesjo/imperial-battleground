@@ -63,7 +63,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   const list = document.getElementById('ranked-battles')!;
   const history = document.getElementById('ranked-history')!;
   const board = document.getElementById('ranked-leaderboard')!;
-  const buttonLabel = button.textContent ?? '';
+  const waitingBadge = document.getElementById('ranked-waiting-badge')!;
   const rules = document.getElementById('ranked-rules') as HTMLDetailsElement;
   let busy = false;
   let available = false;
@@ -95,9 +95,10 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     showWaiting(0);
   }
-  /** The menu button counts battles where this player is expected to act. */
+  /** The menu card counts battles where this player is expected to act. */
   function showWaiting(count: number) {
-    button.textContent = count ? `Ranked · ${count} awaiting you` : buttonLabel;
+    waitingBadge.hidden = !count;
+    waitingBadge.textContent = count ? `${count} awaiting you` : '';
   }
   const empty = (text: string) => el('li', 'ranked-empty', text);
   async function run(work: () => Promise<void>) {
