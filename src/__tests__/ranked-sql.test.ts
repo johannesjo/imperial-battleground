@@ -59,7 +59,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_rules_version']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -91,13 +91,13 @@ async function startContainer() {
   await sql(service(mutate('create', host, 'second', '{"scenario":0,"initial":{}}')));
   expect(await sql(`select count(*) from public.ib_matches where ranked;`)).toBe('1');
   expect(await sql(`select public.ib_ranked_profile('${guest}','pgs-host','Impostor');`, true)).toContain('another Play Games profile');
-  expect(await sql(client(`set request.jwt.claim.sub='${guest}'; select public.ib_join_match('ranked',1);`), true)).toContain('referee');
+  expect(await sql(client(`set request.jwt.claim.sub='${guest}'; select public.ib_join_match('ranked');`), true)).toContain('referee');
   expect(await sql(client(`update public.ib_matches set status='abandoned' where id='ranked';`), true)).toContain('referee');
   expect(await sql(client(mutate('join', guest, 'ranked')), true)).toContain('permission denied');
   expect(await sql(service(mutate('join', guest, 'ranked')))).toContain('active');
   expect(await sql(client(`insert into public.ib_deployments(match_id,seat,player,commit_hash) values('ranked',1,'${host}',repeat('a',64));`), true)).toContain('referee');
   expect(await sql(client(`select * from public.ib_ranked_profiles;`), true)).toContain('permission denied');
-  const casualGuest = `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${guest}'; select status from public.ib_join_match('casual',1);`;
+  const casualGuest = `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${guest}'; select status from public.ib_join_match('casual');`;
   expect(await sql(casualGuest)).toContain('active');
 });
 
@@ -246,7 +246,7 @@ async function startContainer() {
   const as = (who: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${who}'; ${q}`;
   const p1 = 'aaaaaaaa-0000-0000-0000-000000000001', p2 = 'aaaaaaaa-0000-0000-0000-000000000002';
   await sql(as(p1, `insert into public.ib_matches(id,host_player,scenario,initial_state) values('hrdnzz','${p1}',0,'{}');`));
-  await sql(as(p2, `select from public.ib_join_match('hrdnzz',1);`));
+  await sql(as(p2, `select from public.ib_join_match('hrdnzz');`));
   // Deployment and turn writes go through the moved ib_my_seat policies and the revoked trigger functions.
   for (const [who, seat] of [[p1, 1], [p2, 2]] as const) {
     await sql(as(who, `insert into public.ib_deployments(match_id,seat,player,commit_hash) values('hrdnzz',${seat},'${who}',repeat('a',64));`));
@@ -269,51 +269,22 @@ async function startContainer() {
   expect(await sql(`select count(*) from pg_policies where tablename in ('ib_ranked_profiles','ib_ranked_results');`)).toBe('2');
 });
 
-(enabled ? test : test.skip)('matches keep their rules version; outdated ones are voided without rating and refused to new joiners', async () => {
-  const as = (who: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${who}'; ${q}`;
-  const p1 = 'bbbbbbbb-0000-0000-0000-000000000001', p2 = 'bbbbbbbb-0000-0000-0000-000000000002';
-  // Casual: the client records its version; a joiner on other rules is refused before taking the seat.
-  await sql(as(p1, `insert into public.ib_matches(id,host_player,scenario,initial_state,rules_version) values('rulesa','${p1}',0,'{}',2);`));
-  expect(await sql(as(p2, `select from public.ib_join_match('rulesa',1);`), true)).toContain('ib_rules_version 2');
-  expect(await sql(`select status || ',' || coalesce(guest_player::text,'-') from public.ib_matches where id='rulesa';`)).toBe('open,-');
-  expect(await sql(as(p2, `select status from public.ib_join_match('rulesa',2);`))).toBe('active');
-  expect(await sql(as(p1, `select status from public.ib_join_match('rulesa',1);`))).toBe('active'); // participants always get it back
-  expect(await sql(as(p1, `update public.ib_matches set rules_version=1 where id='rulesa';`), true)).toContain('immutable');
-  // Ranked: the referee stamps its own version on new matches.
-  const one = 'cccccccc-0000-0000-0000-000000000001', two = 'cccccccc-0000-0000-0000-000000000002', three = 'cccccccc-0000-0000-0000-000000000003';
-  for (const [who, name] of [[one, 'One'], [two, 'Two'], [three, 'Three']]) await sql(`select public.ib_ranked_profile('${who}','pgs-v${name}','V${name}');`);
-  await sql(service(mutate('create', one, 'rulesb', '{"scenario":0,"initial":{},"rules":1}')));
-  await sql(service(mutate('join', two, 'rulesb', '{"rules":1}')));
-  await sql(service(mutate('create', one, 'rulesc', '{"scenario":1,"initial":{},"rules":1}')));
-  for (const id of ['rulesd', 'rulese']) {
-    await sql(service(mutate('create', three, id, `{"scenario":${id === 'rulesd' ? 0 : 1},"initial":{},"rules":1}`)));
-    await sql(service(mutate('join', two, id, '{"rules":1}')));
-    for (const [actor, seat] of [[three, 1], [two, 2]] as const) await sql(service(mutate('commit', actor, id, JSON.stringify({ seat, commitHash: 'a'.repeat(64), rules: 1 }))));
-    for (const actor of [three, two]) await sql(service(mutate('reveal', actor, id, '{"formation":[{"id":"unit","col":0}],"salt":"1234567890123456","rules":1}')));
+(enabled ? test : test.skip)('rules bumps: the referee can void a match, and the bump migration ends every battle in play', async () => {
+  const one = 'dddddddd-0000-0000-0000-000000000001', two = 'dddddddd-0000-0000-0000-000000000002';
+  for (const [who, name] of [[one, 'One'], [two, 'Two']]) await sql(`select public.ib_ranked_profile('${who}','pgs-b${name}','B${name}');`);
+  for (const id of ['bumpaa', 'bumpbb']) {
+    await sql(service(mutate('create', one, id, `{"scenario":${id === 'bumpaa' ? 0 : 1},"initial":{"rules":1}}`)));
+    await sql(service(mutate('join', two, id)));
   }
-  expect(await sql(`select string_agg(id || ':' || rules_version, ',' order by id) from public.ib_matches where id like 'rules_' and ranked;`)).toBe('rulesb:1,rulesc:1,rulesd:1,rulese:1');
-  // A version-2 referee stamps its version, and the sweep learns it...
-  await sql(service(mutate('create', one, 'rulesf', '{"scenario":2,"initial":{},"rules":2}')));
-  expect(await sql(`select rules_version || ',' || (select version from ib_private.ranked_rules) from public.ib_matches where id='rulesf';`)).toBe('2,2');
-  // ...creating on new rules voided One's older rooms, with no rating change.
-  expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id in ('rulesb','rulesc');`)).toBe('rulesb:abandoned,rulesc:abandoned');
-  // A version-1 referee still running mid-deploy is refused the newer match, retryably.
-  expect(await sql(service(mutate('join', two, 'rulesf', '{"rules":1}')), true)).toContain('being updated');
-  // Any participant's request voids an older match, even a turn or a resignation.
-  expect(await sql(service(mutate('turn', two, 'rulesd', '{"index":0,"commands":[{"type":"endTurn"}],"fingerprint":"12345678","rules":2}')))).toBe('abandoned');
-  expect(await sql(service(mutate('resign', three, 'rulese', '{"rules":2}')))).toBe('abandoned');
-  expect(await sql(`select count(*) from public.ib_turns where match_id='rulesd';`)).toBe('0');
-  expect(await sql(`select count(*) from public.ib_ranked_results where match_id like 'rules_';`)).toBe('0');
-  expect(await sql(`select string_agg(games::text, ',' order by player) from public.ib_ranked_profiles where player in ('${one}','${two}','${three}');`)).toBe('0,0,0');
-  // The idle sweep voids an outdated battle rather than awarding a timeout.
-  await sql(service(mutate('create', three, 'rulesg', '{"scenario":0,"initial":{},"rules":1}')));
-  // Pretend the version-1 referee was still current while the battle got going.
-  await sql(`update ib_private.ranked_rules set version=1;`);
-  await sql(service(mutate('join', two, 'rulesg', '{"rules":1}')));
-  for (const [actor, seat] of [[three, 1], [two, 2]] as const) await sql(service(mutate('commit', actor, 'rulesg', JSON.stringify({ seat, commitHash: 'a'.repeat(64), rules: 1 }))));
-  for (const actor of [three, two]) await sql(service(mutate('reveal', actor, 'rulesg', '{"formation":[{"id":"unit","col":0}],"salt":"1234567890123456","rules":1}')));
-  await sql(service(`update ib_private.ranked_rules set version=2; update public.ib_matches set last_move_at=now()-interval '15 days' where id='rulesg';`));
-  await sql(service('select public.ib_expire_abandoned_matches();'));
-  expect(await sql(`select status from public.ib_matches where id='rulesg';`)).toBe('abandoned');
-  expect(await sql(`select count(*) from public.ib_ranked_results where match_id='rulesg';`)).toBe('0');
+  // The Edge function's direct service-role update passes the ranked guards.
+  await sql(service(`update public.ib_matches set status='abandoned' where id='bumpaa' and status in ('open','active');`));
+  await sql(`insert into public.ib_matches(id,host_player,scenario,initial_state) values('bumpcc','${one}',0,'{}');`);
+  // What each rules bump ships (see DEPLOYMENT.md). Run as the migration runner: no API role at all.
+  await sql(`begin; select set_config('ib.ranked_write','on',true);
+    update public.ib_matches set status='abandoned' where status in ('open','active'); commit;`);
+  expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id like 'bump%';`)).toBe('bumpaa:abandoned,bumpbb:abandoned,bumpcc:abandoned');
+  expect(await sql(`select count(*) from public.ib_ranked_results where match_id like 'bump%';`)).toBe('0');
+  // Without the setting, the ranked write guard would refuse the migration.
+  await sql(service(mutate('create', one, 'bumpdd', '{"scenario":2,"initial":{}}')));
+  expect(await sql(`update public.ib_matches set status='abandoned' where status in ('open','active');`, true)).toContain('require the referee');
 });

@@ -56,16 +56,24 @@ the same checks as the Pages build in a job without secrets, then, only for
    its migrations succeeded. A re-run after a failed deploy skips the applied
    migrations and retries the deploy.
 
-**Rules versions.** Every rule change that alters battle outcomes must bump
-`RULES_VERSION` in `src/types.ts` (the `rules-version` test fails until it does)
-and rebuild the referee with `bun run ranked:bundle`. Online and ranked matches
-record the version they started with; older matches can't be continued and
-ranked ones are voided without a rating change. Deploy the backend first so the
-referee's version is live before clients that send it: until then those clients
-get "Ranked battles are being updated" and retry. Migration 0006 replaces
-`ib_join_match(text)` with `ib_join_match(text, integer)`, so casual joins from
-a client built before it fail until the new web client is live. See
-`docs/online-play.md` ("Rules versions").
+**Rules versions.** A rule change that alters battle outcomes (the
+`rules-version` test flags it) ships as one change with:
+
+1. `RULES_VERSION` in `src/types.ts` bumped, and the test's `GOLDEN` updated.
+2. The referee rebuilt: `bun run ranked:bundle`.
+3. A new migration ending every battle in play, with no rating change. Old
+   matches can't be verified under the new rules. Without the `set_config`
+   line, the ranked write guard refuses the update and the deploy stops:
+
+   ```sql
+   select set_config('ib.ranked_write', 'on', true);
+   update public.ib_matches set status = 'abandoned' where status in ('open', 'active');
+   ```
+4. The itch.io build re-uploaded (it is a manual, otherwise stale client).
+
+Matches carry their rules version in `initial_state`; clients and the referee
+refuse other versions with a clear message. See `docs/online-play.md` ("Rules
+versions").
 
 Each secret is given only to the step that uses it, and the deploy job installs
 no dependencies. The Pages workflow ships the web client independently, so

@@ -2,8 +2,8 @@
 // and a live snapshot feed (Realtime push with a polling safety net). Rules live in online-core.
 import { ensureAuth, generateMatchId, getSupabaseClient, isPermanentError, withRetry } from './online';
 import { hashFormation, randomSalt, type Formation, type MatchStatus, type TurnRecord } from './online-core';
-import { rulesMismatch, type BattleCommand } from './commands';
-import { RULES_VERSION, type GameState, type Player } from './types';
+import type { BattleCommand } from './commands';
+import type { GameState, Player } from './types';
 import { getRankedClient, RankedError, rankedRequest } from './ranked';
 
 export interface MatchRecord {
@@ -15,8 +15,6 @@ export interface MatchRecord {
   status: MatchStatus;
   turnCount: number;
   ranked: boolean;
-  /** RULES_VERSION the match began under; only clients on that version can continue it. */
-  rulesVersion: number;
 }
 
 export interface DeploymentRecord { seat: Player; commitHash: string; formation: Formation | null; salt: string | null }
@@ -24,13 +22,12 @@ export interface DeploymentRecord { seat: Player; commitHash: string; formation:
 /** Everything needed to rebuild the match locally. */
 export interface MatchSnapshot { match: MatchRecord; deployments: DeploymentRecord[]; turns: TurnRecord[] }
 
-interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean; rules_version?: number }
+interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean }
 interface DeploymentRow { seat: Player; commit_hash: string; formation: Formation | null; salt: string | null }
 interface TurnRow { turn_index: number; seat: Player; commands: BattleCommand[]; fingerprint: string }
 
 const mapMatch = (row: MatchRow): MatchRecord => ({ id: row.id, hostPlayer: row.host_player, guestPlayer: row.guest_player, scenario: row.scenario,
-  initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true,
-  rulesVersion: row.rules_version ?? 1 });
+  initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true });
 const mapDeployment = (row: DeploymentRow): DeploymentRecord => ({ seat: row.seat, commitHash: row.commit_hash, formation: row.formation, salt: row.salt });
 
 export function seatOf(match: MatchRecord, uid: string): Player | null {
@@ -54,7 +51,7 @@ export async function createMatch(scenario: number, initialState: GameState, ran
   const uid = await ensureAuth();
   if (!uid) return null;
   const { data, error } = await getSupabaseClient().from('ib_matches')
-    .insert({ id: generateMatchId(), host_player: uid, scenario, initial_state: initialState, rules_version: RULES_VERSION }).select().single();
+    .insert({ id: generateMatchId(), host_player: uid, scenario, initial_state: initialState }).select().single();
   if (error || !data) { console.warn('createMatch failed', error); return null; }
   return mapMatch(data as MatchRow);
 }
@@ -70,10 +67,7 @@ export async function openMatch(id: string, ranked = false): Promise<{ match: Ma
     return seat ? { match, seat } : { error: 'This battle already has two commanders.' };
   }
   // A set-returning RPC: read the array rather than .maybeSingle(), whose zero-row case is an error.
-  // The server refuses a joiner on other rules before seating them, naming the match's version.
-  const joined = await withRetry(() => getSupabaseClient().rpc('ib_join_match', { m_id: id, rules: RULES_VERSION }));
-  const version = joined.error?.message?.match(/ib_rules_version (\d+)/)?.[1];
-  if (version) return { error: rulesMismatch(Number(version))! };
+  const joined = await withRetry(() => getSupabaseClient().rpc('ib_join_match', { m_id: id }));
   if (joined.error) return { error: 'Could not load the battle. Check your connection and try again.' };
   const row = (joined.data as MatchRow[] | null)?.[0];
   if (!row) return { error: 'This battle no longer exists, or it already has two commanders.' };

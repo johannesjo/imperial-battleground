@@ -189,7 +189,7 @@ function resetDeployment(state) {
   return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
 }
 function createDeploymentState(scenario) {
-  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [] };
+  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };

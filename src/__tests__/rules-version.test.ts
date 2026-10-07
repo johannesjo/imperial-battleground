@@ -1,6 +1,7 @@
 // A tripwire for RULES_VERSION: computer-vs-computer battles, played through the command authority,
 // must end exactly as recorded. When this fails, decide why and update GOLDEN:
-// - rules changed outcomes: bump RULES_VERSION in src/types.ts, then copy the new fingerprint;
+// - rules changed outcomes: bump RULES_VERSION in src/types.ts, copy the new fingerprint, and follow
+//   the rest of the bump checklist in DEPLOYMENT.md ("Rules versions");
 // - only the AI changed (it plays these battles): copy the new fingerprint, keep the version.
 import { expect, test } from 'bun:test';
 import { checkWinCondition, confirmHandoff, endTurn } from '../actions';

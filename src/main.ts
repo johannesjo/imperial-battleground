@@ -834,7 +834,7 @@ async function joinOnline(id: string, ranked = false) {
   catch (error) { showOnlineDialog('Could not join', error instanceof Error ? error.message : 'Try again.'); return; }
   if ('error' in result) { setMatchInUrl(null); showOnlineDialog('Could not join', result.error); return; }
   // Checked first: other rules may also mean other scenario armies. The referee voids such ranked battles.
-  const mismatch = rulesMismatch(result.match.rulesVersion);
+  const mismatch = rulesMismatch(result.match.initialState.rules ?? 1);
   if (mismatch) { setMatchInUrl(null); showOnlineDialog('Battle can’t be continued', mismatch); return; }
   if (!isFairInitialState(result.match.initialState, result.match.scenario)) {
     setMatchInUrl(null); showOnlineDialog('Could not join', 'This battle’s armies do not match its scenario.'); return;
@@ -896,7 +896,7 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   state = { ...state, phase: 'game-over', winner };
   session.phase = 'over';
   lastEvent = null; clearSelection(); computeSquarePreviews();
-  if (!winner) showOnlineDialog('Battle abandoned', 'This battle ended without a result: it was left idle too long, or cancelled by a game update.');
+  if (!winner) showOnlineDialog('Battle abandoned', 'This battle ended without a result: it was left idle too long, or ended by a game update.');
   else {
     showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', '');
     showResultText(session, winner);

@@ -54,25 +54,25 @@ always be rebuilt with `reconstructBattle(initial, blue, red, turns)`.
 A match can only be rebuilt under the rules it was played with. Any change to combat, movement,
 terrain, retreats, scenarios or the state shape changes outcomes and fingerprints, so a match begun
 under older rules fails verification under newer ones ("Turn outcome does not match its
-fingerprint"). `RULES_VERSION` in `src/types.ts` names the current rules:
+fingerprint"). Rule changes are rare, so a bump is handled as a deploy event rather than kept
+compatible:
 
-- **Bump it in the same change as any such rule change.** `src/__tests__/rules-version.test.ts`
-  plays three scripted computer-vs-computer battles (fallbacks, cornered regiments, advances, woods,
-  hills and farmhouses) through the command authority and compares them with a recorded
-  fingerprint. When it fails, update `GOLDEN`, and bump `RULES_VERSION` too unless only the AI
-  changed (the AI plays those battles). Art, text, sound and AI changes need no bump. Rebuild the
-  referee (`bun run ranked:bundle`) as for every rule change.
-- **Matches record it.** `ib_matches.rules_version` (migration 0006) is written by the casual host's
-  client and, for ranked matches, by the referee. It is immutable.
-- **Casual.** `ib_join_match(m_id, rules)` refuses a joiner on other rules before seating them (the
-  error names the match's version). A participant on other rules gets the match back, and the client
-  shows "This battle was made with an older version of the game and can't be continued" (or, for a
-  newer match, asks to reload/update) instead of a verification failure. Such matches are left to the
-  idle sweep.
-- **Ranked.** See `docs/ranked-backend.md`: clients send their version with every request, outdated
-  apps are told to update, and a match on older rules is voided (abandoned, no rating change).
-- **Replays** are `BattleReplay { version: 2, rules, ... }`. `replayBattle` refuses version 1 files
-  and other rules versions with "This replay was made with an older (newer) version of the game".
+- `RULES_VERSION` (`src/types.ts`) names the current rules. `src/__tests__/rules-version.test.ts`
+  is a tripwire: computer-vs-computer battles (fallbacks, cornered regiments, advances, woods, hills,
+  farmhouses) must end with the recorded fingerprint. When it fails, update `GOLDEN`, and bump
+  `RULES_VERSION` unless only the AI changed (the AI plays those battles).
+- Every match is stamped: `createDeploymentState` sets `GameState.rules`, so the version lands in
+  `initial_state`, which the database keeps immutable. No stamp means version 1. Fingerprints
+  ignore it.
+- Opening a match stamped with another version shows "This battle was made with an older version
+  of the game and can't be continued" (or asks a newer one's players to reload/update), instead of
+  a verification failure. A casual joiner is seated first, then refused; casual stragglers are left
+  to the idle sweep.
+- Ranked: see `docs/ranked-backend.md`. The referee refuses clients on another version and voids
+  matches stamped with another version (no rating change).
+- Each bump ships a migration ending every battle in play (see DEPLOYMENT.md).
+- Replays are `BattleReplay { version: 2, rules, ... }`; `replayBattle` refuses version 1 files and
+  other rules versions with "This replay was made with an older (newer) version of the game".
 
 ## Trust model
 
@@ -105,12 +105,12 @@ but the match then stalls. A server referee is phase 3 below.
 
 ## Schema
 
-`supabase/migrations/0001_online_matches.sql` (0006 adds `rules_version`). All tables are prefixed `ib_`,
+`supabase/migrations/0001_online_matches.sql`. All tables are prefixed `ib_`,
 so the game can share the 7 seconds Supabase project.
 
 | table            | key                       | purpose                                              |
 | ---------------- | ------------------------- | ---------------------------------------------------- |
-| `ib_matches`     | `id`                      | seats, scenario, `initial_state`, rules version, status, turn count |
+| `ib_matches`     | `id`                      | seats, scenario, `initial_state`, status, turn count |
 | `ib_deployments` | `(match_id, seat)`        | formation commitment, then reveal                    |
 | `ib_turns`       | `(match_id, turn_index)`  | append-only turn log                                 |
 
