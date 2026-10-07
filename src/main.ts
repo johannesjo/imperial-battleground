@@ -658,6 +658,11 @@ document.getElementById('horde-leave')!.onclick = () => {
   clearSelection(); draw();
 };
 // --- Online matches ---
+// Declared before any online code can run, since leaving a ranked battle refreshes its count.
+const rankedMenu = setupRankedMenu(() => {
+  rankedMode = true; onlineMode = true; solo = false; choosingMap = true;
+  hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
+}, id => joinOnline(id, true));
 // The durable log is the source of truth: deployment commitments, then one row per turn. This screen
 // plays its own seat; the opponent's turns are replayed through the command authority and animated
 // like the computer's.
@@ -680,7 +685,7 @@ interface OnlineSession {
   error: string | null;
   stop: () => void;
   /** Ranked only: opponent, stakes and rated result, reloaded when the match status or seats change. */
-  ranked: { view: RankedBattleView | null; key: string | null; loading: boolean; resultText: string | null };
+  ranked: { view: RankedBattleView | null; key: string | null; loading: boolean; failures: number; resultText: string | null };
 }
 let online: OnlineSession | null = null;
 const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
@@ -771,7 +776,7 @@ function enterOnline(match: MatchRecord, seat: Player) {
   horde = null; solo = false; onlineMode = true; rankedMode = match.ranked;
   setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
-    ranked: { view: null, key: null, loading: false, resultText: null } };
+    ranked: { view: null, key: null, loading: false, failures: 0, resultText: null } };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
@@ -821,8 +826,8 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   lastEvent = null; clearSelection(); computeSquarePreviews();
   if (!winner) showOnlineDialog('Battle abandoned', 'This battle was idle for too long and has ended.');
   else {
-    session.ranked.resultText = `${armyName(winner)} wins by resignation or timeout.`;
-    showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', session.ranked.resultText + rankedResultSuffix(session));
+    showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', '');
+    showResultText(session, winner);
   }
   draw();
   return true;
@@ -830,31 +835,40 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
 
 const rankedViewKey = (match: MatchRecord) => `${match.status}|${match.guestPlayer ?? ''}`;
 
-function rankedResultSuffix(session: OnlineSession): string {
+/** The resignation/timeout dialog text. Ranked battles name the exact outcome once it is rated. */
+function showResultText(session: OnlineSession, winner: Player) {
   const { match, ranked } = session;
-  if (!match.ranked) return '';
-  if (ranked.view?.result) return ` ${rankedBattleNote(ranked.view).text}.`;
-  return ranked.key === rankedViewKey(match) && !ranked.loading
-    ? ' Your Elo has been updated. Open Ranked from the menu to see your rating.' : ' Updating your Elo…';
+  let text = `${armyName(winner)} wins by resignation or timeout.`;
+  if (ranked.view?.result) text = `${rankedBattleNote(ranked.view).text}.`;
+  else if (match.ranked) text += ranked.loading || ranked.key !== rankedViewKey(match) ? ' Updating your Elo…' : ' Open Ranked from the menu to see your new rating.';
+  ranked.resultText = text;
+  document.getElementById('online-text')!.textContent = text;
 }
 
-/** Fetch who this ranked battle is against and what it is worth, once per status or seat change. */
+/** Fetch who this ranked battle is against and what it is worth, once per status or seat change.
+ *  Failures retry with backoff, so a blip at the end of a battle doesn't hide the rating change. */
 async function loadRankedView(session: OnlineSession) {
   const { match, ranked } = session;
   const key = rankedViewKey(match);
   if (!match.ranked || ranked.loading || ranked.key === key) return;
   ranked.loading = true;
+  let loaded = false;
   try {
     const { battle } = await rankedRequest<{ battle: RankedBattleView }>('match', { id: session.id });
     if (online === session) ranked.view = battle;
-  } catch { /* An older backend or a blip: keep the generic note until the status changes. */ }
-  ranked.key = key;
+    loaded = true;
+  } catch { /* retried below */ }
   ranked.loading = false;
   if (online !== session) return;
-  if (ranked.resultText && onlineDialog.open) document.getElementById('online-text')!.textContent = ranked.resultText + rankedResultSuffix(session);
+  if (loaded || ++ranked.failures >= 3) { ranked.key = key; ranked.failures = 0; }
+  else setTimeout(() => { if (online === session) void loadRankedView(session); }, 2000 * 2 ** ranked.failures);
+  // Only touch the dialog while it still shows this battle's result, not a later join or invite.
+  const text = document.getElementById('online-text')!;
+  const winner = statusWinner(session.match.status);
+  if (onlineDialog.open && winner && ranked.resultText !== null && text.textContent === ranked.resultText) showResultText(session, winner);
   draw();
   // The match may have changed while this request was in flight.
-  if (rankedViewKey(session.match) !== key) void loadRankedView(session);
+  if (ranked.key === key && rankedViewKey(session.match) !== key) void loadRankedView(session);
 }
 
 /** Replace local play with the logged battle after its first `turnCount` turns. Throws on a
@@ -1507,8 +1521,9 @@ function draw(syncControls = true) {
     const rankedNote = document.getElementById('ranked-match-note')!;
     rankedNote.hidden = !online?.match.ranked;
     if (online?.match.ranked) {
-      const note = rankedBattleNote(online.ranked.view);
+      const note = rankedBattleNote(online.ranked.view, online.match.status);
       rankedNote.textContent = note.text;
+      rankedNote.title = note.text;
       rankedNote.className = note.tone ? `ranked-${note.tone}` : '';
     }
     (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
@@ -1562,10 +1577,6 @@ draw();
 void document.fonts?.ready.then(() => draw());
 
 void loadArt().then(() => draw());
-const rankedMenu = setupRankedMenu(() => {
-  rankedMode = true; onlineMode = true; solo = false; choosingMap = true;
-  hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
-}, id => joinOnline(id, true));
 void rankedMenu.check();
 // Coming back to the app is when an opponent's move is most likely to be waiting.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) void rankedMenu.check(); });

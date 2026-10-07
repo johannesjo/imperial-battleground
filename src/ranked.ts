@@ -22,10 +22,13 @@ export interface RankedProfile {
   /** This card belongs to the signed-in player. */
   you?: boolean;
 }
-export type RankedBattleState = 'invite' | 'your_turn' | 'their_turn' | 'won' | 'lost' | 'abandoned';
+/** `expired`: past the 14-day idle limit and waiting for the server to resolve it. */
+export type RankedBattleState = 'invite' | 'your_turn' | 'their_turn' | 'expired' | 'won' | 'lost' | 'abandoned';
 export interface RankedBattle {
   id: string; scenario: number; status: string;
   state?: RankedBattleState; deploying?: boolean; turn_count?: number;
+  /** This player's formation is committed; during deployment their remaining move is the reveal. */
+  sealed?: boolean;
   opponent?: RankedProfile | null;
 }
 export interface RankedResult {
@@ -36,7 +39,7 @@ export interface RankedAccount { profile: RankedProfile | null; matches: RankedB
 export interface RankedLeaderboard { players: RankedProfile[]; you?: RankedProfile | null }
 /** One battle from this player's side: who they face, what is at stake, and the rated outcome. */
 export interface RankedBattleView {
-  seat: 1 | 2; status: string;
+  seat: 1 | 2; status: string; expired?: boolean;
   opponent: RankedProfile | null;
   stakes: { win: number; loss: number } | null;
   result: { won: boolean; reason: RankedResult['reason']; delta: number; rating: number; rank: number | null } | null;
@@ -67,21 +70,18 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/** "+16", "−12" (typographic minus) or "±0". */
+/** "+16", "−12" (typographic minus) or "0". */
 export function formatDelta(delta: number): string {
-  return delta > 0 ? `+${delta}` : delta < 0 ? `\u2212${-delta}` : '\u00b10';
-}
-
-export function opponentLabel(opponent: RankedProfile | null | undefined): string {
-  return opponent ? `${opponent.display_name} (${opponent.rating})` : 'Open invite';
+  return delta > 0 ? `+${delta}` : delta < 0 ? `\u2212${-delta}` : '0';
 }
 
 /** Short status for the battle list, from this player's point of view. */
 export function battleStateLabel(battle: RankedBattle): string {
   switch (battle.state) {
     case 'invite': return 'Waiting for an opponent to join';
-    case 'your_turn': return battle.deploying ? 'Your move · deploy' : 'Your turn';
+    case 'your_turn': return !battle.deploying ? 'Your turn' : battle.sealed ? 'Your move · reveal formation' : 'Your move · deploy';
     case 'their_turn': return battle.deploying ? 'Opponent deploying' : 'Opponent’s turn';
+    case 'expired': return 'Idle limit reached · resolving';
     case 'won': return 'Victory';
     case 'lost': return 'Defeat';
     case 'abandoned': return 'Abandoned';
@@ -116,8 +116,10 @@ export class RankedError extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message); }
 }
 
+/** A hung request would otherwise block retries; a timeout counts as a retryable failure. */
+const REQUEST_TIMEOUT_MS = 20_000;
 export async function rankedRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, ...params } });
+  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, ...params }, timeout: REQUEST_TIMEOUT_MS });
   if (!error) return data as T;
   const response = error.context instanceof Response ? error.context : null;
   let message = 'Ranked play is unavailable. Check your connection and try again.';
@@ -147,17 +149,21 @@ export function rankedInviteId(value: string): string | null {
   } catch { return null; }
 }
 
-const IDLE_RULE = 'An idle turn is a loss after 14 days.';
-/** The line above the command panel during a ranked battle. */
-export function rankedBattleNote(view: RankedBattleView | null): { text: string; tone: 'win' | 'loss' | null } {
+const FINISHED = ['host_won', 'guest_won'];
+/** The line above the command panel during a ranked battle. `status` is the live match status, which
+ *  can be newer than the fetched view. Kept short: on phones it shares one line of the panel. */
+export function rankedBattleNote(view: RankedBattleView | null, status = view?.status): { text: string; tone: 'win' | 'loss' | null } {
   if (view?.result) {
     const { delta, rating, rank } = view.result;
     return { tone: view.result.won ? 'win' : 'loss',
       text: `${resultHeadline(view.result)} · ${formatDelta(delta)} Elo · now ${rating} (${rankTitle(rating)}${rank ? `, #${rank}` : ''})` };
   }
-  if (view?.status === 'abandoned') return { tone: null, text: 'Ranked · This battle was abandoned and is not rated.' };
+  if (status === 'abandoned') return { tone: null, text: 'Ranked · Abandoned · no rating change' };
+  if (status && FINISHED.includes(status)) return { tone: null, text: 'Ranked · Battle over · rating updating…' };
+  if (view?.expired) return { tone: null, text: 'Ranked · Idle limit reached · resolving' };
   const opponent = view?.opponent;
-  if (!opponent) return { tone: null, text: `Ranked · Wins and losses affect Elo. ${IDLE_RULE}` };
+  if (!opponent) return { tone: null, text: 'Ranked · Wins and losses affect Elo' };
+  // Stakes first: on phones a long opponent name is what gets truncated.
   const stakes = view.stakes ? ` · Win ${formatDelta(view.stakes.win)} / Loss ${formatDelta(view.stakes.loss)}` : '';
-  return { tone: null, text: `Ranked vs ${opponent.display_name} · ${rankTitle(opponent.rating)} ${opponent.rating}${stakes}. ${IDLE_RULE}` };
+  return { tone: null, text: `Ranked${stakes} · vs ${opponent.display_name} (${opponent.rating})` };
 }

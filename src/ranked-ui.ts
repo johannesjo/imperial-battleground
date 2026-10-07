@@ -16,12 +16,17 @@ const mapName = (scenario: number | null) => scenario === null ? null : SCENARIO
 
 export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElement {
   const opponent = battle.opponent;
-  const who: Child[] = opponent ? ['vs ', name(opponent.display_name), ` · ${rankTitle(opponent.rating)} ${opponent.rating}`] : ['Open invite · code ', battle.id];
-  const details = [mapName(battle.scenario), battle.state && !battle.deploying && battle.state !== 'invite' && battle.turn_count !== undefined ? `turn ${battle.turn_count + 1}` : null, opponent ? battle.id : null]
+  // An older backend sends no state or opponent: show only what it knows.
+  const who: Child[] = opponent ? ['vs ', name(opponent.display_name), ` · ${rankTitle(opponent.rating)} ${opponent.rating}`]
+    : battle.state === 'invite' ? ['Open invite · code ', battle.id] : [`Code ${battle.id}`];
+  const playing = battle.state === 'your_turn' || battle.state === 'their_turn';
+  const details = [mapName(battle.scenario), playing && !battle.deploying && battle.turn_count !== undefined ? `turn ${battle.turn_count + 1}` : null, opponent ? battle.id : null]
     .filter(Boolean).join(' · ');
   const button = el('button', battle.state === 'your_turn' ? 'ranked-row ranked-your-turn' : 'ranked-row',
     el('span', 'ranked-main', el('strong', null, battleStateLabel(battle)), el('small', null, ...who), el('small', null, details)),
     el('span', 'ranked-side', battle.state === 'your_turn' ? 'Play' : 'Open'));
+  const whoText = who.map(part => typeof part === 'string' ? part : part.textContent).join('');
+  button.setAttribute('aria-label', [battleStateLabel(battle), whoText, details].filter(Boolean).join('. '));
   button.onclick = onOpen;
   return el('li', null, button);
 }
@@ -63,6 +68,9 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   let busy = false;
   let available = false;
   let signedIn: boolean | null = null;
+  // Bumped whenever the account changes, so a slow background check can't repaint a stale count.
+  let generation = 0;
+  for (const listElement of [list, history, board]) listElement.setAttribute('role', 'list'); // list-style:none drops it in WebKit
   let profile: RankedProfile | null = null;
   let pendingInvite: string | null = null;
 
@@ -82,13 +90,14 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     if (profile.provisional) account.append(el('small', null, `Provisional rating: your first 10 rated battles move it faster (${profile.games}/10 played).`));
   }
   function clear() {
+    generation++;
     profile = null;
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     showWaiting(0);
   }
   /** The menu button counts battles where this player is expected to act. */
   function showWaiting(count: number) {
-    button.textContent = count ? `${buttonLabel} · ${count} awaiting you` : buttonLabel;
+    button.textContent = count ? `Ranked · ${count} awaiting you` : buttonLabel;
   }
   const empty = (text: string) => el('li', 'ranked-empty', text);
   async function run(work: () => Promise<void>) {
@@ -99,6 +108,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     finally { busy = false; controls(); }
   }
   async function refresh() {
+    generation++;
     const result = await rankedRequest<RankedAccount>('me');
     profile = result.profile;
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
@@ -108,13 +118,18 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     for (const battle of result.matches) {
       list.append(battleItem(battle, () => { void run(async () => { dialog.close(); await onJoin(battle.id); }); }));
     }
+    history.parentElement!.querySelector<HTMLElement>('#ranked-history-title')!.hidden = !result.history;
     for (const entry of result.history ?? []) history.append(resultItem(entry));
-    if (!result.history?.length) history.append(empty('No rated battles yet.'));
+    if (result.history && !result.history.length) history.append(empty('No rated battles yet.'));
     const { players, you } = await rankedRequest<RankedLeaderboard>('leaderboard');
     if (!players.length) board.append(empty('Complete a ranked battle to join the leaderboard.'));
     for (const player of players) board.append(ladderItem(player));
     // Players outside the top 100 still see their own standing below it.
-    if (you?.rank && !players.some(player => player.you)) board.append(el('li', 'ranked-empty', '…'), ladderItem(you));
+    if (you?.rank && !players.some(player => player.you)) {
+      const gap = el('li', 'ranked-empty', '…');
+      gap.setAttribute('aria-hidden', 'true');
+      board.append(gap, ladderItem(you));
+    }
   }
   async function open(id?: string) {
     pendingInvite = id ?? null;
@@ -158,11 +173,12 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   /** Quietly refresh the "awaiting you" count, e.g. when returning to the menu. Never prompts sign-in. */
   async function check() {
     if (busy || button.hidden || !await rankedAvailable()) return;
+    const started = generation;
     try {
       const { data: { session } } = await getRankedClient().auth.getSession();
       if (!session) return;
       const result = await rankedRequest<RankedAccount>('me');
-      if (!busy) showWaiting(result.profile ? result.matches.filter(battle => battle.state === 'your_turn').length : 0);
+      if (!busy && generation === started) showWaiting(result.profile ? result.matches.filter(battle => battle.state === 'your_turn').length : 0);
     } catch { /* offline: keep the plain label */ }
   }
   controls();

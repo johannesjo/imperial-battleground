@@ -94,12 +94,14 @@ test('result times are relative for the first month', () => {
 });
 
 test('rating changes are signed for display', () => {
-  expect([formatDelta(16), formatDelta(-12), formatDelta(0)]).toEqual(['+16', '\u221212', '\u00b10']);
+  expect([formatDelta(16), formatDelta(-12), formatDelta(0)]).toEqual(['+16', '\u221212', '0']);
 });
 
 test('battle and result labels speak from the player\'s side', () => {
   const battle = { id: 'abcdef', scenario: 0, status: 'active' };
   expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true })).toBe('Your move · deploy');
+  expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true, sealed: true })).toBe('Your move · reveal formation');
+  expect(battleStateLabel({ ...battle, state: 'expired' })).toBe('Idle limit reached · resolving');
   expect(battleStateLabel({ ...battle, state: 'their_turn' })).toBe('Opponent’s turn');
   expect(battleStateLabel({ ...battle, status: 'host_won' })).toBe('host won'); // older backend without states
   const result = { match_id: 'abcdef', scenario: 1, opponent: 'Rival', won: true, delta: 18, reason: 'resign' as const, finished_at: '' };
@@ -115,10 +117,15 @@ test('ranked battle note shows the opponent and stakes, then the rated result', 
   expect(rankedBattleNote(null).tone).toBeNull();
   const opponent = { display_name: 'Rival', rating: 1400, games: 30, wins: 20, losses: 10 };
   const view = { seat: 1 as const, status: 'active', opponent, stakes: { win: 24, loss: -8 }, result: null };
-  expect(rankedBattleNote(view).text).toBe('Ranked vs Rival · Captain 1400 · Win +24 / Loss \u22128. An idle turn is a loss after 14 days.');
+  expect(rankedBattleNote(view).text).toBe('Ranked · Win +24 / Loss \u22128 · vs Rival (1400)');
+  expect(rankedBattleNote({ ...view, stakes: { win: 0, loss: -31 } }).text).toBe('Ranked · Win 0 / Loss \u221231 · vs Rival (1400)');
+  // The live status can be newer than the fetched view: never show stakes for a finished battle.
+  expect(rankedBattleNote(view, 'guest_won')).toEqual({ tone: null, text: 'Ranked · Battle over · rating updating…' });
+  expect(rankedBattleNote(view, 'abandoned').text).toBe('Ranked · Abandoned · no rating change');
+  expect(rankedBattleNote({ ...view, expired: true, stakes: null }).text).toBe('Ranked · Idle limit reached · resolving');
   const finished = { ...view, stakes: null, result: { won: true, reason: 'battle' as const, delta: 24, rating: 1224, rank: 7 } };
   expect(rankedBattleNote(finished)).toEqual({ tone: 'win', text: 'Victory · +24 Elo · now 1224 (Sergeant, #7)' });
   const resigned = { ...finished, result: { won: false, reason: 'resign' as const, delta: -8, rating: 1192, rank: null } };
   expect(rankedBattleNote(resigned)).toEqual({ tone: 'loss', text: 'Resigned · \u22128 Elo · now 1192 (Sergeant)' });
-  expect(rankedBattleNote({ ...view, status: 'abandoned', stakes: null }).text).toBe('Ranked · This battle was abandoned and is not rated.');
+  expect(rankedBattleNote({ ...view, status: 'abandoned', stakes: null }).text).toBe('Ranked · Abandoned · no rating change');
 });
