@@ -18,6 +18,7 @@ export interface Unit {
   movedSquares: number; // how many squares moved this turn (for cavalry charge)
   shaken?: boolean; // Broke formation: cannot attack during its army's next turn.
   advance?: Position; // Emptied enemy square this attacker may still advance into this turn.
+  square?: boolean; // Musketeers formed square: cavalry barely hurt them, guns hurt them badly. Moving or breaking ends it.
 }
 
 export interface Position {
@@ -199,6 +200,10 @@ export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, numbe
 
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
 export const CANISTER_POWER = 16;
+
+/** Infantry square: each rider deals less damage, each gun more. Forming one costs an attack order. */
+export const SQUARE_CAVALRY_COVER = 12;
+export const SQUARE_GUN_POWER = 10;
 
 // Exposed artillery takes extra damage from line troops.
 export const ARTILLERY_VULNERABILITY_POWER = 4; // +4 damage per attacking line figure

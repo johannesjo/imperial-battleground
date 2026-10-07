@@ -12,14 +12,16 @@ function field(placements: Array<[number, number, Unit]>): GameState {
   })) as unknown as GridRow) };
 }
 
-test('movement previews leave state untouched and explain lost fire and held line', () => {
+test('movement previews leave state untouched and explain lost fire and a broken square', () => {
   const unit = createUnit('infantry', 1, 3);
   const state = field([[0, 0, unit], [2, 3, createUnit('infantry', 2, 3)]]);
   const snapshot = structuredClone(state);
   const preview = forecastMove(state, [unit.id], { col: 0, row: 0 }, { col: 0, row: 1 })!;
   expect(preview.notes.join(' ')).toContain('cannot fire after moving');
-  expect(preview.notes.join(' ')).toContain('disrupts the held-line');
+  expect(preview.notes.join(' ')).not.toContain('square');
   expect(state).toEqual(snapshot);
+  const formed = field([[0, 0, { ...unit, square: true }], [2, 3, createUnit('infantry', 2, 3)]]);
+  expect(forecastMove(formed, [unit.id], { col: 0, row: 0 }, { col: 0, row: 1 })!.notes).toContain('Marching off breaks the infantry square.');
   expect(forecastMove(state, [unit.id], { col: 0, row: 0 }, { col: 0, row: 2 })).toBeNull();
 });
 

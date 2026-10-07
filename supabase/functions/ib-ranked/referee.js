@@ -46,6 +46,7 @@ var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
+var MAX_EXTRA_ORDERS = 2;
 var OPENING_BARRAGE_ORDERS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
@@ -74,6 +75,8 @@ var HILL_GUN_POWER = 8;
 var FARMHOUSE_COVER = 8;
 var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 var CANISTER_POWER = 16;
+var SQUARE_CAVALRY_COVER = 12;
+var SQUARE_GUN_POWER = 10;
 var ARTILLERY_VULNERABILITY_POWER = 4;
 
 // src/game-state.ts
@@ -446,18 +449,18 @@ function isEngaged(state, pos, owner) {
 
 // src/horde.ts
 var CARDS = [
-  { id: "infantry-power", title: "Drilled Infantry", description: "All current and future infantry gain +3 attack power." },
-  { id: "cavalry-power", title: "Heavy Cavalry", description: "All current and future cavalry gain +3 attack power." },
-  { id: "artillery-power", title: "Improved Guns", description: "All current and future artillery gain +3 attack power." },
-  { id: "figures", title: "Expanded Regiments", description: "All current and future regiments gain one figure, up to five." },
-  { id: "infantry-reinforcements", title: "Fresh Infantry", description: "Recruit up to two upgraded infantry regiments. Army limit: 24." },
-  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "Recruit upgraded cavalry and artillery. Army limit: 24." },
-  { id: "orders", title: "Staff Officers", description: "Gain one extra attack order every turn, up to four." },
-  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "Once per run: an Elite heavy cavalry regiment joins. Elite cavalry breaks held lines. Army limit: 24." },
-  { id: "artillery-reinforcements", title: "Grand Battery", description: "Recruit up to two upgraded field guns. Army limit: 24." },
-  { id: "conscript-reinforcements", title: "Conscription", description: "Recruit up to three one-figure infantry regiments. Numbers, not quality. Army limit: 24." },
-  { id: "barrage", title: "Opening Barrage", description: `Your first turn of every battle carries ${OPENING_BARRAGE_ORDERS} extra attack orders.` },
-  { id: "canister", title: "Canister Shot", description: `Field guns deal ${CANISTER_POWER} damage per figure at point-blank range, instead of 6.` }
+  { id: "infantry-power", title: "Drilled Infantry", description: "+3 damage per figure for all infantry, new recruits too." },
+  { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
+  { id: "artillery-power", title: "Improved Guns", description: "+3 damage per figure for all guns, new recruits too." },
+  { id: "figures", title: "Expanded Regiments", description: "+1 figure for every regiment, new recruits too. Max 5." },
+  { id: "infantry-reinforcements", title: "Fresh Infantry", description: "2 infantry regiments join." },
+  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "1 cavalry and 1 field gun join." },
+  { id: "orders", title: "Staff Officers", description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
+  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "An Elite heavy cavalry regiment joins. Once per run." },
+  { id: "artillery-reinforcements", title: "Grand Battery", description: "2 field guns join." },
+  { id: "conscript-reinforcements", title: "Conscription", description: "3 one-figure infantry regiments join. Numbers, not quality." },
+  { id: "barrage", title: "Opening Barrage", description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
+  { id: "canister", title: "Canister Shot", description: `Guns deal ${CANISTER_POWER} damage per figure at point-blank range, up from 6.` }
 ];
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
@@ -470,6 +473,9 @@ function mapGrid(state, fn) {
 }
 function withoutAdvance({ advance: _, ...unit }) {
   return unit;
+}
+function marching({ square: _, ...unit }) {
+  return withoutAdvance(unit);
 }
 function addUnitToSquare(state, pos, unit) {
   const grid = mapGrid(state, (sq, c, r) => {
@@ -517,10 +523,24 @@ function moveUnit(state, unitId, from, to) {
   if (!getValidMoves(state, unit, from).some((p) => p.col === to.col && p.row === to.row))
     return state;
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
-  const movedUnit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
+  const movedUnit = { ...marching(unit), hasMoved: true, movedSquares: distance };
   let newState = removeUnitFromSquare(state, from, unitId);
   newState = addUnitToSquare(newState, to, movedUnit);
   return newState;
+}
+function squareFormers(state, pos) {
+  if (state.actionPoints <= 0)
+    return [];
+  const infantry = getSquare(state, pos)?.units.filter((u) => u.owner === state.currentPlayer && u.type === "infantry") ?? [];
+  const formers = infantry.filter((u) => !u.hasMoved && !u.hasAttacked && !u.square);
+  return infantry.every((u) => u.square || formers.includes(u)) ? formers : [];
+}
+function formSquare(state, pos) {
+  const ids = squareFormers(state, pos).map((u) => u.id);
+  if (!ids.length)
+    return state;
+  const grid = mapGrid(state, (sq, c, r) => r === pos.row && c === pos.col ? { ...sq, units: sq.units.map((u) => ids.includes(u.id) ? { ...u, square: true, hasMoved: true, movedSquares: 0 } : u) } : sq);
+  return { ...state, grid, actionPoints: state.actionPoints - 1 };
 }
 function moveUnits(state, unitIds, from, to) {
   if (unitIds.length === 0)
@@ -536,7 +556,7 @@ function moveUnits(state, unitIds, from, to) {
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
   let newState = state;
   for (const unit of units) {
-    const movedUnit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
+    const movedUnit = { ...marching(unit), hasMoved: true, movedSquares: distance };
     newState = removeUnitFromSquare(newState, from, unit.id);
     newState = addUnitToSquare(newState, to, movedUnit);
   }
@@ -611,7 +631,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
   const bonuses = calculateBonuses(attackersBySquare).filter((b) => b !== "cavalry-charge");
   const targetTerrain = getSquare(state, target)?.terrain ?? "plain";
   const front = defenceOrder(defenders)[0];
-  const heldLine = front?.type === "infantry" && !front.hasMoved && attackersBySquare.size === 1;
+  const square = !!front?.square;
   const roleNotes = [];
   const exposedGuns = defenders.length > 0 && defenders.every((u) => u.type === "artillery");
   const cover = TERRAIN_COVER[targetTerrain] ?? 0;
@@ -632,10 +652,14 @@ function previewAttack(state, fromSquares, target, unitIds) {
       if (unit.type === "artillery") {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        if (square)
+          unitPower = Math.min(MAX_POWER, unitPower + SQUARE_GUN_POWER);
         if (canister)
           modifiers.push(`canister ${CANISTER_POWER}`);
         if (hill)
           modifiers.push(`hill +${HILL_GUN_POWER}`);
+        if (square)
+          modifiers.push(`square +${SQUARE_GUN_POWER}`);
       } else if (unit.type === "cavalry") {
         const charging = unit.hasMoved && unit.movedSquares === 1;
         const openCharge = charging && !cover && getSquare(state, { col, row })?.terrain !== "woods";
@@ -646,11 +670,9 @@ function previewAttack(state, fromSquares, target, unitIds) {
             bonuses.push("cavalry-charge");
         } else if (charging)
           modifiers.push(targetTerrain === "farmhouse" ? "farmhouse prevents charge bonus" : "woods prevent charge bonus");
-        if (heldLine && isElite(unit))
-          modifiers.push("Elite breaks held line");
-        else if (heldLine) {
-          unitPower = Math.max(MIN_POWER, unitPower - 6);
-          modifiers.push("held line −6");
+        if (square) {
+          unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER);
+          modifiers.push(`square −${SQUARE_CAVALRY_COVER}`);
         }
       }
       if (cover)
@@ -665,13 +687,10 @@ function previewAttack(state, fromSquares, target, unitIds) {
       pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
-  if (pools.some((p) => p.modifiers.includes("held line −6")))
-    roleNotes.push("Held line: steady front musketeers reduce cavalry damage by 6 per rider. Attack from multiple squares to bypass it.");
-  if (pools.some((p) => p.modifiers.includes("Elite breaks held line")))
-    roleNotes.push("Elite cavalry rides through the musketeers’ held line at full strength.");
-  const heldLineMatters = allAttackers.some((u) => u.type === "cavalry" && !isElite(u));
-  if (front?.type === "infantry" && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters)
-    roleNotes.push("Flanking bypasses the musketeers’ held line.");
+  if (square && allAttackers.some((u) => u.type === "cavalry"))
+    roleNotes.push(`Infantry square: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
+  if (square && allAttackers.some((u) => u.type === "artillery"))
+    roleNotes.push(`Infantry square: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some((p) => p.modifiers.includes(`canister ${CANISTER_POWER}`)))
     roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some((p) => p.modifiers.includes("woods prevent charge bonus")))
@@ -757,7 +776,7 @@ function attackSquare(state, fromSquares, target, unitIds) {
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
     if (canFitInSquare(newState, to, unit)) {
       newState = removeUnitFromSquare(newState, target, unit.id);
-      newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1, shaken: true });
+      newState = addUnitToSquare(newState, to, { ...marching(unit), hasMoved: true, movedSquares: 1, shaken: true });
       retreats.push(to);
       retreatMoves.push({ unitId: unit.id, to });
       continue;
@@ -772,7 +791,7 @@ function attackSquare(state, fromSquares, target, unitIds) {
       wounds: 0,
       destroyed: level === 0
     };
-    newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col ? { ...sq, units: sq.units.map((u) => u.id === unit.id ? { ...u, level, wounds: 0, shaken: true } : u) } : sq) } : removeUnitFromSquare(newState, target, unit.id);
+    newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col ? { ...sq, units: sq.units.map((u) => u.id === unit.id ? { ...marching(u), level, wounds: 0, shaken: true } : u) } : sq) } : removeUnitFromSquare(newState, target, unit.id);
     cornered.push(unit.id);
   }
   const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers.filter((u) => u.type !== "artillery" && canEnterTerrain(newState, target, u) && plan.attackerSquares.some((p) => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 && getSquare(newState, p)?.units.some((v) => v.id === u.id))).map((u) => u.id);
@@ -830,6 +849,8 @@ function validCommand(value) {
       return typeof value.id === "string" && value.id.length > 0 && value.id.length <= 100 && position(value.to);
     case "attack":
       return ids(value.ids) && position(value.target);
+    case "square":
+      return position(value.at);
     case "endTurn":
     case "continue":
     case "concede":
@@ -850,7 +871,8 @@ function stateFingerprint(state) {
     u.movedSquares,
     ...u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : [],
     ...u.shaken ? ["shaken"] : [],
-    ...u.advance ? [["advance", u.advance.col, u.advance.row]] : []
+    ...u.advance ? [["advance", u.advance.col, u.advance.row]] : [],
+    ...u.square ? ["square"] : []
   ];
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [["opening", state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
@@ -910,6 +932,9 @@ function applyBattleCommand(state, value, expectedSequence) {
       attackResult = result.attackResult;
       break;
     }
+    case "square":
+      next = formSquare(state, command.at);
+      break;
     case "endTurn":
       next = endTurn(state);
       break;

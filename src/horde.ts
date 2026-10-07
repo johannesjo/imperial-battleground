@@ -24,18 +24,17 @@ export interface HordeArmy {
   readonly spoils: string;
   readonly captured?: UnitType;
   readonly experience?: number;
-  readonly cards?: number;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
-  line: { id: 'line', title: 'Line Regiments', description: 'A balanced army of foot, horse, and guns.',
-    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'Supply train: choose from four upgrades', cards: 4 },
-  cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders hunting exposed guns and flanks.',
-    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'Captured horses: a fresh cavalry regiment joins', captured: 'cavalry' },
+  line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of foot, horse and guns.',
+    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'None: a straight fight' },
+  cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders that hunt exposed guns and flanks.',
+    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'A captured cavalry regiment joins', captured: 'cavalry' },
   battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin infantry screen.',
-    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'Captured guns: a fresh field gun joins', captured: 'artillery' },
-  columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns with little support.',
-    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: 'Field promotions: +1 extra XP for deployed survivors', experience: 1 },
+    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'A captured field gun joins', captured: 'artillery' },
+  columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns, little support.',
+    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: '+1 extra XP for deployed survivors', experience: 1 },
 };
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
@@ -45,8 +44,18 @@ export interface HordePlan {
   readonly forced?: boolean;
 }
 
+/** The run ends in victory once this wave is cleared. */
+export const HORDE_FINAL_WAVE = 10;
+export const isFinalWave = (run: HordeRun) => run.wave >= HORDE_FINAL_WAVE;
+
+/** The final wave brings extra regiments, all of them Veterans. */
+export const FINAL_WAVE_REGIMENTS = 2;
+
 const FORCED_MARCH_REGIMENTS = 2;
-const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0));
+const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0)
+  + (wave >= HORDE_FINAL_WAVE ? FINAL_WAVE_REGIMENTS : 0));
+
+export const hordeWaveName = (wave: number) => wave >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${wave}`;
 
 /** Extra enemy regiments a forced march would bring this wave; none once the enemy is at full strength. */
 export function forcedMarchRegiments(wave: number): number {
@@ -68,18 +77,19 @@ export interface HordeCard {
 const CARD_POWER = 3;
 
 const CARDS: readonly HordeCard[] = [
-  { id: 'infantry-power', title: 'Drilled Infantry', description: 'All current and future infantry gain +3 attack power.' },
-  { id: 'cavalry-power', title: 'Heavy Cavalry', description: 'All current and future cavalry gain +3 attack power.' },
-  { id: 'artillery-power', title: 'Improved Guns', description: 'All current and future artillery gain +3 attack power.' },
-  { id: 'figures', title: 'Expanded Regiments', description: 'All current and future regiments gain one figure, up to five.' },
-  { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: 'Recruit up to two upgraded infantry regiments. Army limit: 24.' },
-  { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: 'Recruit upgraded cavalry and artillery. Army limit: 24.' },
-  { id: 'orders', title: 'Staff Officers', description: 'Gain one extra attack order every turn, up to four.' },
-  { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'Once per run: an Elite heavy cavalry regiment joins. Elite cavalry breaks held lines. Army limit: 24.' },
-  { id: 'artillery-reinforcements', title: 'Grand Battery', description: 'Recruit up to two upgraded field guns. Army limit: 24.' },
-  { id: 'conscript-reinforcements', title: 'Conscription', description: 'Recruit up to three one-figure infantry regiments. Numbers, not quality. Army limit: 24.' },
-  { id: 'barrage', title: 'Opening Barrage', description: `Your first turn of every battle carries ${OPENING_BARRAGE_ORDERS} extra attack orders.` },
-  { id: 'canister', title: 'Canister Shot', description: `Field guns deal ${CANISTER_POWER} damage per figure at point-blank range, instead of 6.` },
+// Lead with the effect; recruits always arrive with the army's upgrades, up to 24 regiments.
+  { id: 'infantry-power', title: 'Drilled Infantry', description: '+3 damage per figure for all infantry, new recruits too.' },
+  { id: 'cavalry-power', title: 'Heavy Cavalry', description: '+3 damage per figure for all cavalry, new recruits too.' },
+  { id: 'artillery-power', title: 'Improved Guns', description: '+3 damage per figure for all guns, new recruits too.' },
+  { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5.' },
+  { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: '2 infantry regiments join.' },
+  { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
+  { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
+  { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'An Elite heavy cavalry regiment joins. Once per run.' },
+  { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
+  { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure infantry regiments join. Numbers, not quality.' },
+  { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
+  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at point-blank range, up from 6.` },
 ];
 
 /** Doctrine cards are taken once per run and recorded as a buff flag of the same name. */
@@ -92,7 +102,7 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] };
 }
 
-function rested({ shaken: _, advance: __, ...unit }: Unit): Unit {
+function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
   return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }
@@ -104,14 +114,16 @@ export function startHorde(random: () => number = Math.random): HordeRun {
   return { ...run, army: SCENARIOS[0]!.army.map(({ type, level }) => recruit(run, type, level)) };
 }
 
-/** Two different battles to march into next; often one of them is a forced march. */
+/** Two different battles to march into next; often one of them is a forced march.
+ *  The final wave is the strongest battle of the run: both enemies come by forced march. */
 export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random): HordePlan[] {
   const armies = Object.keys(HORDE_ARMIES) as HordeArmyId[];
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
+  const march = (forced: boolean) => forced && forcedMarchRegiments(run.wave) ? { forced: true } : {};
   return [
-    { army: first, terrain: randomTerrain({ symmetric: false }, random) },
-    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...(random() < 0.5 && forcedMarchRegiments(run.wave) ? { forced: true } : {}) },
+    { army: first, terrain: randomTerrain({ symmetric: false }, random), ...march(isFinalWave(run)) },
+    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...march(random() < 0.5 || isFinalWave(run)) },
   ];
 }
 
@@ -126,7 +138,8 @@ export function createHordeBattle(run: HordeRun): GameState {
   // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
   const size = enemyRegiments(run.wave, plan.forced);
-  const state = withTerrain(createDeploymentState({ name: `Horde wave ${run.wave}`, description: 'Survive the enemy army.',
+  const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
+    description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Survive the enemy army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   return { ...state, p1Reserve: run.army.map(rested),
@@ -135,7 +148,8 @@ export function createHordeBattle(run: HordeRun): GameState {
     ...(run.buffs.barrage ? { openingOrders: { 1: OPENING_BARRAGE_ORDERS } } : {}),
     ...(run.buffs.canister ? { canister: [1] as const } : {}),
     ...(first !== DEFAULT_AP ? { actionPoints: first, maxActionPoints: first } : {}),
-    p2Reserve: state.p2Reserve.map(unit => ({ ...unit, maxLevel: unit.level, powerBonus: Math.floor((run.wave - 1) / 2) })) };
+    p2Reserve: state.p2Reserve.map(unit => ({ ...unit, maxLevel: unit.level, powerBonus: Math.floor((run.wave - 1) / 2),
+      ...(isFinalWave(run) ? { experience: VETERAN_XP } : {}) })) };
 }
 
 /** Only a finished blue victory earns recovery, experience, and a replacement.
@@ -176,8 +190,7 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
     const j = Math.floor(random() * (i + 1));
     [choices[i], choices[j]] = [choices[j]!, choices[i]!];
   }
-  // Victory over a supply train widens the choice.
-  return choices.slice(0, run.plan ? HORDE_ARMIES[run.plan.army].cards ?? 3 : 3);
+  return choices.slice(0, 3);
 }
 
 /** The reward screen applies one chosen card before starting the next wave. */

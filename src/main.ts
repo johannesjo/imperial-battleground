@@ -1,9 +1,9 @@
 // src/main.ts
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
-import { createInitialState, getSquare, getReserve, getHomeRow } from './game-state';
+import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnit, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack } from './actions';
+import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -13,7 +13,7 @@ import { loadArt } from './art';
 import { enemyArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
 import { BattleRecording, replayBattle, rulesMismatch, stateFingerprint } from './commands';
-import { createDeploymentState, placeDeployment, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
+import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
 import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
@@ -23,7 +23,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, FINAL_WAVE_REGIMENTS } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -273,8 +273,10 @@ function computeSquarePreviews(): void {
       .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
     for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
     const deployed = regimentEntries().filter(e => !e.reserve).length;
-    setFeedback({ title: selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
-      summary: selected ? 'Tap a highlighted home tile to place this regiment. Rearrange freely before Ready.' : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
+    const placing = deployMode && selectedUnitIds.length > 1;
+    setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
+      summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
+        : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.` : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no actions.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
       tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
@@ -330,6 +332,13 @@ const tags = document.getElementById('tactical-tags')!;
 const launchButton = document.getElementById('launch-attack') as HTMLButtonElement;
 const moveButton = document.getElementById('confirm-move') as HTMLButtonElement;
 const cancelButton = document.getElementById('cancel-selection') as HTMLButtonElement;
+const squareButton = document.getElementById('form-square') as HTMLButtonElement;
+/** The selected square where musketeers could form square now, if any. */
+function squareOrderAt(): Position | null {
+  if (state.phase !== 'playing' || deployMode || plannedTarget || selectedSquares.length !== 1 || inputLocked()) return null;
+  const pos = selectedSquares[0]!;
+  return squareFormers(state, pos).some(u => selectedUnitIds.includes(u.id)) ? pos : null;
+}
 const quickButton = document.getElementById('quick-formation') as HTMLButtonElement;
 const reserveButton = document.getElementById('return-reserve') as HTMLButtonElement;
 const info = document.getElementById('battle-info') as HTMLDialogElement;
@@ -343,7 +352,7 @@ function setFeedback(feedback: Feedback) {
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
-  commandTitle.textContent = `${horde ? `Wave ${horde.wave}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${horde ? `${hordeWaveName(horde.wave)}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
@@ -351,6 +360,7 @@ function setFeedback(feedback: Feedback) {
   launchButton.hidden = !plannedTarget || !!activeAnimation;
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget);
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
+  squareButton.hidden = !squareOrderAt() || !!activeAnimation;
   quickButton.hidden = state.phase !== 'deployment';
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();
   quickButton.hidden ||= inputLocked();
@@ -363,14 +373,15 @@ function setFeedback(feedback: Feedback) {
 function regimentEntries() {
   return state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
     .filter(entry => entry.unit.owner === state.currentPlayer)
-    .concat(getReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
+    .concat(sortedReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
 }
 function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): string[] {
   const { unit, position, reserve } = entry;
   if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
   if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
   return [getValidMoves(state, unit, position).length ? 'move' : '',
-    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : ''].filter(Boolean);
+    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : '',
+    squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : ''].filter(Boolean);
 }
 function selectNextReady() {
   if (activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
@@ -400,7 +411,7 @@ function updateArmyPanel() {
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
@@ -409,7 +420,8 @@ function updateArmyPanel() {
       if (button.isConnected) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     button.onclick = () => {
-      if (deployMode) clearSelection();
+      // Reserve regiments add to a reserve selection; anything else starts afresh.
+      if (deployMode && !reserve) clearSelection();
       handleAction(reserve ? { type: 'selectReserve', player: unit.owner, unitIndex: index }
         : { type: 'selectGrid', ...position, unitIndex: index });
     };
@@ -463,6 +475,12 @@ launchButton.onclick = () => {
 };
 moveButton.onclick = () => {
   if (plannedMove) handleAction({ type: 'selectGrid', ...plannedMove, unitIndex: -1 });
+};
+squareButton.onclick = () => {
+  const pos = squareOrderAt();
+  if (!pos || activeAnimation) return;
+  beginAnimation(state, formSquare(state, pos));
+  computeSquarePreviews(); draw();
 };
 cancelButton.onclick = () => { if (!activeAnimation && !inputLocked()) { clearSelection(); computeSquarePreviews(); draw(); } };
 
@@ -603,6 +621,7 @@ function showHordeCamp() {
   if (!horde) return;
   waveSettled = true;
   if (state.winner !== 1) { showHordeFinal(horde.wave - 1); return; }
+  if (isFinalWave(horde)) { showHordeFinal(horde.wave); return; }
   const previousArmy = horde.army;
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
@@ -619,10 +638,9 @@ function showHordeCamp() {
   report.textContent = promotions.length
     ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
     : '';
-  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1}`;
+  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
   const cards = document.getElementById('horde-cards')!;
   const offered = chooseHordeCards(horde);
-  cards.dataset.count = String(offered.length);
   cards.replaceChildren(...offered.map(card => {
     const button = document.createElement('button');
     if (card.id === 'guard-cavalry') button.classList.add('guard-card');
@@ -663,25 +681,36 @@ function terrainSummary(plan: HordePlan): string {
 function showHordeRoutes() {
   if (!horde) return;
   hordeCamp.dataset.screen = 'route';
-  document.getElementById('horde-choice')!.textContent = `Choose your next battle → Wave ${horde.wave}`;
+  document.getElementById('horde-choice')!.textContent = isFinalWave(horde)
+    ? `Choose your last battle → Final wave: the enemy's strongest army`
+    : `Choose your next battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`;
   const cards = document.getElementById('horde-cards')!;
-  delete cards.dataset.count;
   const run = horde;
   cards.replaceChildren(...chooseHordeRoutes(run).map(plan => {
     const army = HORDE_ARMIES[plan.army];
     const button = document.createElement('button');
     if (plan.forced) button.classList.add('forced-card');
     const title = document.createElement('strong'); title.textContent = army.title;
-    const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
-    const spoils = document.createElement('b'); spoils.textContent = `Spoils: ${army.spoils}`;
+    const description = document.createElement('span'); description.textContent = army.description;
     const visuals = document.createElement('div'); visuals.className = 'route-visuals';
     visuals.append(enemyArt(plan.army), terrainSketch(plan));
-    button.append(visuals, title, description, spoils);
+    // Labelled rows read faster than a run of sentences.
+    const facts = document.createElement('dl');
+    const fact = (label: string, text: string, className?: string) => {
+      const term = document.createElement('dt'), detail = document.createElement('dd');
+      term.textContent = label; detail.textContent = text;
+      if (className) term.className = detail.className = className;
+      facts.append(term, detail);
+    };
+    fact('Ground', terrainSummary(plan));
+    if (!isFinalWave(run)) fact('Spoils', army.spoils);
     if (plan.forced) {
-      const march = document.createElement('em');
-      march.textContent = `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
-      button.append(march);
+      const regiments = forcedMarchRegiments(run.wave) + (isFinalWave(run) ? FINAL_WAVE_REGIMENTS : 0);
+      fact(isFinalWave(run) ? 'Final wave' : 'Forced march', isFinalWave(run)
+        ? `+${regiments} enemy regiments, every regiment a Veteran`
+        : `+${regiments} enemy regiment${regiments === 1 ? '' : 's'}, but +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`, 'forced');
     }
+    button.append(visuals, title, description, facts);
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
       horde = chooseHordeRoute(horde, plan);
@@ -694,15 +723,19 @@ function showHordeRoutes() {
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
 function showHordeFinal(cleared: number) {
-  const newBest = cleared > bestHordeScore;
+  const newBest = cleared > bestHordeScore, won = cleared >= HORDE_FINAL_WAVE;
   bestHordeScore = Math.max(bestHordeScore, cleared);
   hordeCamp.dataset.screen = 'final';
-  document.getElementById('horde-title')!.textContent = newBest ? 'A new personal best' : 'Your next stand awaits';
-  document.getElementById('horde-summary')!.textContent = cleared
+  document.getElementById('horde-title')!.textContent = won ? 'The horde is broken' : newBest ? 'A new personal best' : 'Your next stand awaits';
+  document.getElementById('horde-summary')!.textContent = won
+    ? `All ${HORDE_FINAL_WAVE} waves cleared. The enemy's last and strongest army has fallen.`
+    : cleared
     ? 'You held the line. Now take it one wave further.'
     : 'Every commander starts somewhere. Regroup and conquer your first wave.';
-  document.getElementById('horde-score')!.textContent = String(cleared);
-  document.getElementById('horde-best')!.textContent = `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
+  document.getElementById('horde-score')!.textContent = `${cleared}/${HORDE_FINAL_WAVE}`;
+  document.getElementById('horde-best')!.textContent = bestHordeScore >= HORDE_FINAL_WAVE
+    ? `Best this session: ${bestHordeScore} · Horde conquered`
+    : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
   document.getElementById('horde-leave')!.textContent = 'Back to battles';
   if (!hordeCamp.open) hordeCamp.showModal();
@@ -1139,6 +1172,15 @@ async function playOnlineTurns() {
   }
 }
 
+/** Tapping reserve troops builds a selection to deploy together; tapping one again drops it. */
+function toggleReserveSelection(index: number) {
+  const unit = sortedReserve(state, state.currentPlayer)[index];
+  const kept = deployMode ? selectedUnitIds : [];
+  const ids = !unit ? [] : kept.includes(unit.id) ? kept.filter(id => id !== unit.id) : [...kept, unit.id];
+  clearSelection();
+  selectedUnitIds = ids;
+  deployMode = ids.length > 0;
+}
 function finishAction() {
   const winner = checkWinCondition(state);
   if (winner) state = { ...state, phase: 'game-over', winner };
@@ -1299,14 +1341,12 @@ function handleAction(action: GameAction) {
       battleSound.cue('cancel');
       state = resetDeployment(state); clearSelection();
     } else if (action.type === 'selectReserve' && action.player === state.currentPlayer) {
-      const unit = getReserve(state, state.currentPlayer)[action.unitIndex];
-      clearSelection();
-      if (unit) { selectedUnitIds = [unit.id]; deployMode = true; }
+      toggleReserveSelection(action.unitIndex);
     } else if (action.type === 'selectGrid') {
       const pos = { col: action.col, row: action.row };
       const unit = getSquare(state, pos)?.units[action.unitIndex];
       if (selectedUnitIds[0] && validMoves.some(p => samePos(p, pos)) && (deployMode || !unit)) {
-        animateDeployment(placeDeployment(state, selectedUnitIds[0], pos));
+        animateDeployment(deployMode ? placeDeployments(state, selectedUnitIds, pos) : placeDeployment(state, selectedUnitIds[0], pos));
       } else {
         clearSelection();
         if (unit?.owner === state.currentPlayer) { selectedUnitIds = [unit.id]; selectedSquares = [pos]; }
@@ -1319,18 +1359,9 @@ function handleAction(action: GameAction) {
 
   switch (action.type) {
     case 'selectReserve': {
-      if (action.player !== state.currentPlayer) break;
-      const reserve = getReserve(state, state.currentPlayer);
-      if (reserve.length === 0) break;
-
-      const reserveUnit = reserve[action.unitIndex];
-      if (!reserveUnit) break;
-      clearSelection();
-      deployMode = true;
-      selectedUnitIds = [reserveUnit.id];
-      selectedSquares = [];
-      validMoves = [];
-      validAttacks = [];
+      if (action.player !== state.currentPlayer || !sortedReserve(state, state.currentPlayer)[action.unitIndex]) break;
+      toggleReserveSelection(action.unitIndex);
+      if (!deployMode) break;
 
       const homeRow = getHomeRow(state.currentPlayer);
       for (let c = 0; c < GRID_COLS; c++) {
@@ -1348,12 +1379,12 @@ function handleAction(action: GameAction) {
       const pos: Position = { col: action.col, row: action.row };
 
       // If in deploy mode, try to deploy
-      if (deployMode && selectedUnitIds.length === 1) {
+      if (deployMode) {
         if (validMoves.some(m => m.col === pos.col && m.row === pos.row)) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
-          state = deployUnit(state, selectedUnitIds[0]!, pos);
+          state = deployUnits(state, selectedUnitIds, pos);
           clearSelection();
           const winner = checkWinCondition(state);
           if (winner) state = { ...state, phase: 'game-over', winner };

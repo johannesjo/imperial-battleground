@@ -4,10 +4,11 @@ import { animatedTroops, troopPoses, troopFacing, IMPACT_TIME } from './battle-a
 import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
+import { sortedReserve } from './game-state';
 import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
+import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
 import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
@@ -130,7 +131,7 @@ export function render(
   const reserveState = animation && !animation.attack ? animation.before : state;
   for (const top of [true, false]) {
     const player = top ? topPlayer : bottomPlayer;
-    const reserve = player === 1 ? reserveState.p1Reserve : reserveState.p2Reserve;
+    const reserve = sortedReserve(reserveState, player);
     if (animation) for (const slot of reserveUnitLayout(rc, reserve.length, top)) {
       const unit = reserve[slot.index]!;
       const point = screenToBoard(rc, slot.x, slot.y);
@@ -241,12 +242,12 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
   ctx.closePath(); ctx.clip();
   ctx.fillStyle = '#17271d30'; ctx.fill();
   ctx.strokeStyle = '#c4ba8270'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
-  const reserve = player === 1 ? state.p1Reserve : state.p2Reserve;
+  const reserve = sortedReserve(state, player);
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
   ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(8); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   ctx.fillText(hidden ? 'OPPONENT FORMATION HIDDEN' : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3);
   if (hidden) return;
-  const remaining = after ? (player === 1 ? after.p1Reserve : after.p2Reserve) : reserve;
+  const remaining = after ? sortedReserve(after, player) : reserve;
   const destinations = reserveUnitLayout(rc, remaining.length, top);
   const t = Math.max(0, Math.min(1, progress)), travel = t * t * (3 - 2 * t);
   for (const slot of reserveUnitLayout(rc, reserve.length, top)) {
@@ -678,7 +679,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity;
     if (selected) {
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 3;
-      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level, unit.square);
       const left = Math.round(cx) + bounds.left - 3, top = Math.round(cy) + bounds.top - 3;
       const width = bounds.right - bounds.left + 6, height = bounds.bottom - bounds.top + 6;
       const corner = Math.min(7, width / 3, height / 3);
@@ -695,7 +696,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     const candidate = !selected && candidates.includes(unit.id);
     if (candidate) {
       // Regiments able to join the planned assault get a dashed marker; tapping adds them.
-      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level);
+      const bounds = regimentBounds(unit.type, unit.owner, size, pose.facing, unit.level, unit.square);
       ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
       roundRect(ctx, Math.round(cx) + bounds.left - 3, Math.round(cy) + bounds.top - 3, bounds.right - bounds.left + 6, bounds.bottom - bounds.top + 6, 5);
       ctx.stroke(); ctx.setLineDash([]);
@@ -703,7 +704,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     ctx.globalAlpha = pose.opacity * (selected || candidate ? 1 : spent ? 0.65 : selectedUnitIds.length || candidates.length ? 0.75 : 1);
     const outcome = preview?.unitDamage?.find(d => d.unitId === unit.id);
     drawRegiment(ctx, unit.type, unit.owner, cx, cy, size, pose.facing, unit.level, pose.casualties, pose.motion,
-      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined, flairOf(unit));
+      outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined, flairOf(unit), unit.square);
     if (preview && selected) {
       const pool = preview.pools?.find(p => p.unitId === unit.id);
       const label = pool ? `${pool.shots}×${pool.power}` : 'OUT';
@@ -905,18 +906,17 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
   for (const [index, id] of result.attackerIds.entries()) {
     const pose = moving.get(id) ?? before.get(id);
     if (!pose) continue;
-    const facesRight = pose.facing === 'east';
-    const vertical = pose.facing === 'north' || pose.facing === 'south';
     const center = boardToScreen(rc, pose.x, pose.y);
     const start = before.get(id) ?? pose;
     const origin = boardToScreen(rc, start.x, start.y);
     for (let figure = 0; figure < pose.unit.level; figure++) {
-      const slot = FIGURE_SLOTS[figure]!;
+      const slot = figureSlot(figure, pose.unit.square), facing = figureFacing(figure, pose.facing, pose.unit.square);
+      const facesRight = facing === 'east', vertical = facing === 'north' || facing === 'south';
       const x = center.x + slot[0] * pose.size * cellSize * rc.unitScale;
       const y = center.y + slot[1] * pose.size * cellSize * rc.unitScale;
       const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
       const muzzleScale = pose.size * cellSize * rc.unitScale * 0.55;
-      const north = pose.facing === 'north', gun = pose.unit.type === 'artillery';
+      const north = facing === 'north', gun = pose.unit.type === 'artillery';
       const muzzleX = x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34));
       const muzzleY = y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18);
       const shotAt = volleyTime(index, figure, pose.unit.type);

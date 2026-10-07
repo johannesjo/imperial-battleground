@@ -1,4 +1,4 @@
-import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, moveUnit, moveUnits, previewAttack } from './actions';
+import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
 import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, RULES_VERSION } from './types';
@@ -8,6 +8,7 @@ export type BattleCommand =
   | { type: 'move'; ids: string[]; from: Position; to: Position }
   | { type: 'deploy'; id: string; to: Position }
   | { type: 'attack'; ids: string[]; target: Position }
+  | { type: 'square'; at: Position }
   | { type: 'endTurn' | 'continue' | 'concede' };
 export interface CommandEnvelope {
   sequence: number;
@@ -38,6 +39,7 @@ function validCommand(value: unknown): value is BattleCommand {
     case 'move': return ids(value.ids) && position(value.from) && position(value.to);
     case 'deploy': return typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100 && position(value.to);
     case 'attack': return ids(value.ids) && position(value.target);
+    case 'square': return position(value.at);
     case 'endTurn': case 'continue': case 'concede': return true;
     default: return false;
   }
@@ -49,7 +51,7 @@ export function stateFingerprint(state: GameState): string {
     ...(u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined
       ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : []),
     // Appended only when set, so fingerprints of earlier battles are unchanged.
-    ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : [])];
+    ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : []), ...(u.square ? ['square'] : [])];
   // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
@@ -96,6 +98,7 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
       next = result.state; attackResult = result.attackResult;
       break;
     }
+    case 'square': next = formSquare(state, command.at); break;
     case 'endTurn': next = endTurn(state); break;
     case 'concede': next = { ...state, phase: 'game-over', winner: state.currentPlayer === 1 ? 2 : 1 }; break;
   }
@@ -133,7 +136,8 @@ function validSnapshot(value: unknown): value is GameState {
         || (u.maxLevel !== undefined && !integer(u.maxLevel, Number(u.level), 5))
         || (u.powerBonus !== undefined && !integer(u.powerBonus, 0, Number.MAX_SAFE_INTEGER))
         || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)
-        || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance))) return false;
+        || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance))
+        || (u.square !== undefined && (typeof u.square !== 'boolean' || u.type !== 'infantry'))) return false;
     seen.add(u.id); return true;
   });
   return value.grid.every((row, r) => Array.isArray(row) && row.length === 3 && row.every((sq, c) => object(sq)
@@ -192,9 +196,24 @@ export class BattleRecording {
         from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
         .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
       const first = moved[0];
+      if (moved.length > 1 && moved.every(p => !p.from)) {
+        // Several reinforcements deployed at once replay as one deploy command each.
+        const last = moved.reduce((step, p) => {
+          const next = deployUnit(step, p.unit.id, p.to);
+          this.capture(step, next);
+          return next;
+        }, before);
+        if (stateFingerprint(last) !== stateFingerprint(after)) throw new Error('Command outcome differs from live battle');
+        return;
+      }
       if (first) command = first.from ? { type: 'move', ids: moved.map(p => p.unit.id), from: first.from, to: first.to }
         : { type: 'deploy', id: first.unit.id, to: first.to };
       else if (after.phase === 'game-over') command = { type: 'concede' };
+      else if (after.actionPoints < before.actionPoints) {
+        const formed = after.grid.flat().find(sq => sq.units.some(u => u.square && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.square))));
+        if (!formed) throw new Error('Unrecognized battle transition');
+        command = { type: 'square', at: formed.position };
+      }
       else throw new Error('Unrecognized battle transition');
     }
     const envelope = commandEnvelope(before, this.commands.length, command);

@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER } from './types';
+import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
@@ -18,6 +18,11 @@ function mapGrid(
 /** Drop a spent advance: it is offered once, right after the attack. */
 function withoutAdvance({ advance: _, ...unit }: Unit): Unit {
   return unit;
+}
+
+/** Marching off, advancing or falling back breaks an infantry square. */
+function marching({ square: _, ...unit }: Unit): Unit {
+  return withoutAdvance(unit);
 }
 
 function addUnitToSquare(state: GameState, pos: Position, unit: Unit): GameState {
@@ -63,6 +68,11 @@ export function deployUnit(state: GameState, unitId: string, target: Position): 
   return newState;
 }
 
+/** Deploy several reinforcements to one square in order; those that no longer fit stay in reserve. */
+export function deployUnits(state: GameState, unitIds: string[], target: Position): GameState {
+  return unitIds.reduce((next, id) => deployUnit(next, id, target), state);
+}
+
 /** Move a unit using its activation. */
 export function moveUnit(
   state: GameState,
@@ -78,12 +88,32 @@ export function moveUnit(
 
   if (!getValidMoves(state, unit, from).some(p => p.col === to.col && p.row === to.row)) return state;
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
-  const movedUnit: Unit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
+  const movedUnit: Unit = { ...marching(unit), hasMoved: true, movedSquares: distance };
 
   let newState = removeUnitFromSquare(state, from, unitId);
   newState = addUnitToSquare(newState, to, movedUnit);
 
   return newState;
+}
+
+/** Musketeers here that could form square: the mover's infantry that have not acted this turn.
+ *  Every musketeer regiment there must join (or already stand in square), so the front one is covered. */
+export function squareFormers(state: GameState, pos: Position): Unit[] {
+  if (state.actionPoints <= 0) return [];
+  const infantry = getSquare(state, pos)?.units.filter(u => u.owner === state.currentPlayer && u.type === 'infantry') ?? [];
+  const formers = infantry.filter(u => !u.hasMoved && !u.hasAttacked && !u.square);
+  return infantry.every(u => u.square || formers.includes(u)) ? formers : [];
+}
+
+/** Every eligible musketeer regiment in the square forms square for one attack order.
+ *  It uses their activation; the square holds until they move or break. */
+export function formSquare(state: GameState, pos: Position): GameState {
+  const ids = squareFormers(state, pos).map(u => u.id);
+  if (!ids.length) return state;
+  const grid = mapGrid(state, (sq, c, r) => r === pos.row && c === pos.col
+    ? { ...sq, units: sq.units.map(u => ids.includes(u.id) ? { ...u, square: true, hasMoved: true, movedSquares: 0 } : u) }
+    : sq);
+  return { ...state, grid, actionPoints: state.actionPoints - 1 };
 }
 
 /** Move a formation using each unit’s activation. */
@@ -105,7 +135,7 @@ export function moveUnits(
   const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
   let newState = state;
   for (const unit of units) {
-    const movedUnit: Unit = { ...withoutAdvance(unit), hasMoved: true, movedSquares: distance };
+    const movedUnit: Unit = { ...marching(unit), hasMoved: true, movedSquares: distance };
     newState = removeUnitFromSquare(newState, from, unit.id);
     newState = addUnitToSquare(newState, to, movedUnit);
   }
@@ -199,7 +229,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const bonuses: BonusType[] = calculateBonuses(attackersBySquare).filter(b => b !== 'cavalry-charge');
   const targetTerrain = getSquare(state, target)?.terrain ?? 'plain';
   const front = defenceOrder(defenders)[0];
-  const heldLine = front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size === 1;
+  const square = !!front?.square;
   const roleNotes: string[] = [];
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
   const cover = TERRAIN_COVER[targetTerrain] ?? 0;
@@ -218,8 +248,10 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       if (unit.type === 'artillery') {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        if (square) unitPower = Math.min(MAX_POWER, unitPower + SQUARE_GUN_POWER);
         if (canister) modifiers.push(`canister ${CANISTER_POWER}`);
         if (hill) modifiers.push(`hill +${HILL_GUN_POWER}`);
+        if (square) modifiers.push(`square +${SQUARE_GUN_POWER}`);
       } else if (unit.type === 'cavalry') {
         const charging = unit.hasMoved && unit.movedSquares === 1;
         const openCharge = charging && !cover && getSquare(state, { col: col!, row: row! })?.terrain !== 'woods';
@@ -228,8 +260,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           modifiers.push('charge +6');
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
         } else if (charging) modifiers.push(targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
-        if (heldLine && isElite(unit)) modifiers.push('Elite breaks held line');
-        else if (heldLine) { unitPower = Math.max(MIN_POWER, unitPower - 6); modifiers.push('held line −6'); }
+        if (square) { unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER); modifiers.push(`square −${SQUARE_CAVALRY_COVER}`); }
       }
       if (cover) modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
@@ -241,11 +272,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
-  if (pools.some(p => p.modifiers.includes('held line −6'))) roleNotes.push('Held line: steady front musketeers reduce cavalry damage by 6 per rider. Attack from multiple squares to bypass it.');
-  if (pools.some(p => p.modifiers.includes('Elite breaks held line'))) roleNotes.push('Elite cavalry rides through the musketeers’ held line at full strength.');
-  // Held line only weakens non-Elite cavalry, so flanking is worth suggesting only when they attack.
-  const heldLineMatters = allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
-  if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
+  if (square && allAttackers.some(u => u.type === 'cavalry')) roleNotes.push(`Infantry square: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
+  if (square && allAttackers.some(u => u.type === 'artillery')) roleNotes.push(`Infantry square: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
@@ -324,7 +352,7 @@ export function attackSquare(
     const to = { col: target.col, row: target.row + (unit.owner === 1 ? -1 : 1) };
     if (canFitInSquare(newState, to, unit)) {
       newState = removeUnitFromSquare(newState, target, unit.id);
-      newState = addUnitToSquare(newState, to, { ...unit, hasMoved: true, movedSquares: 1, shaken: true });
+      newState = addUnitToSquare(newState, to, { ...marching(unit), hasMoved: true, movedSquares: 1, shaken: true });
       retreats.push(to);
       retreatMoves.push({ unitId: unit.id, to });
       continue;
@@ -335,7 +363,7 @@ export function attackSquare(
     unitDamage[index] = { ...damage, damage: damage.damage + 1, healthDamage: damage.healthDamage + damage.remainingHealth - remaining,
       remainingHealth: remaining, wounds: 0, destroyed: level === 0 };
     newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col
-      ? { ...sq, units: sq.units.map(u => u.id === unit.id ? { ...u, level, wounds: 0, shaken: true } : u) } : sq) }
+      ? { ...sq, units: sq.units.map(u => u.id === unit.id ? { ...marching(u), level, wounds: 0, shaken: true } : u) } : sq) }
       : removeUnitFromSquare(newState, target, unit.id);
     cornered.push(unit.id);
   }

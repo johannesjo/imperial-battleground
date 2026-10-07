@@ -58,9 +58,9 @@ fingerprint"). Rule changes are rare, so a bump is handled as a deploy event rat
 compatible:
 
 - `RULES_VERSION` (`src/types.ts`) names the current rules. `src/__tests__/rules-version.test.ts`
-  is a tripwire: computer-vs-computer battles (fallbacks, cornered regiments, advances, woods, hills,
-  farmhouses) must end with the recorded fingerprint. When it fails, update `GOLDEN`, and bump
-  `RULES_VERSION` unless only the AI changed (the AI plays those battles).
+  is a tripwire: a fixed grid of about 2,000 scripted attacks (every troop type, terrain, stack,
+  flank and square, with fallbacks, cornered regiments and advances), plus the next turn's moves,
+  must end as recorded. No AI is involved. When it fails, bump `RULES_VERSION` and update `GOLDEN`.
 - Every match is stamped: `createDeploymentState` sets `GameState.rules`, so the version lands in
   `initial_state`, which the database keeps immutable. No stamp means version 1. Fingerprints
   ignore it.

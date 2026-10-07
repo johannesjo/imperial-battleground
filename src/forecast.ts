@@ -1,4 +1,4 @@
-import { previewAttack, attackSquare, moveUnit, moveUnits, deployUnit, checkWinCondition } from './actions';
+import { previewAttack, attackSquare, moveUnit, moveUnits, deployUnits, checkWinCondition } from './actions';
 import { getSquare, getReserve } from './game-state';
 import { movementRoute, getValidAttacks } from './rules';
 import { flagExposed } from './battle-summary';
@@ -26,8 +26,8 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
 export function forecastMove(state: GameState, ids: string[], from: Position | null, to: Position) {
   if (!ids.length) return null;
   const units = (from ? getSquare(state, from)?.units ?? [] : getReserve(state, state.currentPlayer)).filter(u => ids.includes(u.id));
-  if (units.length !== ids.length || (!from && ids.length !== 1)) return null;
-  const after = !from ? deployUnit(state, ids[0]!, to) : ids.length === 1
+  if (units.length !== ids.length) return null;
+  const after = !from ? deployUnits(state, ids, to) : ids.length === 1
     ? moveUnit(state, ids[0]!, from, to) : moveUnits(state, ids, from, to);
   if (after === state) return null;
   const distance = from ? Math.abs(to.col - from.col) + Math.abs(to.row - from.row) : 0;
@@ -41,7 +41,9 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
     const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });
-  if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
+  if (from && units.some(u => u.square)) notes.push('Marching off breaks the infantry square.');
+  const left = from ? 0 : getReserve(after, state.currentPlayer).filter(u => ids.includes(u.id)).length;
+  if (left) notes.push(`Only ${ids.length - left} of ${ids.length} fit here; the rest stay in reserve.`);
   if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
   if (getSquare(after, to)?.terrain === 'farmhouse') notes.push(`Farmhouse garrison: incoming damage −${FARMHOUSE_COVER} per shot, and it never breaks.`);
   const wins = checkWinCondition(after) === state.currentPlayer;

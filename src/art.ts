@@ -30,6 +30,40 @@ const DIRECTION_REGIONS = [
   ],
 ] as const;
 export const FIGURE_SLOTS = [[0, 0.02], [-0.2, -0.15], [0.2, 0.19], [-0.2, 0.25], [0.2, -0.22]] as const;
+/** Infantry square: one face per side, bayonets outward, the officer in the middle. */
+const SQUARE_SLOTS = [[0, -0.2], [-0.25, 0.03], [0.25, 0.03], [0, 0.25], [0, 0.04]] as const;
+const SQUARE_FACING: readonly TroopFacing[] = ['north', 'west', 'east', 'south', 'south'];
+const SQUARE_DRAW_ORDER = [0, 1, 2, 4, 3];
+const DRAW_ORDER = [4, 1, 0, 2, 3];
+export const figureSlot = (i: number, square?: boolean) => (square ? SQUARE_SLOTS : FIGURE_SLOTS)[i]!;
+export const figureFacing = (i: number, facing: TroopFacing, square?: boolean) => square ? SQUARE_FACING[i]! : facing;
+const viewOf = (facing: TroopFacing) => facing === 'north' || facing === 'south' ? `-${facing}` : '';
+
+/** The square's trampled ground and bristling bayonet hedge, drawn beneath the figures. */
+function drawSquareGround(ctx: CanvasRenderingContext2D, owner: Player, size: number): void {
+  // The frame runs through the figures' feet, which stand about 0.22 sizes below their slots.
+  const w = size * 0.27, h = size * 0.23, spike = size * 0.06;
+  const light = owner === 1 ? '#d8efff' : '#ffe0d4';
+  ctx.save();
+  ctx.translate(0, size * 0.245);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.rect(-w, -h, w * 2, h * 2);
+  ctx.fillStyle = owner === 1 ? '#2d5f8a55' : '#8a362d55'; ctx.fill();
+  // Bayonet points bristle outward from every face.
+  const bayonets = new Path2D();
+  for (let k = -2; k <= 2; k++) {
+    const x = k * w / 2.5, y = k * h / 2.5;
+    bayonets.moveTo(x, -h); bayonets.lineTo(x, -h - spike * 0.7);
+    bayonets.moveTo(x, h); bayonets.lineTo(x, h + spike * 0.7);
+    bayonets.moveTo(-w, y); bayonets.lineTo(-w - spike, y);
+    bayonets.moveTo(w, y); bayonets.lineTo(w + spike, y);
+  }
+  for (const [color, width] of [['#0d1418d9', Math.max(3.5, size * 0.04)], [light, Math.max(1.5, size * 0.018)]] as const) {
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.stroke(); ctx.stroke(bayonets);
+  }
+  ctx.restore();
+}
 export const IMPACT_TIME = 0.48;
 export const MUSKET_FLIGHT = 0.045;
 // Muskets fire a coordinated salvo; slower cannonballs launch earlier to arrive with it.
@@ -234,37 +268,44 @@ function drawGuidon(ctx: CanvasRenderingContext2D, size: number, wave: number): 
 }
 
 /** Visible idle figures only: transparent atlas padding and vacant slots do not count. */
-export function regimentBounds(type: UnitType, owner: Player, size: number, facing: TroopFacing, strength: number) {
-  const view = facing === 'north' || facing === 'south' ? `-${facing}` : '';
-  const bounds = spriteBounds.get(`${owner}-${type}-0${view}`) ?? spriteBounds.get(`${owner}-${type}-0`)
-    ?? { left: 64, top: 64, right: 192, bottom: 192 };
+export function regimentBounds(type: UnitType, owner: Player, size: number, facing: TroopFacing, strength: number, square?: boolean) {
   const figureSize = Math.round(size * 0.55), origin = -Math.round(figureSize / 2);
-  const x1 = origin + bounds.left / 256 * figureSize, x2 = origin + bounds.right / 256 * figureSize;
-  const y1 = origin + bounds.top / 256 * figureSize, y2 = origin + bounds.bottom / 256 * figureSize;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const [x, y] of FIGURE_SLOTS.slice(0, strength)) {
+  for (let i = 0; i < strength; i++) {
+    const [x, y] = figureSlot(i, square), face = figureFacing(i, facing, square);
+    const bounds = spriteBounds.get(`${owner}-${type}-0${viewOf(face)}`) ?? spriteBounds.get(`${owner}-${type}-0`)
+      ?? { left: 64, top: 64, right: 192, bottom: 192 };
+    const x1 = origin + bounds.left / 256 * figureSize, x2 = origin + bounds.right / 256 * figureSize;
+    const y1 = origin + bounds.top / 256 * figureSize, y2 = origin + bounds.bottom / 256 * figureSize;
     const cx = Math.round(x * size), cy = Math.round(y * size);
-    left = Math.min(left, cx + (facing === 'east' ? -x2 : x1));
-    right = Math.max(right, cx + (facing === 'east' ? -x1 : x2));
+    left = Math.min(left, cx + (face === 'east' ? -x2 : x1));
+    right = Math.max(right, cx + (face === 'east' ? -x1 : x2));
     top = Math.min(top, cy + y1); bottom = Math.max(bottom, cy + y2);
+  }
+  if (square && strength > 0) {
+    // The bayonet frame (see drawSquareGround) reaches beyond the figures.
+    const reach = size * 0.33, base = size * 0.245;
+    left = Math.min(left, -reach); right = Math.max(right, reach);
+    top = Math.min(top, base - size * 0.272); bottom = Math.max(bottom, base + size * 0.272);
   }
   return strength > 0 ? { left, top, right, bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
 }
 
-export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number; hp: number }, flair?: RegimentFlair): void {
+export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owner: Player, cx: number, cy: number, size: number, facing: TroopFacing = 'west', strength = 3, casualties?: { count: number; progress: number }, motion?: FigureMotion, forecast?: { remaining: number; wounds: number; hp: number }, flair?: RegimentFlair, square?: boolean): void {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.translate(cx, cy);
-  const facingRight = facing === 'east';
-  const view = facing === 'north' || facing === 'south' ? `-${facing}` : '';
+  const regimentFacing = facing;
   // Fixed slots keep survivors in place when their neighbours fall.
   const figureSize = Math.round(size * 0.55);
+  if (square && strength > 0) drawSquareGround(ctx, owner, size);
   // Cast all shadows first, onto the ground, not across the next figure's body.
   for (let i = 0; i < strength; i++) {
+    const facing = figureFacing(i, regimentFacing, square), facingRight = facing === 'east', view = viewOf(facing);
     const shadow = shadows.get(`${owner}-${type}-${figureFrame(type, motion, i, facing)}${view}`) ?? shadows.get(`${owner}-${type}-0${view}`) ?? shadows.get(`${owner}-${type}-${figureFrame(type, motion, i, facing)}`) ?? shadows.get(`${owner}-${type}-0`);
     if (!shadow) continue;
-    const [x, y] = FIGURE_SLOTS[i]!;
+    const [x, y] = figureSlot(i, square);
     ctx.save();
     ctx.translate(x * size, y * size + figureSize * 0.41);
     if (facingRight) ctx.scale(-1, 1);
@@ -274,10 +315,11 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     ctx.drawImage(shadow, -figureSize / 2, -figureSize * 0.91, figureSize, figureSize);
     ctx.restore();
   }
-  for (const i of [4, 1, 0, 2, 3]) {
+  for (const i of square ? SQUARE_DRAW_ORDER : DRAW_ORDER) {
     const fallen = i >= strength;
     if (fallen && (!casualties || i >= strength + casualties.count || casualties.progress >= 1)) continue;
-    const [x, y] = FIGURE_SLOTS[i]!;
+    const facing = figureFacing(i, regimentFacing, square), facingRight = facing === 'east', view = viewOf(facing);
+    const [x, y] = figureSlot(i, square);
     const frame = fallen ? 0 : figureFrame(type, motion, i, facing);
     ctx.save();
     ctx.translate(Math.round(x! * size), Math.round(y! * size));
