@@ -20,6 +20,9 @@ const PICTURES: Record<string, CardPicture> = {
   'artillery-reinforcements': { regiments: [{ type: 'artillery' }, { type: 'artillery' }], badge: '+2' },
   orders: { regiments: [{ type: 'infantry' }, { type: 'cavalry' }], badge: '+1 ✉' },
   'guard-cavalry': { regiments: [{ type: 'cavalry', flair: 'guard' }], badge: '♛' },
+  'conscript-reinforcements': { regiments: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }], badge: '+3' },
+  barrage: { regiments: [{ type: 'artillery' }, { type: 'artillery' }], badge: '+2 ✉' },
+  canister: { regiments: [{ type: 'artillery' }], badge: '16 ⚔' },
 };
 
 const WIDTH = 200, HEIGHT = 84;

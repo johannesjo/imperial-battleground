@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
+import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, MAX_UNITS_PER_SQUARE, FIGURE_HP } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy } from './rules';
@@ -120,8 +120,9 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
-export function ordersPerTurn(state: GameState, player: Player): number {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0);
+/** Opening orders apply on turn one only; both armies' first turns share that number. */
+export function ordersPerTurn(state: GameState, player: Player, turn = state.turnNumber): number {
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
 }
 
 /** End the current player's turn. Resets next player's unit flags, switches player. */
@@ -130,7 +131,7 @@ export function endTurn(state: GameState): GameState {
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
 
   const newState = resetPlayerUnits(state, nextPlayer);
-  const orders = ordersPerTurn(state, nextPlayer);
+  const orders = ordersPerTurn(state, nextPlayer, nextTurn);
 
   return {
     ...newState,
@@ -195,7 +196,9 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       const modifiers: string[] = [];
       let unitPower = power;
       if (unit.type === 'artillery') {
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, getArtilleryPower(distance) + (hill ? 4 : 0) - cover));
+        const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? 4 : 0) - cover));
+        if (canister) modifiers.push(`canister ${CANISTER_POWER}`);
         if (hill) modifiers.push('hill +4');
       } else if (unit.type === 'cavalry') {
         const charging = unit.hasMoved && unit.movedSquares === 1;
@@ -223,6 +226,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   // Held line only weakens non-Elite cavalry, so flanking is worth suggesting only when they attack.
   const heldLineMatters = allAttackers.some(u => u.type === 'cavalry' && !isElite(u));
   if (front?.type === 'infantry' && !front.hasMoved && attackersBySquare.size > 1 && heldLineMatters) roleNotes.push('Flanking bypasses the musketeers’ held line.');
+  if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at point-blank range.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const eliteDefenders = defenders.filter(isElite).length;
