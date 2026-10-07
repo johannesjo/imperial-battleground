@@ -129,6 +129,10 @@
     #horde-cards button:hover { background: #3b5138; }
     #horde-cards strong { display: block; font: bold 16px Cinzel, serif; color: #ffe1a0; margin-bottom: 6px; }
     #horde-cards span { display: block; line-height: 1.4; }
+    #horde-cards .card-art { display: block; width: 100%; max-width: 200px; height: auto; aspect-ratio: 200 / 84; margin: -6px auto 6px; }
+    #horde-cards .route-visuals { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    #horde-cards .route-visuals .card-art { flex: 1; min-width: 0; margin: -6px 0 0; }
+    #horde-cards .route-visuals .route-map { flex: none; margin: 0; }
     #horde-report { color: #d8c68a; }
     #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
     #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
@@ -155,6 +159,9 @@
       #horde-cards button { padding: 10px 12px; }
       #horde-cards strong { font-size: 14px; margin-bottom: 3px; }
       #horde-cards span { font-size: 12px; }
+      #horde-cards button:has(> .card-art) { display: grid; grid-template-columns: 96px 1fr; column-gap: 10px; align-items: center; }
+      #horde-cards button > .card-art { grid-row: span 2; width: 96px; margin: 0; }
+      #horde-cards .route-visuals .card-art { max-width: 140px; }
     }
     @media (max-height: 480px) and (min-width: 561px) {
       #horde-camp { padding: 12px 16px; }
