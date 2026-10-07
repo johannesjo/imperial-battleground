@@ -23,7 +23,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, FINAL_WAVE_REGIMENTS } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -352,7 +352,7 @@ function setFeedback(feedback: Feedback) {
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
-  commandTitle.textContent = `${horde ? `Wave ${horde.wave}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${horde ? `${hordeWaveName(horde.wave)}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
@@ -621,6 +621,7 @@ function showHordeCamp() {
   if (!horde) return;
   waveSettled = true;
   if (state.winner !== 1) { showHordeFinal(horde.wave - 1); return; }
+  if (isFinalWave(horde)) { showHordeFinal(horde.wave); return; }
   const previousArmy = horde.army;
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
@@ -637,10 +638,9 @@ function showHordeCamp() {
   report.textContent = promotions.length
     ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
     : '';
-  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1}`;
+  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
   const cards = document.getElementById('horde-cards')!;
   const offered = chooseHordeCards(horde);
-  cards.dataset.count = String(offered.length);
   cards.replaceChildren(...offered.map(card => {
     const button = document.createElement('button');
     if (card.id === 'guard-cavalry') button.classList.add('guard-card');
@@ -681,25 +681,36 @@ function terrainSummary(plan: HordePlan): string {
 function showHordeRoutes() {
   if (!horde) return;
   hordeCamp.dataset.screen = 'route';
-  document.getElementById('horde-choice')!.textContent = `Choose your next battle → Wave ${horde.wave}`;
+  document.getElementById('horde-choice')!.textContent = isFinalWave(horde)
+    ? `Choose your last battle → Final wave: the enemy's strongest army`
+    : `Choose your next battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`;
   const cards = document.getElementById('horde-cards')!;
-  delete cards.dataset.count;
   const run = horde;
   cards.replaceChildren(...chooseHordeRoutes(run).map(plan => {
     const army = HORDE_ARMIES[plan.army];
     const button = document.createElement('button');
     if (plan.forced) button.classList.add('forced-card');
     const title = document.createElement('strong'); title.textContent = army.title;
-    const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
-    const spoils = document.createElement('b'); spoils.textContent = `Spoils: ${army.spoils}`;
+    const description = document.createElement('span'); description.textContent = army.description;
     const visuals = document.createElement('div'); visuals.className = 'route-visuals';
     visuals.append(enemyArt(plan.army), terrainSketch(plan));
-    button.append(visuals, title, description, spoils);
+    // Labelled rows read faster than a run of sentences.
+    const facts = document.createElement('dl');
+    const fact = (label: string, text: string, className?: string) => {
+      const term = document.createElement('dt'), detail = document.createElement('dd');
+      term.textContent = label; detail.textContent = text;
+      if (className) term.className = detail.className = className;
+      facts.append(term, detail);
+    };
+    fact('Ground', terrainSummary(plan));
+    if (!isFinalWave(run)) fact('Spoils', army.spoils);
     if (plan.forced) {
-      const march = document.createElement('em');
-      march.textContent = `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
-      button.append(march);
+      const regiments = forcedMarchRegiments(run.wave) + (isFinalWave(run) ? FINAL_WAVE_REGIMENTS : 0);
+      fact(isFinalWave(run) ? 'Final wave' : 'Forced march', isFinalWave(run)
+        ? `+${regiments} enemy regiments, every regiment a Veteran`
+        : `+${regiments} enemy regiment${regiments === 1 ? '' : 's'}, but +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`, 'forced');
     }
+    button.append(visuals, title, description, facts);
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
       horde = chooseHordeRoute(horde, plan);
@@ -712,15 +723,19 @@ function showHordeRoutes() {
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
 function showHordeFinal(cleared: number) {
-  const newBest = cleared > bestHordeScore;
+  const newBest = cleared > bestHordeScore, won = cleared >= HORDE_FINAL_WAVE;
   bestHordeScore = Math.max(bestHordeScore, cleared);
   hordeCamp.dataset.screen = 'final';
-  document.getElementById('horde-title')!.textContent = newBest ? 'A new personal best' : 'Your next stand awaits';
-  document.getElementById('horde-summary')!.textContent = cleared
+  document.getElementById('horde-title')!.textContent = won ? 'The horde is broken' : newBest ? 'A new personal best' : 'Your next stand awaits';
+  document.getElementById('horde-summary')!.textContent = won
+    ? `All ${HORDE_FINAL_WAVE} waves cleared. The enemy's last and strongest army has fallen.`
+    : cleared
     ? 'You held the line. Now take it one wave further.'
     : 'Every commander starts somewhere. Regroup and conquer your first wave.';
-  document.getElementById('horde-score')!.textContent = String(cleared);
-  document.getElementById('horde-best')!.textContent = `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
+  document.getElementById('horde-score')!.textContent = `${cleared}/${HORDE_FINAL_WAVE}`;
+  document.getElementById('horde-best')!.textContent = bestHordeScore >= HORDE_FINAL_WAVE
+    ? `Best this session: ${bestHordeScore} · Horde conquered`
+    : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
   document.getElementById('horde-leave')!.textContent = 'Back to battles';
   if (!hordeCamp.open) hordeCamp.showModal();
