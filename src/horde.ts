@@ -45,6 +45,10 @@ export interface HordePlan {
   readonly forced?: boolean;
 }
 
+/** The run ends in victory once this wave is cleared. */
+export const HORDE_FINAL_WAVE = 10;
+export const isFinalWave = (run: HordeRun) => run.wave >= HORDE_FINAL_WAVE;
+
 const FORCED_MARCH_REGIMENTS = 2;
 const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0));
 
@@ -104,14 +108,16 @@ export function startHorde(random: () => number = Math.random): HordeRun {
   return { ...run, army: SCENARIOS[0]!.army.map(({ type, level }) => recruit(run, type, level)) };
 }
 
-/** Two different battles to march into next; often one of them is a forced march. */
+/** Two different battles to march into next; often one of them is a forced march.
+ *  The final wave is the strongest battle of the run: both enemies come by forced march. */
 export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random): HordePlan[] {
   const armies = Object.keys(HORDE_ARMIES) as HordeArmyId[];
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
+  const march = (forced: boolean) => forced && forcedMarchRegiments(run.wave) ? { forced: true } : {};
   return [
-    { army: first, terrain: randomTerrain({ symmetric: false }, random) },
-    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...(random() < 0.5 && forcedMarchRegiments(run.wave) ? { forced: true } : {}) },
+    { army: first, terrain: randomTerrain({ symmetric: false }, random), ...march(isFinalWave(run)) },
+    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...march(random() < 0.5 || isFinalWave(run)) },
   ];
 }
 

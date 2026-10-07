@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, forcedMarchRegiments, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow, Unit } from '../types';
 import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
@@ -295,6 +295,18 @@ describe('horde battle plans', () => {
     expect(forcedMarchRegiments(21)).toBe(1);
     expect(forcedMarchRegiments(22)).toBe(0);
     expect(chooseHordeRoutes({ ...run, wave: 22 }, sequence(0, 0, 0.1)).some(plan => plan.forced)).toBe(false);
+  });
+
+  test('the run ends at wave ten, its strongest battle, fought only by forced march', () => {
+    expect(HORDE_FINAL_WAVE).toBe(10);
+    expect(isFinalWave({ ...startHorde(), wave: 9 })).toBe(false);
+    const run = { ...startHorde(), wave: HORDE_FINAL_WAVE };
+    expect(isFinalWave(run)).toBe(true);
+    const routes = chooseHordeRoutes(run, sequence(0, 0, 0.99));
+    expect(routes.every(plan => plan.forced)).toBe(true);
+    const strength = (wave: number) => createHordeBattle(chooseHordeRoute({ ...run, wave }, routes[0]!)).p2Reserve
+      .reduce((sum, unit) => sum + unit.level * (1 + (unit.powerBonus ?? 0)), 0);
+    for (let wave = 1; wave < HORDE_FINAL_WAVE; wave++) expect(strength(wave)).toBeLessThan(strength(HORDE_FINAL_WAVE));
   });
 
   test('a forced march brings more enemies, and double experience with an extra recruit', () => {

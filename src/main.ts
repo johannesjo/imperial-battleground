@@ -23,7 +23,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -618,6 +618,7 @@ function showHordeCamp() {
   if (!horde) return;
   waveSettled = true;
   if (state.winner !== 1) { showHordeFinal(horde.wave - 1); return; }
+  if (isFinalWave(horde)) { showHordeFinal(horde.wave); return; }
   const previousArmy = horde.army;
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
@@ -634,7 +635,7 @@ function showHordeCamp() {
   report.textContent = promotions.length
     ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
     : '';
-  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1}`;
+  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`;
   const cards = document.getElementById('horde-cards')!;
   const offered = chooseHordeCards(horde);
   cards.dataset.count = String(offered.length);
@@ -678,7 +679,9 @@ function terrainSummary(plan: HordePlan): string {
 function showHordeRoutes() {
   if (!horde) return;
   hordeCamp.dataset.screen = 'route';
-  document.getElementById('horde-choice')!.textContent = `Choose your next battle → Wave ${horde.wave}`;
+  document.getElementById('horde-choice')!.textContent = isFinalWave(horde)
+    ? `Choose your final battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`
+    : `Choose your next battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`;
   const cards = document.getElementById('horde-cards')!;
   delete cards.dataset.count;
   const run = horde;
@@ -709,15 +712,19 @@ function showHordeRoutes() {
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
 function showHordeFinal(cleared: number) {
-  const newBest = cleared > bestHordeScore;
+  const newBest = cleared > bestHordeScore, won = cleared >= HORDE_FINAL_WAVE;
   bestHordeScore = Math.max(bestHordeScore, cleared);
   hordeCamp.dataset.screen = 'final';
-  document.getElementById('horde-title')!.textContent = newBest ? 'A new personal best' : 'Your next stand awaits';
-  document.getElementById('horde-summary')!.textContent = cleared
+  document.getElementById('horde-title')!.textContent = won ? 'The horde is broken' : newBest ? 'A new personal best' : 'Your next stand awaits';
+  document.getElementById('horde-summary')!.textContent = won
+    ? `All ${HORDE_FINAL_WAVE} waves cleared. The enemy's last and strongest army has fallen.`
+    : cleared
     ? 'You held the line. Now take it one wave further.'
     : 'Every commander starts somewhere. Regroup and conquer your first wave.';
-  document.getElementById('horde-score')!.textContent = String(cleared);
-  document.getElementById('horde-best')!.textContent = `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
+  document.getElementById('horde-score')!.textContent = `${cleared}/${HORDE_FINAL_WAVE}`;
+  document.getElementById('horde-best')!.textContent = bestHordeScore >= HORDE_FINAL_WAVE
+    ? `Best this session: ${bestHordeScore} · Horde conquered`
+    : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
   document.getElementById('horde-leave')!.textContent = 'Back to battles';
   if (!hordeCamp.open) hordeCamp.showModal();
