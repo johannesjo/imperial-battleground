@@ -162,8 +162,8 @@ Data safety is saved as a draft pending the public privacy-policy URL. It declar
 required collection and sharing of app interactions and device/other IDs for
 delivery and security, encrypted in transit. The sharing disclosure covers
 provider network requests without relying on an unverified service-provider
-exception. GitHub Pages logs IP addresses; Google Fonts also receives network
-requests. This does not mean gameplay moves or replays are uploaded. The policy
+exception. GitHub Pages logs IP addresses. The Cinzel font is self-hosted, so no
+font-service requests remain. This does not mean gameplay moves or replays are uploaded. The policy
 includes the store support email as a private contact channel.
 
 The policy source is `public/privacy-policy.html`, linked from How to play.
@@ -220,9 +220,10 @@ selected; this checklist does not imply use of Supabase or WebRTC.
 
 The policy's support-correspondence retention criterion must be reflected in
 inbox handling. Before publishing, confirm the email provider and actual
-retention practice, and review the lawful basis for developer-arranged hosting
-and external font requests separately from the support-email basis. A provider
-privacy link does not replace the developer's own obligations. Self-hosting the
-font is a possible way to remove that third-party request; it is not part of
-this policy-only change. After policy edits, rebuild the Android/itch artifacts
+retention practice. The policy states legitimate interest as the basis for
+developer-arranged hosting, separately from the support-email basis. A provider
+privacy link does not replace the developer's own obligations. Cinzel is now
+self-hosted (`public/fonts/`, SIL OFL), which removed the Google Fonts request.
+Still open: a postal address for the controller if required, and a concrete
+support-email retention period once the inbox practice is confirmed. After policy edits, rebuild the Android/itch artifacts
 so their bundled copy matches the website.
