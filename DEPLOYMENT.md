@@ -189,3 +189,40 @@ No production release has been submitted for review or rolled out.
 
 The screenshots depict the local source used to prepare this release, while the
 Android shell loads the deployed GitHub Pages website.
+
+## Privacy review before online multiplayer
+
+Online multiplayer is planned, not implemented in this release. Before enabling
+it, including through a GitHub Pages update consumed by existing Android apps:
+
+- Inventory the implemented data flows: match/session identifiers, commands,
+  results, authentication, logs, and any optional profiles, chat or notifications.
+  State what servers, providers and opponents receive. If using WebRTC, test and
+  disclose opponent IP exposure and STUN/TURN processing; a relay fallback does
+  not by itself guarantee that an opponent cannot learn an IP address.
+- Select only necessary data, document purposes and applicable legal bases,
+  providers/regions and transfer safeguards, and enforce retention/deletion
+  rules for live records, logs and backups. Do not copy provider retention
+  numbers without checking the deployed configuration and agreement.
+- Verify encrypted transport, session authorization and access controls. Treat
+  anonymous or pseudonymous account IDs as potentially personal data. If
+  accounts are introduced, review Play's in-app and web account-deletion rules;
+  if communication/content is introduced, review reporting and moderation rules.
+- Update the public and in-app policy and Play Data safety before deployment;
+  review target audience and IARC answers if user interaction/content changes.
+  Test the deployed release, deletion controls and any required notices/choices.
+
+The 7-seconds policy is a comparison, not a template: its current local source
+uses anonymous Supabase authentication and stored asynchronous matches, while
+its policy says there are no accounts or server-stored game data. Borrow the
+local/online distinction, not those claims. Imperial's backend has not yet been
+selected; this checklist does not imply use of Supabase or WebRTC.
+
+The policy's support-correspondence retention criterion must be reflected in
+inbox handling. Before publishing, confirm the email provider and actual
+retention practice, and review the lawful basis for developer-arranged hosting
+and external font requests separately from the support-email basis. A provider
+privacy link does not replace the developer's own obligations. Self-hosting the
+font is a possible way to remove that third-party request; it is not part of
+this policy-only change. After policy edits, rebuild the Android/itch artifacts
+so their bundled copy matches the website.
