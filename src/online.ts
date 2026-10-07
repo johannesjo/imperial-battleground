@@ -51,9 +51,10 @@ export function generateMatchId(): string {
 
 const MATCH_PARAM = 'match';
 
-export function matchShareUrl(id: string): string {
+export function matchShareUrl(id: string, ranked = false): string {
   const url = new URL(window.location.href);
   url.searchParams.set(MATCH_PARAM, id);
+  if (ranked) url.searchParams.set('ranked', '1'); else url.searchParams.delete('ranked');
   return url.toString();
 }
 
@@ -63,9 +64,10 @@ export function matchIdFromUrl(): string | null {
 }
 
 /** Keep the current match in the address bar so a reload resumes it. */
-export function setMatchInUrl(id: string | null): void {
+export function setMatchInUrl(id: string | null, ranked = false): void {
   const url = new URL(window.location.href);
   if (id) url.searchParams.set(MATCH_PARAM, id); else url.searchParams.delete(MATCH_PARAM);
+  if (id && ranked) url.searchParams.set('ranked', '1'); else url.searchParams.delete('ranked');
   history.replaceState(null, '', url);
 }
 

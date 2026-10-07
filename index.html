@@ -73,7 +73,6 @@
       #command-actions #quick-formation { display: none !important; }
       header { height: 40px; padding: 0 10px; justify-content: flex-end; gap: 6px; position: relative; z-index: 3; }
       header button { padding: 7px 10px; }
-      #mode { margin-right: auto; }
       .mobile-only { display: block; }
       #options-menu { display: none; position: fixed; right: calc(8px + var(--sar)); top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
@@ -206,15 +205,52 @@
     }
     @media (min-width: 900px) and (max-width: 1150px) { header::before { font-size: 10px; letter-spacing: 0; } header { gap: 6px; padding: 0 12px; } }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+    #play-menu { flex-shrink: 0; width: min(100%, 680px); margin: auto; padding: 36px 18px; text-align: center; }
+    #play-menu h1 { font: 700 clamp(28px, 6vw, 44px) Cinzel, serif; color: #eed6a1; margin-bottom: 12px; }
+    #play-menu > p { color: #cbd0be; margin-bottom: 28px; font-size: 13px; }
+    body.choosing-modes { background: radial-gradient(ellipse at center, #2c4134, #0c1414 75%); }
+    .featured-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .featured-modes button { min-height: 80px; padding: 14px 10px; }
+    .featured-modes strong { display: block; font: 700 21px Cinzel, serif; margin-bottom: 5px; }
+    .featured-modes span { display: block; font-size: 12px; }
+    #play-online { border-color: #cfb377; background: linear-gradient(135deg, #435745, #233b30); }
+    #play-online:hover { background: #435745; }
+    .battle-modes { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
+    .battle-modes button { min-height: 40px; }
+    #map-menu { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; flex-shrink: 0; }
+    #back-to-modes { min-height: 40px; }
+    #mode-hint { font-size: 12px; color: #cbd0be; }
+    body.choosing { overflow-y: auto; }
+    body.choosing #stage { min-height: 440px; }
+    @media (min-width: 900px) and (min-height: 600px) {
+      body.choosing { grid-template-rows: 48px auto minmax(440px, 1fr); }
+      #play-menu, #map-menu { grid-column: 1 / -1; }
+      body.choosing-modes { grid-template-rows: 48px minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      #play-menu { padding: 28px 18px; }
+      .featured-modes { gap: 10px; }
+      .featured-modes strong { font-size: 17px; }
+      .featured-modes span { font-size: 11px; line-height: 1.5; }
+      .battle-modes { gap: 8px; }
+      #map-menu { gap: 8px; }
+    }
+    #ranked-dialog { width: min(440px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; }
+    #ranked-dialog button { margin: 4px 4px 4px 0; min-height: 40px; }
+    #ranked-dialog input { width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0; }
+    #ranked-dialog h3 { margin: 18px 0 8px; }
+    #ranked-status { color: #f3dab0; }
+    #ranked-dialog a { color: #eed6a1; }
+    #ranked-battles { list-style: none; padding: 0; }
+    #ranked-leaderboard { padding-left: 24px; }
+    #ranked-leaderboard li { padding: 5px 0; overflow-wrap: anywhere; }
+    #ranked-match-note { font-size: 12px; color: #eed6a1; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <header aria-label="Game options">
-    <button id="mode">Solo · vs computer</button>
-    <button id="start-horde">Play Horde</button>
     <div id="options-menu">
-    <label id="difficulty-label">Opponent <select id="difficulty" aria-label="Computer difficulty"><option value="recruit">Recruit</option><option value="veteran" selected>Veteran</option></select></label>
     <button id="rules">How to play</button>
     <button id="sound">Sound off</button>
     <button id="export-replay" disabled>Save replay</button>
@@ -223,8 +259,27 @@
     <button id="toggle-options" class="mobile-only" aria-label="Options" title="Options" aria-expanded="false" aria-controls="options-menu"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></svg></button>
     <button id="undo" aria-label="Undo last maneuver" title="Undo last maneuver" hidden disabled><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -2)"/></svg><span class="button-label">Undo</span></button>
   </header>
+  <section id="play-menu" aria-label="Choose how to play">
+    <h1>Imperial Battleground</h1>
+    <p>Choose how to play</p>
+    <div class="featured-modes">
+      <button id="play-online" data-mode="online"><strong>Multiplayer</strong><span>Invite a friend · online duel</span></button>
+      <button id="start-horde"><strong>Play Horde</strong><span>Survive waves · upgrade your army</span></button>
+    </div>
+    <div class="battle-modes"><button id="play-ranked" hidden>Ranked · Elo leaderboard</button></div>
+    <div class="battle-modes" role="group" aria-label="Battle mode">
+      <button data-mode="solo">Solo · vs computer</button>
+      <button data-mode="local">Pass &amp; Play · 2 players</button>
+    </div>
+  </section>
+  <section id="map-menu" aria-label="Choose a map" hidden>
+    <button id="back-to-modes">← Game modes</button>
+    <p id="mode-hint" role="status"></p>
+    <label id="difficulty-label">Opponent <select id="difficulty" aria-label="Computer difficulty"><option value="recruit">Recruit</option><option value="veteran" selected>Veteran</option></select></label>
+  </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
+    <p id="ranked-match-note" hidden>Ranked · Wins and losses affect Elo. An idle turn is a loss after 14 days.</p>
     <p id="army-overview"></p>
     <strong id="command-title">Choose a battle</strong>
     <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy standard.</p>
@@ -274,6 +329,27 @@
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>
     <button id="close-privacy">Back to battle</button>
+  </dialog>
+  <dialog id="ranked-dialog" aria-labelledby="ranked-title">
+    <h2 id="ranked-title">Ranked battles</h2>
+    <p>Android ranked invites use your Google account and Play Games profile. Your gamer name, Elo and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains.</p>
+    <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Resigning or deleting your profile concedes joined battles.</p>
+    <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
+    <p id="ranked-status" role="status"></p>
+    <p id="ranked-account"></p>
+    <button id="ranked-sign-in">Sign in with Google</button>
+    <button id="ranked-create" hidden>Invite ranked opponent</button>
+    <input id="ranked-invite" hidden aria-label="Ranked invite link or code" placeholder="Paste invite link or six-character code" autocomplete="off" spellcheck="false">
+    <button id="ranked-join" hidden>Join ranked battle</button>
+    <div id="ranked-details" hidden>
+    <h3>Your battles</h3>
+    <ul id="ranked-battles"></ul>
+    <h3>Elo leaderboard</h3>
+    <ol id="ranked-leaderboard"></ol>
+    </div>
+    <button id="ranked-sign-out" hidden>Sign out</button>
+    <button id="ranked-delete" hidden>Delete ranked profile</button>
+    <button id="ranked-close">Back</button>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <h2 id="online-title" tabindex="-1"></h2>

@@ -1,0 +1,5 @@
+[functions.ib-ranked]
+# Matches the deployed gateway setting. The function also verifies auth.getUser().
+# This project's current ES256 signing key needs the legacy gateway removed;
+# that exact security-setting change is pending explicit user approval.
+verify_jwt = true
