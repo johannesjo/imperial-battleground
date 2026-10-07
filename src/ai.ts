@@ -1,8 +1,8 @@
-import { attackSquare, checkWinCondition, deployUnit, moveUnit, previewAttack, endTurn, confirmHandoff } from './actions';
+import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, previewAttack, endTurn, confirmHandoff, squareFormers } from './actions';
 import { remainingHealth } from './combat';
 import { getHomeRow, getReserve, getSquare } from './game-state';
 import { canDeploy, getValidMoves } from './rules';
-import { FIGURE_HP } from './types';
+import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import type { AttackResult, GameState, GridRow, Position } from './types';
 
 function strongestAttack(state: GameState): number {
@@ -122,6 +122,15 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
           - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0), () => ({ state: moved }));
       }
     }
+  }
+  // Form square where enemy riders can reach the musketeers next turn and few guns bear on them.
+  for (const square of own) {
+    if (!squareFormers(state, square.position).length || getSquare(state, square.position)!.units.some(u => u.square)) continue;
+    const reach = (sq: typeof enemy[number]) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
+    const riders = enemy.filter(sq => reach(sq) <= 2).flatMap(sq => sq.units).filter(u => u.type === 'cavalry').reduce((n, u) => n + u.level, 0);
+    const guns = enemy.filter(sq => sq.position.col === square.position.col).flatMap(sq => sq.units).filter(u => u.type === 'artillery').reduce((n, u) => n + u.level, 0);
+    if (!riders) continue;
+    offer((riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 - 0.6, () => ({ state: formSquare(state, square.position) }));
   }
   const reserve = getReserve(state, state.currentPlayer);
   for (const unit of reserve) {

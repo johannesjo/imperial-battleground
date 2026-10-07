@@ -75,7 +75,7 @@ const CARDS: readonly HordeCard[] = [
   { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: 'Recruit up to two upgraded infantry regiments. Army limit: 24.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: 'Recruit upgraded cavalry and artillery. Army limit: 24.' },
   { id: 'orders', title: 'Staff Officers', description: 'Gain one extra attack order every turn, up to four.' },
-  { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'Once per run: an Elite heavy cavalry regiment joins. Elite cavalry breaks held lines. Army limit: 24.' },
+  { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'Once per run: an Elite heavy cavalry regiment joins. Army limit: 24.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: 'Recruit up to two upgraded field guns. Army limit: 24.' },
   { id: 'conscript-reinforcements', title: 'Conscription', description: 'Recruit up to three one-figure infantry regiments. Numbers, not quality. Army limit: 24.' },
   { id: 'barrage', title: 'Opening Barrage', description: `Your first turn of every battle carries ${OPENING_BARRAGE_ORDERS} extra attack orders.` },
@@ -92,7 +92,7 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] };
 }
 
-function rested({ shaken: _, advance: __, ...unit }: Unit): Unit {
+function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
   return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }
