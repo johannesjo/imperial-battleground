@@ -33,6 +33,14 @@ describe('infantry square', () => {
     expect(squareFormers(field([[1, 1, { ...line, hasAttacked: true }]]), B2)).toEqual([]);
   });
 
+  test('every musketeer regiment in the stack must form, so the front one is always covered', () => {
+    const fired = { ...createUnit('infantry', 1, 3), hasAttacked: true }, fresh = createUnit('infantry', 1, 2);
+    expect(squareFormers(field([[1, 1, fired], [1, 1, fresh]]), B2)).toEqual([]);
+    // Fresh arrivals may join musketeers already standing in square.
+    const formed = { ...createUnit('infantry', 1, 3), square: true };
+    expect(squareFormers(field([[1, 1, formed], [1, 1, fresh]]), B2).map(u => u.id)).toEqual([fresh.id]);
+  });
+
   test('cavalry deal 12 less per rider and guns 10 more per gun, whatever the direction', () => {
     const target = createUnit('infantry', 2, 5);
     const charge = { ...createUnit('cavalry', 1, 2), hasMoved: true, movedSquares: 1 };
@@ -104,6 +112,9 @@ describe('infantry square', () => {
       const step = computerStep({ ...field(placements), currentPlayer: 2 }, difficulty);
       expect(step && at(step.state, red.id)!.square).toBe(true);
     }
+    // Once formed, it holds while the riders remain rather than marching off.
+    const holding = computerStep({ ...field(placements.map(([c, r, u]) => [c, r, u.id === red.id ? { ...u, square: true } : u])), currentPlayer: 2 }, 'recruit');
+    expect(!holding || at(holding.state, red.id)!.square).toBe(true);
     // A gun battery in the column makes the square a target instead.
     const battery: Array<[number, number, Unit]> = [...placements, [1, 0, createUnit('artillery', 1, 3)], [1, 0, createUnit('artillery', 1, 3)]];
     const shelled = computerStep({ ...field(battery), currentPlayer: 2 }, 'veteran');

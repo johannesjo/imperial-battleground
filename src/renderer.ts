@@ -7,7 +7,7 @@ import { canReadyDeployment } from './deployment';
 import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { coordinate } from './feedback';
-import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, FIGURE_SLOTS, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
+import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
 import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
@@ -905,18 +905,17 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
   for (const [index, id] of result.attackerIds.entries()) {
     const pose = moving.get(id) ?? before.get(id);
     if (!pose) continue;
-    const facesRight = pose.facing === 'east';
-    const vertical = pose.facing === 'north' || pose.facing === 'south';
     const center = boardToScreen(rc, pose.x, pose.y);
     const start = before.get(id) ?? pose;
     const origin = boardToScreen(rc, start.x, start.y);
     for (let figure = 0; figure < pose.unit.level; figure++) {
-      const slot = FIGURE_SLOTS[figure]!;
+      const slot = figureSlot(figure, pose.unit.square), facing = figureFacing(figure, pose.facing, pose.unit.square);
+      const facesRight = facing === 'east', vertical = facing === 'north' || facing === 'south';
       const x = center.x + slot[0] * pose.size * cellSize * rc.unitScale;
       const y = center.y + slot[1] * pose.size * cellSize * rc.unitScale;
       const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
       const muzzleScale = pose.size * cellSize * rc.unitScale * 0.55;
-      const north = pose.facing === 'north', gun = pose.unit.type === 'artillery';
+      const north = facing === 'north', gun = pose.unit.type === 'artillery';
       const muzzleX = x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34));
       const muzzleY = y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18);
       const shotAt = volleyTime(index, figure, pose.unit.type);
