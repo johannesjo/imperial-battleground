@@ -59,7 +59,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  await sql(`begin; ${await Bun.file('supabase/migrations/0003_ranked_ladder.sql').text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -240,4 +240,31 @@ async function startContainer() {
   const probe = await sql(client(`insert into public.ib_matches(id,host_player,scenario,initial_state,ranked) values('vetaaa','${host}',0,'{}',true);`), true);
   expect(probe).toContain('require the referee');
   expect(probe).not.toContain('already used');
+});
+
+(enabled ? test : test.skip)('hardened functions: casual play still works for clients, helpers are off the API', async () => {
+  const as = (who: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${who}'; ${q}`;
+  const p1 = 'aaaaaaaa-0000-0000-0000-000000000001', p2 = 'aaaaaaaa-0000-0000-0000-000000000002';
+  await sql(as(p1, `insert into public.ib_matches(id,host_player,scenario,initial_state) values('hrdnzz','${p1}',0,'{}');`));
+  await sql(as(p2, `select from public.ib_join_match('hrdnzz');`));
+  // Deployment and turn writes go through the moved ib_my_seat policies and the revoked trigger functions.
+  for (const [who, seat] of [[p1, 1], [p2, 2]] as const) {
+    await sql(as(who, `insert into public.ib_deployments(match_id,seat,player,commit_hash) values('hrdnzz',${seat},'${who}',repeat('a',64));`));
+  }
+  for (const [who, seat] of [[p1, 1], [p2, 2]] as const) {
+    await sql(as(who, `update public.ib_deployments set formation='[{"id":"u","col":0}]', salt='1234567890123456' where match_id='hrdnzz' and seat=${seat};`));
+  }
+  await sql(as(p1, `insert into public.ib_turns(match_id,turn_index,seat,player,commands,fingerprint) values('hrdnzz',0,1,'${p1}','[{"type":"endTurn"}]','12345678');`));
+  expect(await sql(as(p2, `select count(*) || ',' || (select turn_count from public.ib_matches where id='hrdnzz') from public.ib_turns where match_id='hrdnzz';`))).toBe('1,1');
+  expect(await sql(as(p2, `select count(*) from public.ib_deployments where match_id='hrdnzz';`))).toBe('2');
+  // Not callable by API roles any more: the seat helper left the exposed schema, triggers can't be invoked.
+  expect(await sql(as(p1, `select public.ib_my_seat('hrdnzz');`), true)).toContain('does not exist');
+  expect(await sql(as(p1, `select ib_private.ib_my_seat('hrdnzz');`), true)).toContain('permission denied');
+  for (const fn of ['ib_turns_before_insert', 'ib_turns_after_insert', 'ib_touch_activity']) {
+    expect(await sql(`select has_function_privilege('authenticated', 'public.${fn}()', 'execute') or has_function_privilege('anon', 'public.${fn}()', 'execute');`)).toBe('f');
+  }
+  expect(await sql(`select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname like 'ib\\_%' and p.prokind = 'f' and not p.prosecdef
+      and p.prorettype = 'trigger'::regtype and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');`)).toBe('0');
+  expect(await sql(`select count(*) from pg_policies where tablename in ('ib_ranked_profiles','ib_ranked_results');`)).toBe('2');
 });

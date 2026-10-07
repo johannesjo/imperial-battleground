@@ -67,6 +67,20 @@ Google/Play Games credential exchanges and deployed Supabase/Realtime behavior r
 - There were no ranked profiles, results or matches to backfill, and the 18 casual matches were unaffected.
 - The security advisor reports nothing new from 0003.
 
+**Migration 0004 applied** (`harden_functions`, also recorded in the runner history) to clear the security advisor's findings on `ib_` objects:
+- `ib_my_seat` moved to `ib_private`, so it is no longer callable through the Data API. The RLS policies keep using it.
+- The three security-definer trigger functions are no longer executable by API roles.
+- Five guard/default functions have a fixed `search_path`.
+- The ranked tables have explicit deny-all client policies.
+
+A rolled-back live transaction then played a casual match as two signed-in clients: create, join, both commitments and reveals, and a turn. A third client saw none of it. No test rows remained, and all 18 casual matches were intact.
+
+Remaining advisor warnings are by design or not ours:
+- **By design:** `ib_join_match` is the client's join RPC, and the `ib_` tables allow anonymous-auth players (casual play signs in anonymously).
+- **7 Seconds objects:** `matches`, `players`, `turns`, `touch_updated_at`, `matches_guard`, `expire_abandoned_matches`, `is_match_participant`, `team_for_player`, `touch_match_activity`.
+- **`cron` tables:** these belong to Supabase.
+- **Project-wide auth setting:** leaked-password protection is off. Neither game uses password sign-in.
+
 The deployed `ib-ranked` function is still the previous version, which works with the new schema; deploy the current one to enable `match` and the new `me`/`leaderboard` responses.
 
 The reviewed ranked migration is applied to Supabase project `puoxmqovckvfoqyihasl` (shared with 7 Seconds). The `ib-ranked` Edge Function is deployed at `https://puoxmqovckvfoqyihasl.supabase.co/functions/v1/ib-ranked`, using a single bundled entry point containing the reviewed referee and endpoint code. `PGS_APP_ID=609835599815` is configured. OAuth Web client ID/secret and the Google authentication provider remain pending Google Cloud account setup; the existing Google provider is disabled with no client IDs configured. Anonymous sign-ins remain enabled. `pg_cron` is enabled and the existing `ib-expire-abandoned-matches` job is active at `17 * * * *`, calling the updated expiry function.
