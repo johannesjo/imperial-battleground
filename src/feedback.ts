@@ -2,7 +2,7 @@ import { forecastAttack } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged } from './rules';
-import { BASE_POWER, BONUS_VALUES, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from './types';
+import { BASE_POWER, BONUS_VALUES, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns' };
@@ -14,6 +14,7 @@ export function attackRestriction(unit: Unit, from: Position, target?: Position)
   if (unit.advance) return `Victorious: may advance into ${coordinate(unit.advance)} this turn.`;
   if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.hasAttacked) return 'Already acted: wait until next turn.';
+  if (unit.square && unit.hasMoved && !unit.movedSquares) return 'Formed square this turn: it can fire from the square next turn.';
   if (unit.hasMoved && unit.type !== 'cavalry') return `${UNIT_NAMES[unit.type]} moved: they cannot move and fire in the same turn.`;
   if (unit.hasMoved && unit.movedSquares > 1) return 'Cavalry moved two squares: no charge this turn.';
   if (target) {
@@ -28,7 +29,8 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const reasons = units.map((u, i) => {
     if (reserve) return `${UNIT_NAMES[u.type]}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
-    const role = u.type === 'infantry' ? 'Hold: steady musketeers screen guns and reduce frontal cavalry damage by 6. Move one square OR fire adjacent.' : u.type === 'cavalry' ? 'Exploit: move one and charge (+6 per rider on open ground), or move two. Flank steady musketeers to bypass their protection.' : 'Fire down your column: range 1 = 6 damage, range 2 = 20, range 3 = 6 per gun. 40+ gun damage forces fallback after one casualty. Move only along your home row.';
+    const role = u.type === 'infantry' ? (u.square ? `In square: cavalry deal ${SQUARE_CAVALRY_COVER} less per rider, guns ${SQUARE_GUN_POWER} more per gun. Fire adjacent, or march off and break it.`
+      : `Hold: musketeers screen guns. Move one square OR fire adjacent, or Form square (1 order) against cavalry.`) : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two. Infantry squares cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.` : 'Fire down your column: range 1 = 6 damage, range 2 = 20, range 3 = 6 per gun. 40+ gun damage forces fallback after one casualty. Move only along your home row.';
     return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one square: ready to charge. ' + role : role)} Strength ${u.level} = ${u.level} shots and ${remainingHealth(u)} remaining health.`;
   });
   if (!reserve) reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then cavalry, then guns; within each type, arrival order breaks ties.');
@@ -49,8 +51,8 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const summary = reserve ? 'Deploy on your home row. Reinforcements act next turn.' : units.length > 1
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} total strength. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
-      ? `${first.hasMoved ? 'Line disrupted.' : 'Hold line: −6 frontal cavalry damage.'} Move 1 OR fire. ${remainingHealth(first)} health.`
-      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 + charge, or move 2. Flank steady musketeers.'
+      ? `${first.square ? 'In square: safe from cavalry, exposed to guns.' : first.hasMoved ? 'Moved this turn.' : 'Move 1 OR fire, or form square against cavalry.'} ${remainingHealth(first)} health.`
+      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one square: charge +6 per rider if both squares are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 + charge, or move 2. Avoid infantry squares.'
       : 'Pressure the line: 6 / 20 / 6 per gun. 40+ gun damage can force a retreat.') : '';
   return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
@@ -115,6 +117,10 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
     });
     return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
   }
+  const formed = after.grid.flat().find(sq => sq.units.some(u => u.square && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.square))));
+  if (formed && after.actionPoints < before.actionPoints) return { turn: before.turnNumber, player: before.currentPlayer,
+    action: `${name} formed square at ${coordinate(formed.position)}`,
+    details: `Cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider against it; guns deal ${SQUARE_GUN_POWER} more per gun. Marching off breaks it. 1 attack order spent.` };
   const moved = after.grid.flat().flatMap(sq => sq.units.map(u => ({ unit: u, position: sq.position }))).filter(({ unit, position }) => {
     const source = before.grid.flat().find(sq => sq.units.some(u => u.id === unit.id));
     return !source || coordinate(source.position) !== coordinate(position);

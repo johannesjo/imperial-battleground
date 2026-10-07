@@ -41,7 +41,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
     const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });
-  if (from && units.some(u => u.type === 'infantry' && !u.hasMoved)) notes.push('Moving disrupts the held-line defence until next turn.');
+  if (from && units.some(u => u.square)) notes.push('Marching off breaks the infantry square.');
   if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
   if (getSquare(after, to)?.terrain === 'farmhouse') notes.push(`Farmhouse garrison: incoming damage −${FARMHOUSE_COVER} per shot, and it never breaks.`);
   const wins = checkWinCondition(after) === state.currentPlayer;

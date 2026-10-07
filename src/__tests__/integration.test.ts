@@ -73,8 +73,7 @@ describe('Conquest of the New World combat scenarios', () => {
 
     // Should have cavalry-charge bonus
     expect(result.attackResult.bonuses).toContain('cavalry-charge');
-    // Charge +6 is offset by steady musketeers holding a frontal line.
-    expect(result.attackResult.damagePoints).toBe(2 * BASE_POWER);
+    expect(result.attackResult.damagePoints).toBe(2 * (BASE_POWER + 6));
   });
 
   test('selective attack preserves other units', () => {
