@@ -20,17 +20,19 @@ export interface HordeArmy {
   readonly description: string;
   /** Regiment types repeat in this order as the enemy army grows. */
   readonly pattern: readonly UnitType[];
+  /** What victory over this army brings, shown before the battle is chosen. */
+  readonly spoils: string;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   line: { id: 'line', title: 'Line Regiments', description: 'A balanced army of foot, horse, and guns.',
-    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'] },
+    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'Supply train: choose from four upgrades' },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders hunting exposed guns and flanks.',
-    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'] },
+    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'Captured horses: a fresh cavalry regiment joins' },
   battery: { id: 'battery', title: 'Grand Battery', description: 'Massed guns behind a thin infantry screen.',
-    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'] },
+    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'Captured guns: a fresh field gun joins' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns with little support.',
-    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'] },
+    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: 'Field promotions: +1 extra XP for deployed survivors' },
 };
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
@@ -41,6 +43,14 @@ export interface HordePlan {
 }
 
 export const FORCED_MARCH_REGIMENTS = 2;
+
+/** Experience for each deployed survivor of the plan's battle. */
+export function hordeExperience(plan: HordePlan | undefined): number {
+  return 1 + (plan?.forced ? 1 : 0) + (plan?.army === 'columns' ? 1 : 0);
+}
+
+/** Captured horses and guns join beside the usual replacements. */
+const CAPTURED: Partial<Record<HordeArmyId, UnitType>> = { cavalry: 'cavalry', battery: 'artillery' };
 
 export interface HordeCard {
   readonly id: string;
@@ -112,23 +122,24 @@ export function createHordeBattle(run: HordeRun): GameState {
 
 /** Only a finished blue victory earns recovery, experience, and a replacement.
  *  Replacements match the first regiments lost, so destroyed guns or cavalry can be rebuilt.
- *  A forced march doubles the experience and brings a second replacement. */
+ *  A forced march adds experience and a second replacement; each army type adds its own spoils. */
 export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRun {
   if (finalState.phase !== 'game-over' || finalState.winner !== 1) return run;
   const deployed = finalState.grid.flat().flatMap(square => square.units).filter(unit => unit.owner === 1 && unit.level > 0);
   const surviving = new Map([...finalState.p1Reserve.filter(unit => unit.owner === 1 && unit.level > 0), ...deployed]
     .map(unit => [unit.id, unit]));
   const fought = new Set(deployed.map(unit => unit.id));
-  const spoils = run.plan?.forced ? 2 : 1;
+  const experience = hordeExperience(run.plan);
   const army = run.army.flatMap(original => {
     const survivor = surviving.get(original.id);
     if (!survivor) return [];
     return [rested({ ...survivor, maxLevel: original.maxLevel ?? original.level,
-      experience: (original.experience ?? 0) + (fought.has(original.id) ? spoils : 0) })];
+      experience: (original.experience ?? 0) + (fought.has(original.id) ? experience : 0) })];
   });
   const lost = run.army.filter(original => !surviving.has(original.id));
-  const replacements = Array.from({ length: Math.max(0, Math.min(spoils, 24 - army.length)) }, (_, i) => recruit(run, lost[i]?.type ?? 'infantry'));
-  return { ...run, army: [...army, ...replacements] };
+  const captured = run.plan && CAPTURED[run.plan.army];
+  const joining = [...Array.from({ length: run.plan?.forced ? 2 : 1 }, (_, i) => lost[i]?.type ?? 'infantry'), ...captured ? [captured] : []];
+  return { ...run, army: [...army, ...joining.slice(0, Math.max(0, 24 - army.length)).map(type => recruit(run, type))] };
 }
 
 /** The Guard is a rare late reward: offered after wave 5, at most once per run, never as a replacement.
@@ -146,7 +157,8 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
     const j = Math.floor(random() * (i + 1));
     [choices[i], choices[j]] = [choices[j]!, choices[i]!];
   }
-  return choices.slice(0, 3);
+  // Victory over a supply train widens the choice.
+  return choices.slice(0, run.plan?.army === 'line' ? 4 : 3);
 }
 
 /** The reward screen applies one chosen card before starting the next wave. */

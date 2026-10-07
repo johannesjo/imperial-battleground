@@ -81,7 +81,7 @@ describe('horde campaign', () => {
   });
 
   test('offers exactly three distinct randomized cards and filters capped rewards', () => {
-    const run = startHorde();
+    const start = startHorde(), run = chooseHordeRoute(start, { army: 'battery', terrain: start.plan!.terrain });
     const first = chooseHordeCards(run, () => 0), other = chooseHordeCards(run, () => 0.99);
     expect(first).toHaveLength(3);
     expect(new Set(first.map(card => card.id)).size).toBe(3);
@@ -252,5 +252,24 @@ describe('horde battle plans', () => {
     expect(won.army.find(unit => unit.id === deployedId)?.experience).toBe(2);
     expect(won.army).toHaveLength(forcedRun.army.length + 2);
     expect(completeHordeWave(chooseHordeRoute(run, plan), victory(normal)).army).toHaveLength(run.army.length + 1);
+  });
+
+  test('each enemy army brings its own spoils', () => {
+    const start = startHorde();
+    const won = (army: 'line' | 'cavalry' | 'battery' | 'columns') => {
+      const run = chooseHordeRoute(start, { army, terrain: start.plan!.terrain });
+      const deployedId = run.army[0]!.id;
+      return { run, deployedId, next: completeHordeWave(run, victory(placeDeployment(createHordeBattle(run), deployedId, { col: 1, row: 0 }))) };
+    };
+    const joined = ({ run, next }: ReturnType<typeof won>) => next.army.slice(run.army.length).map(unit => unit.type);
+    expect(joined(won('cavalry'))).toEqual(['infantry', 'cavalry']);
+    expect(joined(won('battery'))).toEqual(['infantry', 'artillery']);
+    expect(joined(won('line'))).toEqual(['infantry']);
+    const columns = won('columns');
+    expect(columns.next.army.find(unit => unit.id === columns.deployedId)?.experience).toBe(2);
+    const line = won('line');
+    expect(line.next.army.find(unit => unit.id === line.deployedId)?.experience).toBe(1);
+    expect(chooseHordeCards(line.next, () => 0)).toHaveLength(4);
+    expect(chooseHordeCards(won('cavalry').next, () => 0)).toHaveLength(3);
   });
 });

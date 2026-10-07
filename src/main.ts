@@ -22,7 +22,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, HORDE_ARMIES, FORCED_MARCH_REGIMENTS } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, HORDE_ARMIES, FORCED_MARCH_REGIMENTS } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -606,7 +606,7 @@ function showHordeCamp() {
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
   const recruited = reinforcements.map(unit => `+1 ${UNIT_NAMES[unit.type].toLowerCase()}`).join(' · ');
-  document.getElementById('horde-summary')!.textContent = `Army healed · +${horde.plan?.forced ? 2 : 1} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
+  document.getElementById('horde-summary')!.textContent = `Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -618,7 +618,9 @@ function showHordeCamp() {
     : '';
   document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1}`;
   const cards = document.getElementById('horde-cards')!;
-  cards.replaceChildren(...chooseHordeCards(horde).map(card => {
+  const offered = chooseHordeCards(horde);
+  cards.dataset.count = String(offered.length);
+  cards.replaceChildren(...offered.map(card => {
     const button = document.createElement('button');
     if (card.id === 'guard-cavalry') button.classList.add('guard-card');
     const title = document.createElement('strong'); title.textContent = card.title;
@@ -664,11 +666,12 @@ function showHordeRoutes() {
     if (plan.forced) button.classList.add('forced-card');
     const title = document.createElement('strong'); title.textContent = army.title;
     const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
-    button.append(title, terrainSketch(plan), description);
+    const spoils = document.createElement('b'); spoils.textContent = `Spoils: ${army.spoils}`;
+    button.append(title, terrainSketch(plan), description, spoils);
     if (plan.forced) {
-      const spoils = document.createElement('em');
-      spoils.textContent = `Forced march: +${FORCED_MARCH_REGIMENTS} enemy regiments · Spoils: double XP and an extra recruit`;
-      button.append(spoils);
+      const march = document.createElement('em');
+      march.textContent = `Forced march: +${FORCED_MARCH_REGIMENTS} enemy regiments · +1 XP and an extra recruit`;
+      button.append(march);
     }
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
