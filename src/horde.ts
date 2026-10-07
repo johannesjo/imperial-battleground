@@ -24,12 +24,11 @@ export interface HordeArmy {
   readonly spoils: string;
   readonly captured?: UnitType;
   readonly experience?: number;
-  readonly cards?: number;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   line: { id: 'line', title: 'Line Regiments', description: 'A balanced army of foot, horse, and guns.',
-    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'Supply train: choose from four upgrades', cards: 4 },
+    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'No extra spoils: a straight fight' },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders hunting exposed guns and flanks.',
     pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'Captured horses: a fresh cavalry regiment joins', captured: 'cavalry' },
   battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin infantry screen.',
@@ -49,8 +48,14 @@ export interface HordePlan {
 export const HORDE_FINAL_WAVE = 10;
 export const isFinalWave = (run: HordeRun) => run.wave >= HORDE_FINAL_WAVE;
 
+/** The final wave brings extra regiments, all of them Veterans. */
+export const FINAL_WAVE_REGIMENTS = 2;
+
 const FORCED_MARCH_REGIMENTS = 2;
-const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0));
+const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0)
+  + (wave >= HORDE_FINAL_WAVE ? FINAL_WAVE_REGIMENTS : 0));
+
+export const hordeWaveName = (wave: number) => wave >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${wave}`;
 
 /** Extra enemy regiments a forced march would bring this wave; none once the enemy is at full strength. */
 export function forcedMarchRegiments(wave: number): number {
@@ -132,7 +137,8 @@ export function createHordeBattle(run: HordeRun): GameState {
   // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
   const size = enemyRegiments(run.wave, plan.forced);
-  const state = withTerrain(createDeploymentState({ name: `Horde wave ${run.wave}`, description: 'Survive the enemy army.',
+  const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
+    description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Survive the enemy army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   return { ...state, p1Reserve: run.army.map(rested),
@@ -141,7 +147,8 @@ export function createHordeBattle(run: HordeRun): GameState {
     ...(run.buffs.barrage ? { openingOrders: { 1: OPENING_BARRAGE_ORDERS } } : {}),
     ...(run.buffs.canister ? { canister: [1] as const } : {}),
     ...(first !== DEFAULT_AP ? { actionPoints: first, maxActionPoints: first } : {}),
-    p2Reserve: state.p2Reserve.map(unit => ({ ...unit, maxLevel: unit.level, powerBonus: Math.floor((run.wave - 1) / 2) })) };
+    p2Reserve: state.p2Reserve.map(unit => ({ ...unit, maxLevel: unit.level, powerBonus: Math.floor((run.wave - 1) / 2),
+      ...(isFinalWave(run) ? { experience: VETERAN_XP } : {}) })) };
 }
 
 /** Only a finished blue victory earns recovery, experience, and a replacement.
@@ -182,8 +189,7 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
     const j = Math.floor(random() * (i + 1));
     [choices[i], choices[j]] = [choices[j]!, choices[i]!];
   }
-  // Victory over a supply train widens the choice.
-  return choices.slice(0, run.plan ? HORDE_ARMIES[run.plan.army].cards ?? 3 : 3);
+  return choices.slice(0, 3);
 }
 
 /** The reward screen applies one chosen card before starting the next wave. */

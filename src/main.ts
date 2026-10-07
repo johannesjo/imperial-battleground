@@ -23,7 +23,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, FINAL_WAVE_REGIMENTS } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -350,7 +350,7 @@ function setFeedback(feedback: Feedback) {
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
-  commandTitle.textContent = `${horde ? `Wave ${horde.wave}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${horde ? `${hordeWaveName(horde.wave)}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
@@ -635,10 +635,9 @@ function showHordeCamp() {
   report.textContent = promotions.length
     ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
     : '';
-  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`;
+  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
   const cards = document.getElementById('horde-cards')!;
   const offered = chooseHordeCards(horde);
-  cards.dataset.count = String(offered.length);
   cards.replaceChildren(...offered.map(card => {
     const button = document.createElement('button');
     if (card.id === 'guard-cavalry') button.classList.add('guard-card');
@@ -680,10 +679,9 @@ function showHordeRoutes() {
   if (!horde) return;
   hordeCamp.dataset.screen = 'route';
   document.getElementById('horde-choice')!.textContent = isFinalWave(horde)
-    ? `Choose your final battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`
+    ? `Choose your last battle → Final wave: the enemy's strongest army`
     : `Choose your next battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`;
   const cards = document.getElementById('horde-cards')!;
-  delete cards.dataset.count;
   const run = horde;
   cards.replaceChildren(...chooseHordeRoutes(run).map(plan => {
     const army = HORDE_ARMIES[plan.army];
@@ -697,7 +695,9 @@ function showHordeRoutes() {
     button.append(visuals, title, description, spoils);
     if (plan.forced) {
       const march = document.createElement('em');
-      march.textContent = `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
+      march.textContent = isFinalWave(run)
+        ? `Final wave: +${forcedMarchRegiments(run.wave) + FINAL_WAVE_REGIMENTS} enemy regiments · every regiment a Veteran`
+        : `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
       button.append(march);
     }
     button.onclick = () => {
