@@ -23,11 +23,13 @@ async function psql(sql: string, singleTransaction = false): Promise<string> {
 }
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-// Migrations applied by hand before this history existed, recognised by an object each one creates.
+// Migrations applied outside this runner before its history existed, recognised by an object each
+// one creates.
 // The baseline only runs when the history table is first created.
 const BASELINE: Record<string, string> = {
   '0001': `to_regclass('public.ib_matches') is not null`,
   '0002': `to_regclass('public.ib_ranked_profiles') is not null`,
+  '0003': `to_regprocedure('public.ib_ranked_overview(uuid)') is not null`,
 };
 
 const history = await psql(`select to_regclass('ib_private.schema_migrations') is not null;`);

@@ -59,6 +59,16 @@ Google/Play Games credential exchanges and deployed Supabase/Realtime behavior r
 
 ## Live setup status — 7 October 2026
 
+**Migration 0003 applied (later on 7 October 2026)** through the Supabase connector, as one migration named `ranked_ladder`. It created `ib_private.schema_migrations` with 0001/0002 recorded as pre-existing and 0003 with the file's SHA-256, so the GitHub deployment won't re-apply them. Verification afterwards:
+- All nine `ib_ranked_*` function bodies hash identically to a local PostgreSQL that applied the repository files.
+- Columns, indexes, the `ib_ranked_fresh_id` trigger and `ib_private` are present.
+- `anon`/`authenticated` can execute none of the ranked functions or use `ib_private`; `service_role` can execute the read models.
+- The read models return empty results, and the Elo helper gives 20/−20/26.
+- There were no ranked profiles, results or matches to backfill, and the 18 casual matches were unaffected.
+- The security advisor reports nothing new from 0003.
+
+The deployed `ib-ranked` function is still the previous version, which works with the new schema; deploy the current one to enable `match` and the new `me`/`leaderboard` responses.
+
 The reviewed ranked migration is applied to Supabase project `puoxmqovckvfoqyihasl` (shared with 7 Seconds). The `ib-ranked` Edge Function is deployed at `https://puoxmqovckvfoqyihasl.supabase.co/functions/v1/ib-ranked`, using a single bundled entry point containing the reviewed referee and endpoint code. `PGS_APP_ID=609835599815` is configured. OAuth Web client ID/secret and the Google authentication provider remain pending Google Cloud account setup; the existing Google provider is disabled with no client IDs configured. Anonymous sign-ins remain enabled. `pg_cron` is enabled and the existing `ib-expire-abandoned-matches` job is active at `17 * * * *`, calling the updated expiry function.
 
 Live transaction tests confirmed authenticated clients cannot insert ranked matches, invoke the service RPC, or read private profiles. A casual create-and-join compatibility test was rolled back; all 16 existing casual matches were preserved and no ranked matches/test data were left behind. Both ranked private tables have RLS enabled; the mutation RPC is executable by `service_role` and not `authenticated`.
