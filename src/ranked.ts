@@ -114,11 +114,11 @@ export async function rankedAvailable(): Promise<boolean> {
   try { return (await identity.isAvailable()).available; } catch { return false; }
 }
 export class RankedError extends Error {
-  /** `outdated`: the referee runs newer rules, so this app must be updated (HTTP 426). */
+  /** `outdated`: the referee runs other rules, so this app must be reloaded or updated (HTTP 426). */
   constructor(message: string, readonly retryable: boolean, readonly outdated = false) { super(message); }
 }
 
-/** Every request names this client's rules version; the referee refuses moves from outdated apps.
+/** Every request names this client's rules version; the referee refuses moves from apps on another version.
  *  A hung request would otherwise block retries; a timeout counts as a retryable failure. Profile
  *  linking and deletion get longer: the server makes several Google or database calls, and a
  *  client-side timeout after the server already linked a single-use code forces a new sign-in. */

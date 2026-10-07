@@ -70,8 +70,11 @@ the same checks as the Pages build in a job without secrets, then, only for
    ```sql
    select set_config('ib.ranked_write', 'on', true);
    update public.ib_matches set status = 'abandoned'
-    where status in ('open', 'active') and coalesce((initial_state->>'rules')::int, 1) <> N;
+    where status in ('open', 'active') and initial_state->'rules' is distinct from 'N'::jsonb;
    ```
+
+   Compare as JSON: casual clients write `initial_state`, so a cast could fail on
+   a malformed stamp and stop the deploy. A missing stamp is version 1.
 4. The itch.io build re-uploaded (it is a manual, otherwise stale client).
 
 Matches carry their rules version in `initial_state`; clients and the referee

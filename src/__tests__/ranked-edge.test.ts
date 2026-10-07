@@ -156,6 +156,22 @@ test('Edge tells clients on another rules version to update; reads work on any v
   expect((await request({ action: 'leaderboard', rules: undefined })).status).toBe(200);
 });
 
+test('Edge replaces a reused unjoined room from other rules with a fresh one', async () => {
+  let created = 0;
+  const rpc = db.rpc;
+  db.rpc = async (_name: string, args: Record<string, unknown>) => {
+    calls.push(args);
+    created++;
+    return { data: { ...match, id: `room0${created}`, status: 'open', initial_state: { rules: created === 1 ? RULES_VERSION + 1 : RULES_VERSION } }, error: null };
+  };
+  try {
+    const res = await request({ action: 'create', scenario: 0 });
+    expect(res.status).toBe(200);
+    expect((await res.json()).match.id).toBe('room02');
+    expect(calls.filter(c => c.update)).toEqual([{ update: 'ib_matches', values: { status: 'abandoned' } }]);
+  } finally { db.rpc = rpc; }
+});
+
 test('Edge voids a match from other rules instead of replaying it, with no rating change', async () => {
   // The stamp lives in the immutable initial state; a match without one counts as rules 1.
   const old = { ...match, guest_player: user.id, host_player: 'host', initial_state: { rules: RULES_VERSION + 1 } };

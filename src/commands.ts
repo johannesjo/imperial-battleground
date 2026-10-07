@@ -153,8 +153,8 @@ function validSnapshot(value: unknown): value is GameState {
 /** Replays are validated from the initial snapshot; no client-supplied outcome is trusted. */
 export function replayBattle(value: unknown): GameState[] {
   // Version 1 files predate the rules field and were made under rules 1.
-  const rules = object(value) ? value.version === 1 ? 1 : value.rules : undefined;
-  if (object(value) && (value.version === 1 || value.version === 2) && rules !== RULES_VERSION) throw new Error(rulesMismatch(rules, 'replay')!);
+  const mismatch = object(value) && (value.version === 1 || value.version === 2) && rulesMismatch(value.version === 1 ? 1 : value.rules, 'replay');
+  if (mismatch) throw new Error(mismatch);
   if (!object(value) || (value.version !== 1 && value.version !== 2) || !validSnapshot(value.initial) || !Array.isArray(value.commands)
       || value.commands.length > 10000 || typeof value.final !== 'string') throw new Error('Invalid replay');
   const initial = structuredClone({ ...value.initial, selectedSquare: null, combatLog: [] });

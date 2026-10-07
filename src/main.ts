@@ -788,8 +788,8 @@ interface OnlineSession {
   };
 }
 let online: OnlineSession | null = null;
-/** The referee runs newer rules than this copy of the game (see RULES_VERSION). */
-const OUTDATED = 'This version of the game is out of date. Reload the page or update the app to continue this battle.';
+/** The referee runs other rules than this copy of the game (see RULES_VERSION): usually this copy is stale. */
+const OTHER_VERSION = 'Your version of the game doesn’t match the server’s. Reload the page or update the app to continue this battle.';
 const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
 const onlineDialog = document.getElementById('online-dialog') as HTMLDialogElement;
 
@@ -1038,7 +1038,7 @@ async function syncDeployment(snapshot: MatchSnapshot) {
     session.revealing = true;
     let revealed = false;
     try { revealed = await revealDeployment(session.id, session.seat, session.match.ranked); }
-    // An outdated app stays blocked (revealing) rather than resending on every snapshot.
+    // An app on another version stays blocked (revealing) rather than resending on every snapshot.
     catch (error) {
       if (!(error instanceof RankedError && error.outdated)) session.revealing = false;
       setOnlineError(error instanceof RankedError ? error.message : 'Could not reveal your formation. Retrying…'); return;
@@ -1117,7 +1117,7 @@ async function flushOnlineTurn() {
   if (online !== session) return;
   if (result === 'retry') { setOnlineError('Could not send your orders. Retrying…'); setTimeout(() => void flushOnlineTurn(), 5000); return; }
   session.pending = null;
-  if (result === 'outdated') { setOnlineError(OUTDATED); return; }
+  if (result === 'outdated') { setOnlineError(OTHER_VERSION); return; }
   if (result === 'rejected') {
     // Another tab took this turn, or the battle ended meanwhile: fall back to the durable log.
     const latest = session.latest;
