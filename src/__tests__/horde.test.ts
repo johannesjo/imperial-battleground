@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, completeHordeWave, createHordeBattle, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FORCED_MARCH_REGIMENTS, HORDE_ARMIES, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow } from '../types';
 import { confirmHandoff, endTurn } from '../actions';
 import { BattleRecording, replayBattle } from '../commands';
@@ -218,5 +218,39 @@ describe('staff officers', () => {
     const next = completeHordeWave(run, lost);
     expect(next.army.some(isGuard)).toBe(false);
     expect(next.army.at(-1)).toMatchObject({ type: 'cavalry', experience: 0 });
+  });
+});
+
+describe('horde battle plans', () => {
+  const sequence = (...values: number[]) => () => values.length > 1 ? values.shift()! : values[0]!;
+
+  test('a plan sets the enemy army type and the terrain', () => {
+    const terrain = [['hill', 'plain', 'plain'], ['plain', 'woods', 'plain'], ['plain', 'plain', 'plain'], ['plain', 'plain', 'hill']] as const;
+    const run = chooseHordeRoute({ ...startHorde(), wave: 3 }, { army: 'battery', terrain: terrain.map(row => [...row]) });
+    const state = createHordeBattle(run);
+    expect(state.grid.map(row => row.map(square => square.terrain))).toEqual(terrain.map(row => [...row]));
+    expect(state.p2Reserve.map(unit => unit.type).sort()).toEqual([...HORDE_ARMIES.battery.pattern].sort());
+  });
+
+  test('offers two different enemy armies, one of them sometimes a forced march', () => {
+    const forced = chooseHordeRoutes(sequence(0, 0, 0.1));
+    expect(forced).toHaveLength(2);
+    expect(forced[0]!.army).not.toBe(forced[1]!.army);
+    expect(forced.map(plan => !!plan.forced)).toEqual([false, true]);
+    expect(chooseHordeRoutes(sequence(0.99)).some(plan => plan.forced)).toBe(false);
+  });
+
+  test('a forced march brings more enemies, and double experience with an extra recruit', () => {
+    const run = startHorde(), plan = { army: 'line' as const, terrain: run.plan!.terrain };
+    const normal = createHordeBattle(chooseHordeRoute(run, plan));
+    const forcedRun = chooseHordeRoute(run, { ...plan, forced: true });
+    const forced = createHordeBattle(forcedRun);
+    expect(forced.p2Reserve).toHaveLength(normal.p2Reserve.length + FORCED_MARCH_REGIMENTS);
+
+    const deployedId = forcedRun.army[0]!.id;
+    const won = completeHordeWave(forcedRun, victory(placeDeployment(forced, deployedId, { col: 1, row: 0 })));
+    expect(won.army.find(unit => unit.id === deployedId)?.experience).toBe(2);
+    expect(won.army).toHaveLength(forcedRun.army.length + 2);
+    expect(completeHordeWave(chooseHordeRoute(run, plan), victory(normal)).army).toHaveLength(run.army.length + 1);
   });
 });

@@ -22,8 +22,9 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, troopRank, troopPowerBonus } from './horde';
-import type { HordeRun } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, HORDE_ARMIES, FORCED_MARCH_REGIMENTS } from './horde';
+import type { HordePlan, HordeRun } from './horde';
+import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from './online-core';
 import type { MatchStatus, TurnRecord } from './online-core';
@@ -339,7 +340,7 @@ function setFeedback(feedback: Feedback) {
   breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
-  commandTitle.textContent = `${horde ? `Wave ${horde.wave} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${horde ? `Wave ${horde.wave}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
@@ -603,8 +604,9 @@ function showHordeCamp() {
   horde = completeHordeWave(horde, state);
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
-  const reinforcement = horde.army.find(unit => !previousArmy.some(previous => previous.id === unit.id));
-  document.getElementById('horde-summary')!.textContent = `Army healed · +1 XP for deployed survivors${reinforcement ? ` · +1 ${UNIT_NAMES[reinforcement.type].toLowerCase()}` : ''}`;
+  const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
+  const recruited = reinforcements.map(unit => `+1 ${UNIT_NAMES[unit.type].toLowerCase()}`).join(' · ');
+  document.getElementById('horde-summary')!.textContent = `Army healed · +${horde.plan?.forced ? 2 : 1} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -623,16 +625,61 @@ function showHordeCamp() {
     const description = document.createElement('span'); description.textContent = card.description;
     button.append(title, description);
     button.onclick = () => {
-      if (!horde || !hordeCamp.open) return;
+      if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'reward') return;
       horde = applyHordeCard(horde, card.id);
+      showHordeRoutes();
+    };
+    return button;
+  }));
+  document.getElementById('horde-leave')!.textContent = 'End run';
+  hordeCamp.showModal();
+}
+/** A miniature of the field, enemy home row on top, as blue sees it. */
+function terrainSketch(plan: HordePlan): HTMLElement {
+  const sketch = document.createElement('div');
+  sketch.className = 'route-map';
+  sketch.setAttribute('aria-hidden', 'true');
+  for (const row of [...plan.terrain].reverse()) for (const terrain of row) {
+    const cell = document.createElement('i');
+    cell.className = terrain;
+    sketch.append(cell);
+  }
+  return sketch;
+}
+function terrainSummary(plan: HordePlan): string {
+  const count = (terrain: string) => plan.terrain.flat().filter(t => t === terrain).length;
+  const woods = count('woods'), hills = count('hill');
+  const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'Open field';
+}
+function showHordeRoutes() {
+  if (!horde) return;
+  hordeCamp.dataset.screen = 'route';
+  document.getElementById('horde-choice')!.textContent = `Choose your next battle → Wave ${horde.wave}`;
+  const cards = document.getElementById('horde-cards')!;
+  cards.replaceChildren(...chooseHordeRoutes().map(plan => {
+    const army = HORDE_ARMIES[plan.army];
+    const button = document.createElement('button');
+    button.classList.add('route-card');
+    if (plan.forced) button.classList.add('forced-card');
+    const title = document.createElement('strong'); title.textContent = army.title;
+    const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
+    button.append(title, terrainSketch(plan), description);
+    if (plan.forced) {
+      const spoils = document.createElement('em');
+      spoils.textContent = `Forced march: +${FORCED_MARCH_REGIMENTS} enemy regiments · Spoils: double XP and an extra recruit`;
+      button.append(spoils);
+    }
+    button.onclick = () => {
+      if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
+      horde = chooseHordeRoute(horde, plan);
       hordeCamp.close();
       startBattle(createHordeBattle(horde));
       draw();
     };
     return button;
   }));
-  document.getElementById('horde-leave')!.textContent = 'End run';
-  hordeCamp.showModal();
+  (cards.firstElementChild as HTMLElement | null)?.focus();
 }
 function showHordeFinal(cleared: number) {
   const newBest = cleared > bestHordeScore;
@@ -651,6 +698,8 @@ function showHordeFinal(cleared: number) {
 }
 document.getElementById('horde-leave')!.onclick = () => {
   if (horde && hordeCamp.dataset.screen === 'reward') { showHordeFinal(horde.wave); return; }
+  // The upgrade already advanced the wave counter.
+  if (horde && hordeCamp.dataset.screen === 'route') { showHordeFinal(horde.wave - 1); return; }
   hordeCamp.close(); horde = null;
   state = createInitialState(); lastEvent = null;
   clearSelection(); draw();
@@ -1102,7 +1151,8 @@ function handleAction(action: GameAction) {
       if (idx != null && onlineMode) void hostOnline(idx);
       else if (idx != null) {
         horde = null;
-        startBattle(createDeploymentState(SCENARIOS[idx]!));
+        // Local battles vary the ground; online battles keep the classic field both sides verify.
+        startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
       }
     }
     draw();
