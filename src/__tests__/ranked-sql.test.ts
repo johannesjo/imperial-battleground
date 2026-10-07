@@ -59,7 +59,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
