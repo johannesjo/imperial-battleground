@@ -50,6 +50,22 @@ const RANK_TITLES: ReadonlyArray<readonly [number, string]> = [
 export function rankTitle(rating: number): string {
   return RANK_TITLES.find(([min]) => rating >= min)?.[1] ?? 'Recruit';
 }
+/** The next title up and how many points it needs, or null for a Marshal. */
+export function nextRank(rating: number): { title: string; needed: number } | null {
+  const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
+  return next ? { title: next[1], needed: next[0] - rating } : null;
+}
+
+/** Compact relative time for result lists: "just now", "5 min ago", "3 h ago", "2 d ago", then a date. */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60000);
+  if (!Number.isFinite(minutes)) return '';
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  if (minutes < 30 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 /** "+16", "−12" (typographic minus) or "±0". */
 export function formatDelta(delta: number): string {
@@ -73,9 +89,15 @@ export function battleStateLabel(battle: RankedBattle): string {
   }
 }
 
+/** How a rated battle ended, from this player's side. */
+export function resultHeadline(result: Pick<RankedResult, 'won' | 'reason'>): string {
+  if (result.reason === 'resign') return result.won ? 'Won by resignation' : 'Resigned';
+  if (result.reason === 'timeout') return result.won ? 'Won on time' : 'Lost on time';
+  return result.won ? 'Victory' : 'Defeat';
+}
+export const FORMER_OPPONENT = 'a former commander';
 export function resultLabel(result: RankedResult): string {
-  const how = result.reason === 'resign' ? (result.won ? ' by resignation' : ' · resigned') : result.reason === 'timeout' ? ' on time' : '';
-  return `${result.won ? 'Victory' : 'Defeat'}${how} vs ${result.opponent ?? 'a former commander'} · ${formatDelta(result.delta)}`;
+  return `${resultHeadline(result)} vs ${result.opponent ?? FORMER_OPPONENT} · ${formatDelta(result.delta)}`;
 }
 
 export function profileSummary(profile: RankedProfile): string {
@@ -129,10 +151,11 @@ const IDLE_RULE = 'An idle turn is a loss after 14 days.';
 /** The line above the command panel during a ranked battle. */
 export function rankedBattleNote(view: RankedBattleView | null): { text: string; tone: 'win' | 'loss' | null } {
   if (view?.result) {
-    const { won, delta, rating, rank } = view.result;
-    return { tone: won ? 'win' : 'loss',
-      text: `${won ? 'Victory' : 'Defeat'} · ${formatDelta(delta)} Elo · now ${rating} (${rankTitle(rating)}${rank ? `, #${rank}` : ''})` };
+    const { delta, rating, rank } = view.result;
+    return { tone: view.result.won ? 'win' : 'loss',
+      text: `${resultHeadline(view.result)} · ${formatDelta(delta)} Elo · now ${rating} (${rankTitle(rating)}${rank ? `, #${rank}` : ''})` };
   }
+  if (view?.status === 'abandoned') return { tone: null, text: 'Ranked · This battle was abandoned and is not rated.' };
   const opponent = view?.opponent;
   if (!opponent) return { tone: null, text: `Ranked · Wins and losses affect Elo. ${IDLE_RULE}` };
   const stakes = view.stakes ? ` · Win ${formatDelta(view.stakes.win)} / Loss ${formatDelta(view.stakes.loss)}` : '';

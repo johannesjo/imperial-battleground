@@ -1567,6 +1567,8 @@ const rankedMenu = setupRankedMenu(() => {
   hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
 }, id => joinOnline(id, true));
 void rankedMenu.check();
+// Coming back to the app is when an opponent's move is most likely to be waiting.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) void rankedMenu.check(); });
 const sharedMatch = matchIdFromUrl();
 if (sharedMatch) {
   if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open(sharedMatch);

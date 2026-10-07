@@ -1,7 +1,47 @@
 import { Capacitor } from '@capacitor/core';
-import { battleStateLabel, getRankedClient, opponentLabel, profileSummary, rankedAvailable, rankedInviteId, rankedRequest, rankTitle, resultLabel, signInRanked } from './ranked';
-import type { RankedAccount, RankedLeaderboard, RankedProfile } from './ranked';
+import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRank, profileSummary, rankedAvailable, rankedInviteId, rankedRequest, rankTitle, resultHeadline, signInRanked, timeAgo } from './ranked';
+import type { RankedAccount, RankedBattle, RankedLeaderboard, RankedProfile, RankedResult } from './ranked';
 import { SCENARIOS } from './types';
+
+type Child = Node | string;
+function el(tag: string, className: string | null, ...children: Child[]): HTMLElement {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
+/** Player names come from Play Games: always text, isolated so right-to-left names don't reorder the line. */
+const name = (text: string) => el('bdi', null, text);
+const mapName = (scenario: number | null) => scenario === null ? null : SCENARIOS[scenario]?.name ?? 'Battle';
+
+export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElement {
+  const opponent = battle.opponent;
+  const who: Child[] = opponent ? ['vs ', name(opponent.display_name), ` · ${rankTitle(opponent.rating)} ${opponent.rating}`] : ['Open invite · code ', battle.id];
+  const details = [mapName(battle.scenario), battle.state && !battle.deploying && battle.state !== 'invite' && battle.turn_count !== undefined ? `turn ${battle.turn_count + 1}` : null, opponent ? battle.id : null]
+    .filter(Boolean).join(' · ');
+  const button = el('button', battle.state === 'your_turn' ? 'ranked-row ranked-your-turn' : 'ranked-row',
+    el('span', 'ranked-main', el('strong', null, battleStateLabel(battle)), el('small', null, ...who), el('small', null, details)),
+    el('span', 'ranked-side', battle.state === 'your_turn' ? 'Play' : 'Open'));
+  button.onclick = onOpen;
+  return el('li', null, button);
+}
+
+export function resultItem(result: RankedResult): HTMLElement {
+  const when = [mapName(result.scenario), timeAgo(result.finished_at)].filter(Boolean).join(' · ');
+  return el('li', `ranked-row ${result.won ? 'ranked-win' : 'ranked-loss'}`,
+    el('span', 'ranked-main', el('span', null, `${resultHeadline(result)} vs `, result.opponent ? name(result.opponent) : FORMER_OPPONENT), el('small', null, when)),
+    el('span', 'ranked-side', formatDelta(result.delta)));
+}
+
+export function ladderItem(player: RankedProfile): HTMLElement {
+  const record = [rankTitle(player.rating), `${player.wins}W ${player.losses}L`, player.provisional ? 'provisional' : null].filter(Boolean).join(' · ');
+  const row = el('li', player.you ? 'ranked-row ranked-you' : 'ranked-row',
+    el('span', 'ranked-place', player.rank ? `#${player.rank}` : '–'),
+    el('span', 'ranked-main', el('span', null, name(player.display_name), player.you ? ' (you)' : ''), el('small', null, record)),
+    el('span', 'ranked-side', String(player.rating)));
+  if (player.you) row.setAttribute('aria-current', 'true');
+  return row;
+}
 
 /** Ranked account controls only appear in the mode menu, never during an active battle. */
 export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Promise<void>) {
@@ -19,8 +59,10 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   const history = document.getElementById('ranked-history')!;
   const board = document.getElementById('ranked-leaderboard')!;
   const buttonLabel = button.textContent ?? '';
+  const rules = document.getElementById('ranked-rules') as HTMLDetailsElement;
   let busy = false;
   let available = false;
+  let signedIn: boolean | null = null;
   let profile: RankedProfile | null = null;
   let pendingInvite: string | null = null;
 
@@ -29,16 +71,15 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     create.hidden = join.hidden = invite.hidden = remove.hidden = signOut.hidden = !profile;
     signIn.hidden = !!profile || !available;
     document.getElementById('ranked-details')!.hidden = !profile;
+    // Explain the rules before sign-in; afterwards the player's own standing comes first.
+    if (signedIn !== !!profile) rules.open = !profile;
+    signedIn = !!profile;
     account.replaceChildren();
     if (!profile) return;
-    const name = document.createElement('strong');
-    name.textContent = profile.display_name;
-    account.append(name, document.createElement('br'), profileSummary(profile));
-    if (profile.provisional) {
-      const note = document.createElement('small');
-      note.textContent = `Provisional rating: your first 10 battles move it faster (${profile.games}/10 played).`;
-      account.append(document.createElement('br'), note);
-    }
+    account.append(el('strong', null, name(profile.display_name)), el('span', null, profileSummary(profile)));
+    const next = nextRank(profile.rating);
+    if (next) account.append(el('small', null, `${next.needed} Elo to ${next.title}`));
+    if (profile.provisional) account.append(el('small', null, `Provisional rating: your first 10 rated battles move it faster (${profile.games}/10 played).`));
   }
   function clear() {
     profile = null;
@@ -49,12 +90,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   function showWaiting(count: number) {
     button.textContent = count ? `${buttonLabel} · ${count} awaiting you` : buttonLabel;
   }
-  function item(text: string, className?: string) {
-    const li = document.createElement('li');
-    li.textContent = text;
-    if (className) li.className = className;
-    return li;
-  }
+  const empty = (text: string) => el('li', 'ranked-empty', text);
   async function run(work: () => Promise<void>) {
     if (busy) return;
     busy = true; controls(); status.textContent = 'Connecting…';
@@ -68,30 +104,17 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     if (!profile) { showWaiting(0); return; }
     showWaiting(result.matches.filter(battle => battle.state === 'your_turn').length);
-    if (!result.matches.length) list.append(item('No battles in progress. Invite an opponent to start one.'));
+    if (!result.matches.length) list.append(empty('No battles in progress. Invite an opponent to start one.'));
     for (const battle of result.matches) {
-      const li = document.createElement('li');
-      const resume = document.createElement('button');
-      const scenario = SCENARIOS[battle.scenario];
-      const title = document.createElement('strong');
-      title.textContent = battleStateLabel(battle);
-      resume.append(title, document.createElement('br'), `${opponentLabel(battle.opponent)} · ${scenario?.name ?? 'Battle'} · ${battle.id}`);
-      if (battle.state === 'your_turn') resume.className = 'ranked-your-turn';
-      resume.onclick = () => { void run(async () => { dialog.close(); await onJoin(battle.id); }); };
-      li.append(resume); list.append(li);
+      list.append(battleItem(battle, () => { void run(async () => { dialog.close(); await onJoin(battle.id); }); }));
     }
-    for (const entry of result.history ?? []) {
-      const map = entry.scenario === null ? '' : ` · ${SCENARIOS[entry.scenario]?.name ?? 'Battle'}`;
-      history.append(item(`${resultLabel(entry)}${map}`, entry.won ? 'ranked-win' : 'ranked-loss'));
-    }
-    if (!result.history?.length) history.append(item('No rated battles yet.'));
+    for (const entry of result.history ?? []) history.append(resultItem(entry));
+    if (!result.history?.length) history.append(empty('No rated battles yet.'));
     const { players, you } = await rankedRequest<RankedLeaderboard>('leaderboard');
-    if (!players.length) board.append(item('Complete a ranked battle to join the leaderboard.'));
-    const row = (player: RankedProfile) => item(`${player.rank ? `#${player.rank} ` : ''}${player.display_name} — ${rankTitle(player.rating)} · ${player.rating} Elo (${player.wins}W ${player.losses}L)${player.provisional ? ' · provisional' : ''}`,
-      player.you ? 'ranked-you' : undefined);
-    for (const player of players) board.append(row(player));
+    if (!players.length) board.append(empty('Complete a ranked battle to join the leaderboard.'));
+    for (const player of players) board.append(ladderItem(player));
     // Players outside the top 100 still see their own standing below it.
-    if (you?.rank && !players.some(player => player.you)) board.append(item('…'), row(you));
+    if (you?.rank && !players.some(player => player.you)) board.append(el('li', 'ranked-empty', '…'), ladderItem(you));
   }
   async function open(id?: string) {
     pendingInvite = id ?? null;
