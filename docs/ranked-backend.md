@@ -83,7 +83,13 @@ Remaining advisor warnings are by design or not ours:
 - **`cron` tables:** these belong to Supabase.
 - **Project-wide auth setting:** leaked-password protection is off. Neither game uses password sign-in.
 
-The deployed `ib-ranked` function is still the previous version, which works with the new schema; deploy the current one to enable `match` and the new `me`/`leaderboard` responses.
+**`ib-ranked` version 3 deployed** through the connector, with `verify_jwt` still on. It is the repository's `index.ts` bundled with `referee.js` into one file, as before (`bun build supabase/functions/ib-ranked/index.ts --target=browser --external 'npm:*'`).
+
+The deployed file was downloaded and diffed against that local bundle:
+- The referee and every handler are byte-identical.
+- The only differences are four local identifiers renamed by the bundler that built the original (`error2`, `d2`, `match2`). They behave the same.
+
+This sandbox could not call the endpoint over the network, so an authenticated end-to-end request is still untested.
 
 The reviewed ranked migration is applied to Supabase project `puoxmqovckvfoqyihasl` (shared with 7 Seconds). The `ib-ranked` Edge Function is deployed at `https://puoxmqovckvfoqyihasl.supabase.co/functions/v1/ib-ranked`, using a single bundled entry point containing the reviewed referee and endpoint code. `PGS_APP_ID=609835599815` is configured. OAuth Web client ID/secret and the Google authentication provider remain pending Google Cloud account setup; the existing Google provider is disabled with no client IDs configured. Anonymous sign-ins remain enabled. `pg_cron` is enabled and the existing `ib-expire-abandoned-matches` job is active at `17 * * * *`, calling the updated expiry function.
 
