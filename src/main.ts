@@ -688,18 +688,26 @@ function showHordeRoutes() {
     const button = document.createElement('button');
     if (plan.forced) button.classList.add('forced-card');
     const title = document.createElement('strong'); title.textContent = army.title;
-    const description = document.createElement('span'); description.textContent = `${army.description} ${terrainSummary(plan)}.`;
-    const spoils = document.createElement('b'); spoils.textContent = `Spoils: ${army.spoils}`;
+    const description = document.createElement('span'); description.textContent = army.description;
     const visuals = document.createElement('div'); visuals.className = 'route-visuals';
     visuals.append(enemyArt(plan.army), terrainSketch(plan));
-    button.append(visuals, title, description, spoils);
+    // Labelled rows read faster than a run of sentences.
+    const facts = document.createElement('dl');
+    const fact = (label: string, text: string, className?: string) => {
+      const term = document.createElement('dt'), detail = document.createElement('dd');
+      term.textContent = label; detail.textContent = text;
+      if (className) term.className = detail.className = className;
+      facts.append(term, detail);
+    };
+    fact('Ground', terrainSummary(plan));
+    if (!isFinalWave(run)) fact('Spoils', army.spoils);
     if (plan.forced) {
-      const march = document.createElement('em');
-      march.textContent = isFinalWave(run)
-        ? `Final wave: +${forcedMarchRegiments(run.wave) + FINAL_WAVE_REGIMENTS} enemy regiments · every regiment a Veteran`
-        : `Forced march: +${forcedMarchRegiments(run.wave)} enemy regiment${forcedMarchRegiments(run.wave) === 1 ? '' : 's'} · +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`;
-      button.append(march);
+      const regiments = forcedMarchRegiments(run.wave) + (isFinalWave(run) ? FINAL_WAVE_REGIMENTS : 0);
+      fact(isFinalWave(run) ? 'Final wave' : 'Forced march', isFinalWave(run)
+        ? `+${regiments} enemy regiments, every regiment a Veteran`
+        : `+${regiments} enemy regiment${regiments === 1 ? '' : 's'}, but +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`, 'forced');
     }
+    button.append(visuals, title, description, facts);
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;
       horde = chooseHordeRoute(horde, plan);
