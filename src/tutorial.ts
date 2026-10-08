@@ -26,7 +26,7 @@ export interface Guidance {
   /** Point at the player's reserve strip. */
   readonly reserve?: boolean;
   /** A control to draw attention to. */
-  readonly control?: 'launch' | 'move' | 'end' | 'undo';
+  readonly control?: 'launch' | 'move' | 'end' | 'undo' | 'restart';
 }
 
 /** One drill of the guided tutorial: a small battlefield, what to do on it, and how to tell it is done. */
@@ -95,15 +95,19 @@ function canJoin(state: GameState, entry: Entry, target: Position): boolean {
 }
 
 const END_TURN = 'Press END TURN: Red holds still, and your regiments get fresh orders.';
+const RESTART: Guidance = { text: 'This drill has gone off script. Press Restart to set it up again.', control: 'restart' };
 
 /** Walks the player through one coordinated assault: target, choose attackers, launch, and recover from mistakes. */
 function assaultSteps(view: TutorialView, target: Position, crew: Entry[], launchNote = ''): Guidance {
   const { state, selected } = view;
+  if (!hasEnemy(state, target)) return { ...RESTART, text: `The enemy has left ${name(target)}. Press Restart to set the drill up again.` };
   if (state.actionPoints === 0) return { text: `Out of attack orders. ${END_TURN}`, control: 'end' };
   const spent = crew.filter(e => e.unit.hasAttacked);
   if (spent.length) return { text: `${describe(spent).replace(/^your/, 'Your')} already attacked this turn. ${END_TURN}`, control: 'end' };
-  const stranded = crew.filter(e => e.unit.hasMoved && !canJoin(state, e, target));
+  const blocked = crew.filter(e => !canJoin(state, e, target));
+  const stranded = blocked.filter(e => e.unit.hasMoved);
   if (stranded.length) return { text: `${describe(stranded).replace(/^your/, 'Your')} moved and can no longer attack ${name(target)} this turn. Press Undo to take the move back.`, control: 'undo' };
+  if (blocked.length) return { ...RESTART, text: `${describe(blocked).replace(/^your/, 'Your')} cannot reach ${name(target)} from there. Press Restart to set the drill up again.` };
   if (!same(view.target, target)) return { text: `Tap the enemy on ${name(target)} to target ${selected.length ? 'them' : 'them for an assault'}.`, tiles: [target] };
   const missing = crew.filter(e => !selected.includes(e.unit.id));
   if (missing.length) {
@@ -115,12 +119,13 @@ function assaultSteps(view: TutorialView, target: Position, crew: Entry[], launc
 
 /** Walks the player through selecting one regiment and marching it to a tile. */
 function marchSteps(view: TutorialView, mover: Entry, to: Position, verb = 'march'): Guidance {
+  if (!getValidMoves(view.state, mover.unit, mover.at).some(p => same(p, to))) return RESTART;
   if (!view.selected.includes(mover.unit.id)) return { text: `Tap your ${NAMES[mover.unit.type]} on ${name(mover.at)} to select them.`, units: [mover.unit.id] };
   if (!same(view.move, to)) return { text: `Tap ${name(to)} to preview the ${verb}.`, tiles: [to] };
   return { text: `Tap ${name(to)} again, or press MOVE HERE, to ${verb}.`, tiles: [to], control: 'move' };
 }
 
-const B2 = tile('B2'), A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');
+const A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');
 
 export const TUTORIAL: readonly TutorialLesson[] = [
   {
@@ -146,8 +151,8 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     done: view => blue(view.state, 'infantry').some(e => e.at.row > 0),
     guide: view => {
       const mover = blue(view.state, 'infantry')[0]!;
-      if (mover.unit.hasMoved) return { text: 'Those musketeers have marched this turn. Press Undo, then march to B2.', control: 'undo' };
-      return marchSteps(view, mover, B2);
+      if (mover.unit.hasMoved) return { text: 'Those musketeers have marched this turn. Press Undo, then march forward.', control: 'undo' };
+      return marchSteps(view, mover, { col: mover.at.col, row: mover.at.row + 1 });
     },
   },
   {
@@ -162,7 +167,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   },
   {
     title: 'Cavalry charge',
-    text: 'Cavalry are fast: they ride up to two tiles and may turn on the way. Ride exactly one tile and attack in the same turn to charge for +6 damage per rider; ride two and they cannot attack. Target an enemy one ride away and your cavalry ride and charge in a single order. Guns without musketeers or cavalry beside them take +4 damage per attacker: hunt them with your horse.',
+    text: 'Cavalry are fast: they ride up to two tiles and may turn on the way. Ride exactly one tile and attack in the same turn to charge for +6 damage per rider; ride two and they cannot attack. Target an enemy one ride away and your cavalry ride and charge in a single order. Guns with no musketeers or cavalry on their tile take +4 damage per attacking musketeer or rider: hunt them with your horse.',
     task: 'Charge the Red guns on A3 with your cavalry.',
     success: 'Charge! 16 + 6 per rider, and unscreened guns take +4 more per figure.',
     picture: { regiments: [{ type: 'cavalry' }], badge: '+6 ⚔' },
@@ -188,7 +193,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     title: 'Flanking',
     text: 'Attack one target from several tiles at once to overwhelm it. From two tiles every shot deals +10 damage; from three tiles, +20. A coordinated assault still costs just one order, so gather your regiments before you strike. When an assault empties a tile, attackers next to it may advance into it.',
     task: 'Assault B3 from A3, B2 and C3 at once.',
-    success: 'Surrounded! Three tiles gave +20 per shot, all for a single order.',
+    success: 'Flanked! Two tiles add +10 per shot and three add +20, all for a single order.',
     picture: { regiments: [{ type: 'infantry' }, { type: 'infantry' }, { type: 'infantry' }], badge: '+20' },
     setup: () => drillField([
       ['infantry', 1, 2, 'A3'], ['infantry', 1, 2, 'B2'], ['infantry', 1, 2, 'C3'],
@@ -246,6 +251,13 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     guide: view => {
       const { state } = view;
       if (hasEnemy(state, B3)) return assaultSteps(view, B3, blue(state), 'Three tiles and three troop types: both bonuses. ');
+      if (hasEnemy(state, B4) && blue(state, 'infantry', 'cavalry').some(e => distance(e.at, B4) === 1)) {
+        // The defenders fell back onto their flag: drive them off it before marching in.
+        const crew = blue(state).filter(e => canJoin(state, e, B4));
+        if (!crew.length || state.actionPoints === 0) return { text: `Red fell back onto its flag. ${END_TURN}`, control: 'end' };
+        const step = assaultSteps(view, B4, crew);
+        return step.control === 'restart' ? step : { ...step, text: `Red fell back onto its flag: drive them off it. ${step.text}` };
+      }
       const onB3 = blue(state).filter(e => same(e.at, B3));
       const ready = onB3.find(e => getValidMoves(state, e.unit, e.at).some(p => same(p, B4)));
       if (ready) return marchSteps(view, ready, B4, 'take the flag');
@@ -254,7 +266,9 @@ export const TUTORIAL: readonly TutorialLesson[] = [
       const chosen = advancers.find(e => view.selected.includes(e.unit.id));
       if (chosen) return marchSteps(view, chosen, B3, 'advance');
       if (advancers.length) return { text: `B3 is clear! Tap ${describe(advancers)} to advance into the gap.`, units: advancers.map(e => e.unit.id) };
-      const marcher = blue(state, 'infantry', 'cavalry').find(e => getValidMoves(state, e.unit, e.at).some(p => same(p, B3)));
+      // Whoever the player already picked may march into the gap; otherwise suggest the first that can.
+      const marchers = blue(state, 'infantry', 'cavalry').filter(e => getValidMoves(state, e.unit, e.at).some(p => same(p, B3)));
+      const marcher = marchers.find(e => view.selected.includes(e.unit.id)) ?? marchers[0];
       if (marcher) return marchSteps(view, marcher, B3, 'march into the gap');
       return { text: `March onto the flag at B4. ${END_TURN}`, tiles: [B4], control: 'end' };
     },

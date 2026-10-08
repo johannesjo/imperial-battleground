@@ -152,6 +152,55 @@ describe('tutorial drills', () => {
     expect(guide(title, view({ ...won, winner: 1 })).done).toBe(true);
   });
 
+  test('a march that strays and then ends the turn is guided forward from where it stands', () => {
+    const state = lesson('March').setup();
+    const id = ids(state, 'B1')[0]!;
+    const next = passEnemyTurn(moveUnit(state, id, tile('B1'), tile('A1')));
+    expect(guide('March', view(next, { selected: [id] })).tiles).toEqual([tile('A2')]);
+  });
+
+  test('a regiment moved out of range and past Undo is sent to Restart', () => {
+    const state = lesson('Field guns').setup();
+    const next = passEnemyTurn(moveUnit(state, ids(state, 'B1')[0]!, tile('B1'), tile('A1')));
+    expect(guide('Field guns', view(next, { target: tile('B3') }))).toMatchObject({ control: 'restart' });
+  });
+
+  test('a target that fell back is never chased on an empty tile', () => {
+    const start = lesson('Combined arms').setup();
+    const guns = assault(start, ['B1'], 'B3');
+    expect(getSquare(guns.state, tile('B3'))!.units).toHaveLength(0);
+    expect(guide('Combined arms', view(guns.state, { attacks: [guns.attackResult] }))).toMatchObject({ done: false, control: 'restart' });
+  });
+
+  test('a two-tile flank also completes the flanking drill', () => {
+    const { state, attackResult } = assault(lesson('Flanking').setup(), ['A3', 'B2'], 'B3');
+    expect(attackResult.bonuses).toContain('flanking-2');
+    expect(guide('Flanking', view(state, { attacks: [attackResult] })).done).toBe(true);
+  });
+
+  test('when the flag guard falls back onto the flag, the final drill can still be won', () => {
+    const title = 'Take the flag';
+    const start = lesson(title).setup();
+    const guns = assault(start, ['B1'], 'B3');
+    expect(getSquare(guns.state, tile('B4'))!.units.some(u => u.owner === 2)).toBe(true);
+    // Nobody stands next to the flag yet: march the musketeers into the gap.
+    const musketeers = ids(start, 'A3')[0]!;
+    expect(guide(title, view(guns.state, { selected: [musketeers] })).tiles).toEqual([tile('B3')]);
+    let state = passEnemyTurn(moveUnit(guns.state, musketeers, tile('A3'), tile('B3')));
+    // Now drive them off the flag, then take it.
+    const g = guide(title, view(state));
+    expect(g.tiles).toEqual([tile('B4')]);
+    expect(g.text).toContain('fell back onto its flag');
+    for (let turn = 0; turn < 4 && getSquare(state, tile('B4'))!.units.some(u => u.owner === 2); turn++) {
+      const from = [tile('B3'), tile('B1')].filter(p => getSquare(state, p)!.units.some(u => u.owner === 1 && !u.hasAttacked));
+      state = attackSquare(state, from, tile('B4'), ids(state, 'B3', 'B1')).state;
+      if (getSquare(state, tile('B4'))!.units.some(u => u.owner === 2)) state = passEnemyTurn(state);
+    }
+    const winner = getSquare(state, tile('B3'))!.units.find(u => u.owner === 1 && u.advance)!;
+    expect(guide(title, view(state, { selected: [winner.id] })).tiles).toEqual([tile('B4')]);
+    expect(checkWinCondition(moveUnit(state, winner.id, tile('B3'), tile('B4')))).toBe(1);
+  });
+
   test('running out of orders points at End turn', () => {
     const state = { ...lesson('Flanking').setup(), actionPoints: 0 };
     expect(guide('Flanking', view(state))).toMatchObject({ control: 'end' });
