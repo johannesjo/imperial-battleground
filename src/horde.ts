@@ -20,21 +20,20 @@ export interface HordeArmy {
   readonly description: string;
   /** Regiment types repeat in this order as the enemy army grows. */
   readonly pattern: readonly UnitType[];
-  /** What victory over this army brings, shown before the battle is chosen. */
-  readonly spoils: string;
+  /** Extra spoils of victory over this army, on top of the usual recruit and XP. */
   readonly captured?: UnitType;
   readonly experience?: number;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of foot, horse and guns.',
-    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'], spoils: 'None: a straight fight' },
+    pattern: ['infantry', 'cavalry', 'artillery', 'infantry'] },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders that hunt exposed guns and flanks.',
-    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], spoils: 'A captured cavalry regiment joins', captured: 'cavalry' },
+    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], captured: 'cavalry' },
   battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin infantry screen.',
-    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], spoils: 'A captured field gun joins', captured: 'artillery' },
+    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns, little support.',
-    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], spoils: '+1 extra XP for deployed survivors', experience: 1 },
+    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
 };
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
@@ -55,6 +54,9 @@ const FORCED_MARCH_REGIMENTS = 2;
 const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0)
   + (wave >= HORDE_FINAL_WAVE ? FINAL_WAVE_REGIMENTS : 0));
 
+/** Enemy regiments in the plan's battle. */
+export const hordeEnemyRegiments = (run: HordeRun, plan: HordePlan) => enemyRegiments(run.wave, plan.forced);
+
 export const hordeWaveName = (wave: number) => wave >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${wave}`;
 
 /** Extra enemy regiments a forced march would bring this wave; none once the enemy is at full strength. */
@@ -65,6 +67,18 @@ export function forcedMarchRegiments(wave: number): number {
 /** Experience for each deployed survivor of the plan's battle. */
 export function hordeExperience(plan: HordePlan | undefined): number {
   return 1 + (plan?.forced ? 1 : 0) + (plan ? HORDE_ARMIES[plan.army].experience ?? 0 : 0);
+}
+
+/** Fresh regiments joining after a victory; a forced march brings a second. */
+const hordeRecruits = (plan: HordePlan | undefined) => plan?.forced ? 2 : 1;
+
+const SPOIL_NAMES: Record<UnitType, string> = { infantry: 'infantry regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+
+/** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance. */
+export function hordeSpoils(plan: HordePlan): string[] {
+  const recruits = hordeRecruits(plan), captured = HORDE_ARMIES[plan.army].captured;
+  return [`+${recruits} fresh regiment${recruits === 1 ? '' : 's'}`, ...captured ? [`+1 captured ${SPOIL_NAMES[captured]}`] : [],
+    `+${hordeExperience(plan)} XP per deployed survivor`];
 }
 
 export interface HordeCard {
@@ -170,7 +184,7 @@ export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRu
   });
   const lost = run.army.filter(original => !surviving.has(original.id));
   const captured = run.plan && HORDE_ARMIES[run.plan.army].captured;
-  const joining = [...Array.from({ length: run.plan?.forced ? 2 : 1 }, (_, i) => lost[i]?.type ?? 'infantry'), ...captured ? [captured] : []];
+  const joining = [...Array.from({ length: hordeRecruits(run.plan) }, (_, i) => lost[i]?.type ?? 'infantry'), ...captured ? [captured] : []];
   return { ...run, army: [...army, ...joining.slice(0, Math.max(0, 24 - army.length)).map(type => recruit(run, type))] };
 }
 

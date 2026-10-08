@@ -23,7 +23,7 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, FINAL_WAVE_REGIMENTS } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, HORDE_ARMIES, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName } from './horde';
 import type { HordePlan, HordeRun } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -412,7 +412,10 @@ function updateArmyPanel() {
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
     button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
-    if (horde) button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP) · +${troopPowerBonus(unit)} power`;
+    if (horde) {
+      const bonus = troopPowerBonus(unit);
+      button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP)${bonus ? ` · +${bonus} damage` : ''}`;
+    }
     button.dataset.ready = String(orders.length > 0);
     button.title = selectionFeedback(state, [unit], [position], reserve).summary;
     button.setAttribute('aria-pressed', String(selected));
@@ -627,7 +630,8 @@ function showHordeCamp() {
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
-  const recruited = reinforcements.map(unit => `+1 ${UNIT_NAMES[unit.type].toLowerCase()}`).join(' · ');
+  const recruited = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
+    .filter(([, count]) => count).map(([type, count]) => `+${count} ${UNIT_NAMES[type].toLowerCase()}`).join(' · ');
   document.getElementById('horde-summary')!.textContent = `Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
@@ -636,7 +640,8 @@ function showHordeCamp() {
   const report = document.getElementById('horde-report')!;
   report.hidden = !promotions.length;
   report.textContent = promotions.length
-    ? `${promotions.length} promotion${promotions.length === 1 ? '' : 's'} · ${promotions.filter(u => troopRank(u) === 'Veteran').length} Veteran · ${promotions.filter(u => troopRank(u) === 'Elite').length} Elite`
+    ? `Promoted: ${(['Veteran', 'Elite'] as const).map(rank => [rank, promotions.filter(u => troopRank(u) === rank).length] as const)
+      .filter(([, count]) => count).map(([rank, count]) => `${count} ${rank}`).join(' · ')}`
     : '';
   document.getElementById('horde-choice')!.textContent = `Choose an upgrade → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
   const cards = document.getElementById('horde-cards')!;
@@ -703,13 +708,11 @@ function showHordeRoutes() {
       facts.append(term, detail);
     };
     fact('Ground', terrainSummary(plan));
-    if (!isFinalWave(run)) fact('Spoils', army.spoils);
-    if (plan.forced) {
-      const regiments = forcedMarchRegiments(run.wave) + (isFinalWave(run) ? FINAL_WAVE_REGIMENTS : 0);
-      fact(isFinalWave(run) ? 'Final wave' : 'Forced march', isFinalWave(run)
-        ? `+${regiments} enemy regiments, every regiment a Veteran`
-        : `+${regiments} enemy regiment${regiments === 1 ? '' : 's'}, but +1 XP${run.army.length < 24 ? ' and an extra recruit' : ''}`, 'forced');
-    }
+    // Each row states its numbers outright; the orange edge alone marks the forced march.
+    const enemies = hordeEnemyRegiments(run, plan), extra = forcedMarchRegiments(run.wave);
+    fact('Enemy', isFinalWave(run) ? `${enemies} regiments, all Veterans`
+      : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);
+    fact('You gain', isFinalWave(run) ? 'Victory: the run is won' : hordeSpoils(plan).join('\n'));
     button.append(visuals, title, description, facts);
     button.onclick = () => {
       if (!horde || !hordeCamp.open || hordeCamp.dataset.screen !== 'route') return;

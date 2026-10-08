@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, hordeEnemyRegiments, hordeSpoils, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow, Unit } from '../types';
 import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
@@ -346,5 +346,15 @@ describe('horde battle plans', () => {
     const line = won('line');
     expect(line.next.army.find(unit => unit.id === line.deployedId)?.experience).toBe(1);
     for (const army of ['line', 'cavalry', 'battery', 'columns'] as const) expect(chooseHordeCards(won(army).next, () => 0)).toHaveLength(3);
+  });
+
+  test('route cards list every gain and the enemy size as plain numbers', () => {
+    const run = startHorde(), terrain = run.plan!.terrain;
+    expect(hordeSpoils({ army: 'line', terrain })).toEqual(['+1 fresh regiment', '+1 XP per deployed survivor']);
+    expect(hordeSpoils({ army: 'battery', terrain, forced: true }))
+      .toEqual(['+2 fresh regiments', '+1 captured field gun', '+2 XP per deployed survivor']);
+    expect(hordeSpoils({ army: 'columns', terrain })).toEqual(['+1 fresh regiment', '+2 XP per deployed survivor']);
+    const forced = { army: 'line', terrain, forced: true } as const;
+    expect(createHordeBattle(chooseHordeRoute(run, forced)).p2Reserve).toHaveLength(hordeEnemyRegiments(run, forced));
   });
 });
