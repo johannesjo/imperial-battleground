@@ -313,7 +313,7 @@
     #ranked-dialog a { color: #eed6a1; }
     #ranked-intro { list-style: none; display: grid; gap: 8px; margin-bottom: 16px; }
     #ranked-intro li { position: relative; padding: 10px 12px 10px 38px; border-radius: 6px; border: 1px solid #b7bd9120; background: #080f0d40; }
-    #ranked-intro li::before { content: '◆'; position: absolute; left: 14px; top: 11px; color: var(--brass); font-size: 11px; }
+    #ranked-intro li::before { content: '◆' / ''; position: absolute; left: 14px; top: 11px; color: var(--brass); font-size: 11px; }
     #ranked-intro strong { display: block; font: 700 14px Cinzel, serif; color: #f0deb2; }
     #ranked-intro span { display: block; font-size: 12px; color: #aeb7a6; }
     #ranked-dialog .ranked-primary { width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 15px; font-weight: 700; letter-spacing: .3px;
@@ -356,6 +356,7 @@
     #ranked-dialog button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
     #ranked-dialog button.ranked-row .ranked-side::after { content: ' ›'; font-size: 15px; }
     #ranked-dialog button.ranked-your-turn { border-color: #e6c36a; background: linear-gradient(110deg, #5c4f2d, #26302299); box-shadow: inset 3px 0 0 #e6c36a, 0 0 16px #e6c36a1f; }
+    #ranked-dialog button.ranked-your-turn:hover:not(:disabled) { background: linear-gradient(110deg, #6b5c34, #2e3a2999); box-shadow: inset 3px 0 0 #f0d79d, 0 0 20px #e6c36a33; }
     #ranked-dialog button.ranked-your-turn strong { color: #ffe1a0; }
     #ranked-dialog button.ranked-your-turn .ranked-side { padding: 5px 12px; border-radius: 999px; background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; font-size: 13px; }
     #ranked-dialog button.ranked-your-turn .ranked-side::after { content: none; }
@@ -371,13 +372,13 @@
     #ranked-leaderboard li[data-place="2"] .ranked-place { color: #1d2224; background: linear-gradient(135deg, #eef2f4, #9aa4a8); border-color: #eef2f4; }
     #ranked-leaderboard li[data-place="3"] .ranked-place { color: #2a1a10; background: linear-gradient(135deg, #f0b98a, #a2643a); border-color: #f0b98a; }
     #ranked-leaderboard .ranked-side { color: #f0deb2; }
-    #ranked-leaderboard .ranked-side small { margin-left: 3px; font-size: 10px; font-weight: 400; color: #8e978a; }
+    #ranked-leaderboard .ranked-side small { font-size: 10px; font-weight: 400; color: #8e978a; }
     #ranked-leaderboard li.ranked-you { border-color: #e6c36a99; background: linear-gradient(110deg, #e6c36a24, #e6c36a08); box-shadow: inset 3px 0 0 #e6c36a; }
     #ranked-leaderboard li.ranked-gap { padding: 0; border: 0; background: none; text-align: center; color: #8e978a; line-height: 1; }
     #ranked-rules { margin-top: 18px; border-top: 1px solid var(--edge); }
     #ranked-rules summary { cursor: pointer; padding: 12px 0; color: #eed6a1; font-size: 13px; list-style: none; display: flex; align-items: center; gap: 8px; }
     #ranked-rules summary::-webkit-details-marker { display: none; }
-    #ranked-rules summary::before { content: '›'; display: inline-block; width: 10px; font-size: 16px; transition: transform .16s; }
+    #ranked-rules summary::before { content: '›' / ''; display: inline-block; width: 10px; font-size: 16px; transition: transform .16s; }
     #ranked-rules[open] summary::before { transform: rotate(90deg); }
     #ranked-rules summary:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; border-radius: 3px; }
     #ranked-rules p { font-size: 12.5px; line-height: 1.55; color: #b9c0ad; }
@@ -388,7 +389,7 @@
     #ranked-manage #ranked-delete { color: #d98d7a; }
     #ranked-manage #ranked-delete:hover:not(:disabled) { color: #f0a58f; }
     @media (max-width: 560px) {
-      #ranked-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - var(--sat) - var(--sab)); }
+      #ranked-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); }
       .ranked-head, .ranked-body, .ranked-foot { padding-left: 16px; padding-right: 16px; }
       .ranked-medal { width: 64px; height: 64px; }
       .ranked-medal b { font-size: 18px; }
@@ -526,7 +527,7 @@
       <button id="ranked-create" class="ranked-primary" hidden>Invite ranked opponent</button>
       <div id="ranked-join-row" hidden>
         <input id="ranked-invite" aria-label="Ranked invite link or code" placeholder="Invite link or 6-character code" autocomplete="off" spellcheck="false">
-        <button id="ranked-join">Join</button>
+        <button id="ranked-join" aria-label="Join ranked battle">Join</button>
       </div>
       <div id="ranked-details" hidden>
         <h3>Your battles</h3>

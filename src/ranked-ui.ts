@@ -45,7 +45,7 @@ export function ladderItem(player: RankedProfile): HTMLElement {
   const row = el('li', player.you ? 'ranked-row ranked-you' : 'ranked-row',
     el('span', 'ranked-place', player.rank ? `#${player.rank}` : '–'),
     el('span', 'ranked-main', el('span', null, name(player.display_name), player.you ? ' (you)' : ''), el('small', null, record)),
-    el('span', 'ranked-side', String(player.rating), el('small', null, 'Elo')));
+    el('span', 'ranked-side', `${player.rating} `, el('small', null, 'Elo')));
   if (player.rank && player.rank <= 3) row.dataset.place = String(player.rank);
   if (player.you) row.setAttribute('aria-current', 'true');
   return row;
@@ -97,12 +97,14 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   for (const listElement of [list, history, board]) listElement.setAttribute('role', 'list'); // list-style:none drops it in WebKit
   let profile: RankedProfile | null = null;
   let pendingInvite: string | null = null;
+  // The intro waits for the first session check, so a signed-in player never sees it flash.
+  let known = false;
 
   function controls() {
     for (const control of [signIn, create, join, remove, signOut]) control.disabled = busy;
     create.hidden = joinRow.hidden = remove.hidden = signOut.hidden = !profile;
     signIn.hidden = !!profile || !available;
-    intro.hidden = !!profile;
+    intro.hidden = !!profile || (busy && !known);
     document.getElementById('ranked-details')!.hidden = !profile;
     // Explain the rules before sign-in; afterwards the player's own standing comes first.
     if (signedIn !== !!profile) rules.open = !profile;
@@ -115,6 +117,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     account.setAttribute('aria-label', `${profile.display_name}: ${profileSummary(profile)}`);
   }
   function clear() {
+    known = true;
     generation++;
     profile = null;
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
@@ -137,6 +140,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     generation++;
     const result = await rankedRequest<RankedAccount>('me');
     profile = result.profile;
+    known = true;
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     if (!profile) { showWaiting(0); return; }
     showWaiting(result.matches.filter(battle => battle.state === 'your_turn').length);
