@@ -1677,7 +1677,7 @@ function draw(syncControls = true) {
     return;
   }
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
-    renderGameOver(rc, state.winner, victoryReason(state));
+    renderGameOver(rc, state.winner, victoryReason(state), localArmy() !== null && state.winner !== localArmy());
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }

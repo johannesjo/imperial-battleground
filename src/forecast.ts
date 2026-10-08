@@ -35,7 +35,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
     if (!from) return 'Reinforcements can act next turn.';
     if (unit.advance) return 'Advance into the cleared square. It cannot attack again this turn.';
     if (unit.type !== 'cavalry') return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
-    if (distance === 2) return 'Two-square march: cavalry cannot charge this turn.';
+    if (distance === 2) return 'Two-square march: cavalry cannot attack this turn.';
     if (state.actionPoints === 0) return 'Cavalry moves one square, but no attack orders remain.';
     const targets = getValidAttacks(after, to, unit.id);
     const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';

@@ -95,7 +95,7 @@ const CARDS: readonly HordeCard[] = [
   { id: 'infantry-power', title: 'Drilled Infantry', description: '+3 damage per figure for all infantry, new recruits too.' },
   { id: 'cavalry-power', title: 'Heavy Cavalry', description: '+3 damage per figure for all cavalry, new recruits too.' },
   { id: 'artillery-power', title: 'Improved Guns', description: '+3 damage per figure for all guns, new recruits too.' },
-  { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5.' },
+  { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5 figures.' },
   { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: '2 infantry regiments join.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
   { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
@@ -103,7 +103,7 @@ const CARDS: readonly HordeCard[] = [
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
   { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure infantry regiments join. Numbers, not quality.' },
   { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
-  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at point-blank range, up from 6.` },
+  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` },
 ];
 
 /** Doctrine cards are taken once per run and recorded as a buff flag of the same name. */
@@ -153,7 +153,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
   const size = enemyRegiments(run.wave, plan.forced);
   const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
-    description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Survive the enemy army.',
+    description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Capture the enemy flag or destroy its army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   return { ...state, p1Reserve: run.army.map(rested),

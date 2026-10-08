@@ -7,7 +7,7 @@ import { canReadyDeployment } from './deployment';
 import { sortedReserve } from './game-state';
 import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
-import { coordinate } from './feedback';
+import { armyName, coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
 import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
 import {
@@ -224,7 +224,7 @@ function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y:
   ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + 18);
   ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
   ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} / ${state.maxActionPoints} ORDERS` : `TURN ${state.turnNumber}`, right, y + 18);
+  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} / ${state.maxActionPoints} ATTACKS` : `TURN ${state.turnNumber}`, right, y + 18);
 }
 
 // --- Reserve Panel ---
@@ -345,7 +345,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
     if (totalShots > 0) {
       let shotsLabel: string;
       if (lineShots > 0 && gunShots > 0) {
-        shotsLabel = `${lineShots} melee ${gunShots} art`;
+        shotsLabel = `${lineShots} line · ${gunShots} gun`;
       } else {
         shotsLabel = `${totalShots} shots`;
       }
@@ -980,7 +980,7 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
       ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const oldPose = before.get(damage.unitId)!;
       const retreated = !damage.destroyed && (Math.abs(pose.y - oldPose.y) > 0.35);
-      const text = damage.destroyed ? `−${damage.damage} LOST` : retreated ? `−${damage.damage} FALL BACK` : damage.damage ? `−${damage.damage} FIGURE${damage.damage === 1 ? '' : 'S'}` : `−${damage.healthDamage} HP`;
+      const text = damage.destroyed ? `DESTROYED` : retreated ? `−${damage.damage} FALL BACK` : damage.damage ? `−${damage.damage} FIGURE${damage.damage === 1 ? '' : 'S'}` : `−${damage.healthDamage} HP`;
       const labelY = y - pose.size * cellSize * rc.unitScale * 0.4 - impact * 10;
       const w = ctx.measureText(text).width + 8;
       ctx.fillStyle = '#231c17e8'; ctx.fillRect(x - w / 2, labelY - 9, w, 18);
@@ -1026,7 +1026,7 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
   ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? 'RESET' : 'RETREAT', buttons.retreatX + 40, buttons.y + buttons.height / 2);
+  ctx.fillText(state.phase === 'deployment' ? 'RESET' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2);
   ctx.restore();
 }
 
@@ -1060,7 +1060,7 @@ export function renderHandoff(rc: RenderContext, player: Player, message = 'Tap 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = themeFont(28, 'bold');
-  drawTextWithShadow(ctx, `Pass to Player ${player}`, width / 2, height / 2 + shieldSize * 0.5, COLORS.text, 'rgba(0,0,0,0.6)', 2);
+  drawTextWithShadow(ctx, `Pass to ${player === 1 ? 'Blue' : 'Red'}`, width / 2, height / 2 + shieldSize * 0.5, COLORS.text, 'rgba(0,0,0,0.6)', 2);
 
   ctx.font = themeFont(16);
   ctx.fillStyle = COLORS.textMuted;
@@ -1069,7 +1069,8 @@ export function renderHandoff(rc: RenderContext, player: Player, message = 'Tap 
 
 // --- Game Over Screen ---
 
-export function renderGameOver(rc: RenderContext, winner: Player, reason = ''): void {
+/** The heading reads Defeat when the only local army lost; pass-and-play always celebrates the winner. */
+export function renderGameOver(rc: RenderContext, winner: Player, reason = '', defeat = false): void {
   const { ctx, width, height } = rc;
 
   drawRadialGradientBg(ctx, width, height);
@@ -1092,12 +1093,12 @@ export function renderGameOver(rc: RenderContext, winner: Player, reason = ''): 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = themeFont(36, 'bold');
-  drawTextWithShadow(ctx, 'VICTORY', width / 2, height / 2 - 30, COLORS.textGold, 'rgba(0,0,0,0.7)', 3);
+  drawTextWithShadow(ctx, defeat ? 'DEFEAT' : 'VICTORY', width / 2, height / 2 - 30, COLORS.textGold, 'rgba(0,0,0,0.7)', 3);
   // Second shadow for depth
-  drawTextWithShadow(ctx, 'VICTORY', width / 2, height / 2 - 30, COLORS.textGold, pColor + '40', 1);
+  drawTextWithShadow(ctx, defeat ? 'DEFEAT' : 'VICTORY', width / 2, height / 2 - 30, COLORS.textGold, pColor + '40', 1);
 
   ctx.font = themeFont(22, 'bold');
-  drawTextWithShadow(ctx, `Player ${winner} Wins!`, width / 2, height / 2 + 20, pLight, 'rgba(0,0,0,0.5)', 2);
+  drawTextWithShadow(ctx, `${armyName(winner)} wins`, width / 2, height / 2 + 20, pLight, 'rgba(0,0,0,0.5)', 2);
 
   // Particle sparkle effect
   const particleCount = 12;
