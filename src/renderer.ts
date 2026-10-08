@@ -1003,6 +1003,13 @@ export function battleButtons(rc: RenderContext) {
   return { x, y, endWidth, undoX: x + endWidth + 8, undoWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
 }
 
+/** The strip between the battlefield and the button bar: the bottom reserve and status bar. */
+export function lowerStrip(rc: RenderContext) {
+  const y = rc.gridOffsetY + rc.reserveHeight + rc.cellSize * GRID_ROWS * rc.groundScale;
+  const x = Math.max(8, rc.gridOffsetX);
+  return { x, y, width: Math.min(rc.width - 16, rc.cellSize * GRID_COLS), height: rc.height - rc.buttonBarHeight - y };
+}
+
 function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null): void {
   const { ctx } = rc;
   const buttons = battleButtons(rc);
