@@ -46,10 +46,10 @@ export function getArtilleryPower(distance: number): number {
   return ARTILLERY_POWER[distance] ?? 0;
 }
 
-/** Stable formation order: musketeers screen cavalry, and both screen guns.
+/** Stable formation order: musketeers, then warriors, then cavalry screen guns.
  * Within a type, the order in the square (arrival order) breaks ties. */
 export function defenceOrder(units: readonly Unit[]): Unit[] {
-  const rank = { infantry: 0, cavalry: 1, artillery: 2 };
+  const rank = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
   return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
 }
 

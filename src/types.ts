@@ -2,7 +2,9 @@
 
 export type Player = 1 | 2;
 
-export type UnitType = 'infantry' | 'cavalry' | 'artillery';
+/** Warriors are Native American warbands. They appear only in Horde mode (the Native War Party and
+ *  the allies it brings), never in scenarios, online or ranked battles. */
+export type UnitType = 'infantry' | 'cavalry' | 'artillery' | 'warriors';
 
 export interface Unit {
   readonly id: string;
@@ -173,6 +175,7 @@ export const UNIT_STACK_COST: Record<UnitType, number> = {
   infantry: 1,
   cavalry: 2,
   artillery: 2,
+  warriors: 1,
 };
 
 // Fixed artillery damage per figure at ranges one, two, and three.
@@ -204,6 +207,11 @@ export const CANISTER_POWER = 16;
 /** Infantry square: each rider deals less damage, each gun more. Forming one costs an attack order. */
 export const SQUARE_CAVALRY_COVER = 12;
 export const SQUARE_GUN_POWER = 10;
+
+/** Native warriors: damage per figure from an ambush out of woods, and the penalty for fighting
+ *  from open ground against massed musket fire. */
+export const AMBUSH_POWER = 8;
+export const OPEN_GROUND_PENALTY = 4;
 
 // Exposed artillery takes extra damage from line troops.
 export const ARTILLERY_VULNERABILITY_POWER = 4; // +4 damage per attacking line figure

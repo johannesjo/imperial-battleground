@@ -169,6 +169,11 @@ export async function loadArt(): Promise<void> {
       cacheSprite(`${index < 2 ? 1 : 2}-${types[column]}-${atlas === 0 ? 0 : atlas + 1}-${index % 2 ? 'south' : 'north'}`, sprite);
     }));
   });
+  // Placeholder Native warriors until they have their own painted atlas (see PAINTED-ARTWORK.md).
+  for (const [key, sprite] of [...sprites]) {
+    const match = /^([12])-infantry-(.+)$/.exec(key);
+    if (match) cacheSprite(`${match[1]}-warriors-${match[2]}`, warpaint(sprite));
+  }
   artRevision++;
   for (const result of results) {
     if (result.status === 'rejected') console.warn(result.reason);
@@ -188,6 +193,49 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, x: number, y: number,
   }
   else { ctx.fillStyle = '#79764b'; ctx.fillRect(x, y, width, height); }
   ctx.restore();
+}
+
+/** Placeholder warriors from the musketeer sprites: breeches, belts, gaiters and boots become
+ *  buckskin leggings and moccasins, the hat dark hair; the team-coloured coat stays so the sides
+ *  remain clear. Feathers mark the head. */
+function warpaint(source: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas'); out.width = source.width; out.height = source.height;
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(source, 0, 0);
+  const image = ctx.getImageData(0, 0, out.width, out.height), px = image.data;
+  let top = -1, bottom = 0, left = 0, right = 0;
+  for (let i = 3; i < px.length; i += 4) if (px[i]! >= 8) {
+    const y = Math.floor(i / 4 / out.width), x = (i >> 2) % out.width;
+    if (top < 0) { top = y; left = right = x; } else if (y < top + 6) { left = Math.min(left, x); right = Math.max(right, x); }
+    bottom = y;
+  }
+  const hair = top + (bottom - top) * 0.13;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3]! < 8) continue;
+    const r = px[i]!, g = px[i + 1]!, b = px[i + 2]!;
+    // Navy and crimson coats keep the team colour; everything else is cloth, leather or steel.
+    if (b - Math.max(r, g) > 10 || (r - g > 70 && r - b > 70)) continue;
+    const light = (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+    const y = Math.floor(i / 4 / out.width);
+    // Dark hair under the hat line; elsewhere every other tone becomes tanned hide.
+    const [tr, tg, tb] = y < hair && light < 0.4 ? [44, 30, 22] : [116 + 130 * light, 76 + 100 * light, 42 + 60 * light];
+    px[i] = r + (tr - r) * 0.85; px[i + 1] = g + (tg - g) * 0.85; px[i + 2] = b + (tb - b) * 0.85;
+  }
+  ctx.putImageData(image, 0, 0);
+  if (top >= 0) {
+    // Two eagle feathers, white with dark tips, tied at the crown.
+    const scale = out.width / 256;
+    for (const tilt of [0.45, -0.1]) {
+      ctx.save();
+      ctx.translate((left + right) / 2, top + 7 * scale); ctx.rotate(tilt);
+      ctx.fillStyle = '#f3ead6'; ctx.strokeStyle = '#3a2a1c'; ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath(); ctx.ellipse(0, -15 * scale, 4.5 * scale, 16 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#2b2018';
+      ctx.beginPath(); ctx.ellipse(0, -27 * scale, 3.5 * scale, 5 * scale, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+  return out;
 }
 
 /** Horde honours: Elites glow; the Guard also wears gilded armour and carries a standard. */

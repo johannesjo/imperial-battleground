@@ -46,15 +46,17 @@ export function returnToReserve(state: GameState, id: string): GameState {
 export function quickDeployment(state: GameState): GameState {
   if (!editable(state)) return state;
   let next = resetDeployment(state);
-  const troops = army(next), queues = ['infantry', 'cavalry', 'artillery'].map(type => troops.filter(u => u.type === type));
+  const troops = army(next), queues = ['infantry', 'cavalry', 'artillery', 'warriors'].map(type => troops.filter(u => u.type === type));
   const row = getHomeRow(state.currentPlayer);
   const hill = (col: number) => getSquare(state, { col, row })?.terrain === 'hill';
+  const woods = (col: number) => getSquare(state, { col, row })?.terrain === 'woods';
   for (let rank = 0; rank < 3; rank++) for (const [type, queue] of queues.entries()) {
     const unit = queue[rank];
     if (!unit) continue;
-    const preferred = (type === 0 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map(col => state.currentPlayer === 1 ? col : 2 - col);
-    // Guns take the home-row hills first.
+    const preferred = (type === 0 || type === 3 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map(col => state.currentPlayer === 1 ? col : 2 - col);
+    // Guns take the home-row hills first, warriors the woods.
     if (type === 2) preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
+    if (type === 3) preferred.sort((a, b) => Number(woods(b)) - Number(woods(a)));
     for (let offset = 0; offset < 3; offset++) {
       const col = preferred[(rank + offset) % 3]!;
       const placed = placeDeployment(next, unit.id, { col, row });

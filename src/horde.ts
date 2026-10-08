@@ -1,5 +1,5 @@
 import { createDeploymentState } from './deployment';
-import { CLASSIC_TERRAIN, randomTerrain, withTerrain, type TerrainMap } from './terrain';
+import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { GUARD_ID_PREFIX, isGuard } from './combat';
 import { CANISTER_POWER, DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
@@ -7,12 +7,12 @@ import { CANISTER_POWER, DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OP
 export interface HordeRun {
   readonly wave: number;
   readonly army: Unit[];
-  readonly buffs: { power: Record<UnitType, number>; figures: number; orders?: number; guard?: boolean; barrage?: boolean; canister?: boolean };
+  readonly buffs: { power: Partial<Record<UnitType, number>>; figures: number; orders?: number; guard?: boolean; barrage?: boolean; canister?: boolean };
   /** The battle chosen for the current wave. */
   readonly plan?: HordePlan;
 }
 
-export type HordeArmyId = 'line' | 'cavalry' | 'battery' | 'columns';
+export type HordeArmyId = 'line' | 'cavalry' | 'battery' | 'columns' | 'natives';
 
 export interface HordeArmy {
   readonly id: HordeArmyId;
@@ -22,6 +22,8 @@ export interface HordeArmy {
   readonly pattern: readonly UnitType[];
   /** Extra spoils of victory over this army, on top of the usual recruit and XP. */
   readonly captured?: UnitType;
+  /** Fought on wooded frontier ground instead of an open field. */
+  readonly frontier?: boolean;
   readonly experience?: number;
 }
 
@@ -34,6 +36,8 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
     pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep musketeer columns, little support.',
     pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
+  natives: { id: 'natives', title: 'Native War Party', description: 'Fast warbands that ambush from the woods and slip out of your line. No guns.',
+    pattern: ['warriors'], captured: 'warriors', frontier: true },
 };
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
@@ -72,7 +76,7 @@ export function hordeExperience(plan: HordePlan | undefined): number {
 /** Replacements joining after a victory, matching the first regiments lost; a forced march brings a second. */
 const hordeRecruits = (plan: HordePlan | undefined) => plan?.forced ? 2 : 1;
 
-const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun', warriors: 'native warband' };
 export const regimentCount = (type: UnitType, count: number) => `${count} ${REGIMENT_NAMES[type]}${count === 1 ? '' : 's'}`;
 
 /** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance.
@@ -81,7 +85,7 @@ export function hordeSpoils(run: HordeRun, plan: HordePlan): string[] {
   const recruits = hordeRecruits(plan), captured = HORDE_ARMIES[plan.army].captured;
   const xp = `+${hordeExperience(plan)} XP per deployed survivor`;
   if (run.army.length >= 24) return ['New regiments only to refill losses (24-regiment limit)', xp];
-  return [recruits === 1 ? '+1 replacement (your first loss, else musketeers)' : `+${recruits} replacements (your first losses, else musketeers)`, ...captured ? [`+1 captured ${REGIMENT_NAMES[captured]}`] : [], xp];
+  return [recruits === 1 ? '+1 replacement (your first loss, else musketeers)' : `+${recruits} replacements (your first losses, else musketeers)`, ...captured ? [`+1 ${captured === 'warriors' ? 'allied' : 'captured'} ${REGIMENT_NAMES[captured]}`] : [], xp];
 }
 
 export interface HordeCard {
@@ -116,7 +120,7 @@ const taken = (run: HordeRun, id: string) => isDoctrine(id) && !!run.buffs[id];
 
 function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   const maxLevel = Math.min(5, level + run.buffs.figures);
-  return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] };
+  return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] ?? 0 };
 }
 
 function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
@@ -138,9 +142,10 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
   const march = (forced: boolean) => forced && forcedMarchRegiments(run.wave) ? { forced: true } : {};
+  const ground = (army: HordeArmyId) => HORDE_ARMIES[army].frontier ? frontierTerrain(random) : randomTerrain({ symmetric: false }, random);
   return [
-    { army: first, terrain: randomTerrain({ symmetric: false }, random), ...march(isFinalWave(run)) },
-    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...march(random() < 0.5 || isFinalWave(run)) },
+    { army: first, terrain: ground(first), ...march(isFinalWave(run)) },
+    { army: second, terrain: ground(second), ...march(random() < 0.5 || isFinalWave(run)) },
   ];
 }
 
@@ -220,7 +225,7 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   const buffs = { ...run.buffs, power: { ...run.buffs.power }, orders: run.buffs.orders ?? 0, guard: run.buffs.guard ?? false };
   const type = (['infantry', 'cavalry', 'artillery'] as const).find(type => id === `${type}-power`);
   if (type) {
-    buffs.power[type] += CARD_POWER;
+    buffs.power[type] = (buffs.power[type] ?? 0) + CARD_POWER;
     army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + CARD_POWER } : unit);
   } else if (isDoctrine(id)) {
     buffs[id] = true;

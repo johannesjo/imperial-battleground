@@ -1,0 +1,136 @@
+import { describe, expect, test } from 'bun:test';
+import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveUnit, moveUnits, previewAttack } from '../actions';
+import { computerStep } from '../ai';
+import { defenceOrder } from '../combat';
+import { BattleRecording, replayBattle } from '../commands';
+import { placeDeployment, quickDeployment } from '../deployment';
+import { createInitialState, createUnit, getSquare } from '../game-state';
+import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_ARMIES, hordeSpoils, startHorde } from '../horde';
+import { getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
+import { frontierTerrain } from '../terrain';
+import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY } from '../types';
+import type { GameState, GridRow, Square, Unit } from '../types';
+
+function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
+  const state = createInitialState();
+  return { ...state, phase: 'playing', grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
+    units: placements.filter(([col, rr]) => col === c && rr === r).map(([, , u]) => u),
+    terrain: terrain.find(([col, rr]) => col === c && rr === r)?.[2],
+  })) as unknown as GridRow) };
+}
+const has = (list: Array<{ col: number; row: number }>, col: number, row: number) => list.some(p => p.col === col && p.row === row);
+
+describe('Native warriors', () => {
+  test('move up to two tiles and can still strike after moving one, but not two', () => {
+    const warriors = createUnit('warriors', 1, 3);
+    const state = field([[0, 0, warriors], [0, 2, createUnit('infantry', 2, 2)], [1, 2, createUnit('infantry', 2, 2)]]);
+    const moves = getValidMoves(state, warriors, { col: 0, row: 0 });
+    expect(has(moves, 1, 1)).toBe(true);
+    expect(has(moves, 2, 0)).toBe(true);
+    const one = moveUnit(state, warriors.id, { col: 0, row: 0 }, { col: 0, row: 1 });
+    expect(getValidAttacks(one, { col: 0, row: 1 }, warriors.id)).toEqual([{ col: 0, row: 2 }]);
+    const two = moveUnit(state, warriors.id, { col: 0, row: 0 }, { col: 1, row: 1 });
+    expect(getSquare(two, { col: 1, row: 1 })!.units).toHaveLength(1);
+    expect(getValidAttacks(two, { col: 1, row: 1 }, warriors.id)).toEqual([]);
+  });
+
+  test('are never pinned by an enemy line, unlike musketeers', () => {
+    const warriors = createUnit('warriors', 1, 2), musketeers = createUnit('infantry', 1, 2);
+    const state = field([[1, 1, warriors], [1, 1, musketeers], [0, 2, createUnit('infantry', 2, 2)], [1, 2, createUnit('infantry', 2, 2)]]);
+    // Sliding along the enemy line stays next to it: only warriors may do that.
+    expect(has(getValidMoves(state, warriors, { col: 1, row: 1 }), 0, 1)).toBe(true);
+    expect(has(getValidMoves(state, musketeers, { col: 1, row: 1 }), 0, 1)).toBe(false);
+    // A formation moves only where every regiment may go.
+    expect(has(getValidGroupMoves(state, [warriors, musketeers], { col: 1, row: 1 }), 0, 1)).toBe(false);
+  });
+
+  test('warband formations take their full two-tile routes together', () => {
+    const a = createUnit('warriors', 1, 2), b = createUnit('warriors', 1, 2);
+    const state = field([[1, 0, a], [1, 0, b]]);
+    expect(has(getValidGroupMoves(state, [a, b], { col: 1, row: 0 }), 1, 2)).toBe(true);
+    const moved = moveUnits(state, [a.id, b.id], { col: 1, row: 0 }, { col: 1, row: 2 });
+    expect(getSquare(moved, { col: 1, row: 2 })!.units).toHaveLength(2);
+  });
+
+  test('ambush from woods and suffer in the open, in forecast and resolution alike', () => {
+    const units = (): Array<[number, number, Unit]> => [[1, 1, createUnit('warriors', 1, 3)], [1, 2, createUnit('infantry', 2, 5)]];
+    const woods = field(units(), [[1, 1, 'woods']]);
+    const open = field(units());
+    const from = [{ col: 1, row: 1 }], target = { col: 1, row: 2 };
+    expect(previewAttack(woods, from, target).pools[0]!.power).toBe(BASE_POWER + AMBUSH_POWER);
+    expect(previewAttack(open, from, target).pools[0]!.power).toBe(BASE_POWER - OPEN_GROUND_PENALTY);
+    expect(attackSquare(woods, from, target).attackResult.damagePoints).toBe(3 * (BASE_POWER + AMBUSH_POWER));
+    expect(attackSquare(open, from, target).attackResult.damagePoints).toBe(3 * (BASE_POWER - OPEN_GROUND_PENALTY));
+    expect(previewAttack(woods, from, target).roleNotes.some(note => note.startsWith('Ambush'))).toBe(true);
+  });
+
+  test('cannot form square or enter a farmhouse, and stand behind musketeers', () => {
+    const warriors = createUnit('warriors', 1, 2), musketeers = createUnit('infantry', 1, 2), cavalry = createUnit('cavalry', 1, 2);
+    const state = field([[1, 0, warriors]], [[1, 1, 'farmhouse']]);
+    expect(has(getValidMoves(state, warriors, { col: 1, row: 0 }), 1, 1)).toBe(false);
+    expect(defenceOrder([cavalry, warriors, musketeers]).map(u => u.type)).toEqual(['infantry', 'warriors', 'cavalry']);
+  });
+
+  test('quick formation puts warriors in home-row woods first', () => {
+    const run = chooseHordeRoute(startHorde(), { army: 'natives', terrain: [
+      ['plain', 'plain', 'plain'], ['plain', 'woods', 'plain'], ['plain', 'woods', 'plain'], ['woods', 'plain', 'plain']] });
+    const battle = createHordeBattle(run);
+    const red = quickDeployment({ ...battle, currentPlayer: 2 });
+    expect(getSquare(red, { col: 0, row: 3 })!.units.some(u => u.type === 'warriors')).toBe(true);
+  });
+});
+
+describe('Native War Party in Horde', () => {
+  test('is an all-warrior army fought on wooded ground without farmhouses', () => {
+    expect(HORDE_ARMIES.natives.pattern).toEqual(['warriors']);
+    for (let seed = 0; seed < 50; seed++) {
+      let x = seed + 1;
+      const random = () => (x = (x * 16807) % 2147483647) / 2147483647;
+      const map = frontierTerrain(random);
+      expect(map.flat()).not.toContain('farmhouse');
+      expect(map.slice(1, 3).flat().filter(t => t === 'woods').length).toBeGreaterThanOrEqual(2);
+    }
+    const run = chooseHordeRoute({ ...startHorde(), wave: 3 }, { army: 'natives', terrain: frontierTerrain(() => 0.3) });
+    expect(createHordeBattle(run).p2Reserve.every(u => u.type === 'warriors')).toBe(true);
+  });
+
+  test('routes to the war party are drawn on frontier ground', () => {
+    // The first draw picks the army: natives is the last of the five.
+    const routes = chooseHordeRoutes({ ...startHorde(), wave: 2 }, () => 0.99);
+    const natives = routes.find(plan => plan.army === 'natives')!;
+    expect(natives.terrain.flat()).not.toContain('farmhouse');
+    expect(natives.terrain.slice(1, 3).flat().filter(t => t === 'woods').length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('victory brings an allied warband, and the spoils say so', () => {
+    const start = startHorde();
+    const run = chooseHordeRoute(start, { army: 'natives', terrain: start.plan!.terrain });
+    expect(hordeSpoils(run, run.plan!)).toContain('+1 allied native warband');
+    const deployedId = run.army[0]!.id;
+    const won = completeHordeWave(run, { ...placeDeployment(createHordeBattle(run), deployedId, { col: 1, row: 0 }), phase: 'game-over', winner: 1 });
+    expect(won.army.slice(run.army.length).map(u => u.type)).toEqual(['infantry', 'warriors']);
+    expect(won.army.at(-1)).toMatchObject({ owner: 1, experience: 0, powerBonus: 0 });
+  });
+
+  test('the computer plays the war party and its battles replay and verify', () => {
+    const start = startHorde();
+    const run = chooseHordeRoute({ ...start, wave: 4 }, { army: 'natives', terrain: frontierTerrain(() => 0.42) });
+    let state = createHordeBattle(run);
+    state = quickDeployment(state);
+    state = { ...quickDeployment({ ...state, currentPlayer: 2 }), currentPlayer: 1, phase: 'playing', deploymentReady: undefined };
+    const recording = new BattleRecording();
+    for (let step = 0; step < 60 && state.phase !== 'game-over'; step++) {
+      const before = state;
+      const next = computerStep(state, 'recruit');
+      if (next) {
+        const winner = checkWinCondition(next.state);
+        state = winner ? { ...next.state, phase: 'game-over', winner } : next.state;
+        recording.capture(before, state, next.attackResult); continue;
+      }
+      const handoff = endTurn(state); recording.capture(state, handoff);
+      state = confirmHandoff(handoff); recording.capture(handoff, state);
+    }
+    expect(state.turnNumber).toBeGreaterThan(1);
+    expect(() => replayBattle(JSON.parse(JSON.stringify(recording.export())))).not.toThrow();
+  });
+});

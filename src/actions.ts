@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
@@ -261,6 +261,11 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
         } else if (charging) modifiers.push(targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
         if (square) { unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER); modifiers.push(`square −${SQUARE_CAVALRY_COVER}`); }
+      } else if (unit.type === 'warriors') {
+        // Warriors strike hardest from cover and struggle against volleys in the open.
+        const ambush = getSquare(state, { col: col!, row: row! })?.terrain === 'woods';
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, unitPower + (ambush ? AMBUSH_POWER : -OPEN_GROUND_PENALTY)));
+        modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
       if (cover) modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
@@ -277,6 +282,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
+  if (pools.some(p => p.modifiers.includes(`ambush +${AMBUSH_POWER}`))) roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
+  if (pools.some(p => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`))) roleNotes.push(`Open ground: warriors attacking from outside woods deal ${OPEN_GROUND_PENALTY} less damage per figure.`);
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const holds = (u: Unit) => isElite(u) || (targetTerrain === 'farmhouse' && u.type === 'infantry');
   const steady = defenders.filter(holds).length;

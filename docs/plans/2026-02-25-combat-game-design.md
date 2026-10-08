@@ -7,6 +7,7 @@ A mobile-first tactical combat game inspired by Conquest of the New World (Inter
 The implementation has evolved beyond the original proposal below. These rules take precedence:
 
 - Solo play against a tactical computer opponent is the default; pass-and-play remains available from the start screen.
+- Horde runs can meet a Native War Party: Native warriors (move two, strike after moving one, never pinned, +8 ambush from woods, −4 from open ground) on wooded frontier ground. Victory brings an allied warband. Warriors appear only in Horde, never in scenarios, online or ranked battles, so RULES_VERSION is unchanged.
 - Battles start with mirrored formations. Border Clash has three regiments per side; Battle Lines has six deployed plus one reserve; Grand Assault has nine deployed, including forward infantry and gun batteries, plus three reserves.
 - The command panel includes a named regiment picker, army strength totals, and a warning when an enemy has a legal direct flag capture next turn. Desktop uses a side panel to give the battlefield more height.
 - Playback cycles through 1×, 2×, and 3× between actions, including synchronized sound and computer-turn pauses. Undo restores maneuver/deployment snapshots until the next attack or turn handoff; resolved combat cannot be undone. N cycles ready regiments, Enter launches a planned assault, E ends the turn, and Escape clears selection. Battle reports compare the opening armies with all surviving field and reserve troops.

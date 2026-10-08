@@ -5,6 +5,7 @@ import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
 import { sortedReserve } from './game-state';
+import { isFast } from './rules';
 import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { armyName, coordinate } from './feedback';
@@ -674,7 +675,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
     const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
     const size = pose.size * cellSize * rc.unitScale;
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
+    const spent = !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
     ctx.save();
     ctx.globalAlpha = pose.opacity;
     if (selected) {

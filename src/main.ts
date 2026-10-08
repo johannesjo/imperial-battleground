@@ -2,7 +2,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
-import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
+import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy, isFast } from './rules';
 import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
@@ -380,7 +380,7 @@ function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): str
   if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
   if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
   return [getValidMoves(state, unit, position).length ? 'move' : '',
-    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : '',
+    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : unit.type === 'warriors' ? 'strike' : 'fire') : '',
     squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : ''].filter(Boolean);
 }
 function selectNextReady() {
@@ -410,7 +410,7 @@ function updateArmyPanel() {
     const orders = availableOrders(entry);
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
+    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
     button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     if (horde) {
       const bonus = troopPowerBonus(unit);
@@ -630,7 +630,7 @@ function showHordeCamp() {
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
-  const recruited = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
+  const recruited = (['infantry', 'warriors', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
     .filter(([, count]) => count).map(([type, count]) => `+${regimentCount(type, count)}`).join(' · ');
   document.getElementById('horde-summary')!.textContent = `Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {

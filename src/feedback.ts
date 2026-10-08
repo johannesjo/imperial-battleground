@@ -1,11 +1,12 @@
 import { forecastAttack } from './forecast';
 import { defenceOrder, remainingHealth } from './combat';
 import { getSquare } from './game-state';
-import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged } from './rules';
-import { BASE_POWER, BONUS_VALUES, CANISTER_POWER, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
+import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
-export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns' };
+export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
+const WARRIOR_ROLE = `Ambush: move up to two tiles and strike after moving one. +${AMBUSH_POWER} damage per figure attacking from woods, −${OPEN_GROUND_PENALTY} from open ground. Never pinned: they slip out of and along an enemy line. Cannot form square or hold a farmhouse.`;
 export interface Feedback { title: string; summary: string; reasons: string[]; tags: string[] }
 export const coordinate = (p: Position) => `${String.fromCharCode(65 + p.col)}${p.row + 1}`;
 export const armyName = (player: number) => player === 1 ? 'Blue army' : 'Red army';
@@ -15,8 +16,8 @@ export function attackRestriction(unit: Unit, from: Position, target?: Position)
   if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.hasAttacked) return 'Already acted: wait until next turn.';
   if (unit.square && unit.hasMoved && !unit.movedSquares) return 'Formed square this turn: it can fire from the formation next turn.';
-  if (unit.hasMoved && unit.type !== 'cavalry') return `${UNIT_NAMES[unit.type]} moved: they cannot move and fire in the same turn.`;
-  if (unit.hasMoved && unit.movedSquares > 1) return 'Cavalry moved two tiles: cannot attack this turn.';
+  if (unit.hasMoved && !isFast(unit)) return `${UNIT_NAMES[unit.type]} moved: they cannot move and fire in the same turn.`;
+  if (unit.hasMoved && unit.movedSquares > 1) return `${UNIT_NAMES[unit.type]} moved two tiles: cannot attack this turn.`;
   if (target) {
     if (unit.type === 'artillery' && from.col !== target.col) return 'Field guns fire only along their own column.';
     if (unit.type !== 'artillery' && Math.abs(from.col - target.col) + Math.abs(from.row - target.row) !== 1) return 'Target must be on an adjacent tile, horizontally or vertically.';
@@ -31,11 +32,12 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     if (reserve) return `${UNIT_NAMES[u.type]}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
     const role = u.type === 'infantry' ? (u.square ? `In square: cavalry deal ${SQUARE_CAVALRY_COVER} less per rider, guns ${SQUARE_GUN_POWER} more per gun. Fire adjacent, or march off and break it.`
-      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn.`) : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : 6}, 2 tiles = 20, 3 tiles = 6 (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
-    return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? 'Moved one tile: ready to charge. ' + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
+      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : 6}, 2 tiles = 20, 3 tiles = 6 (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
+    return `${UNIT_NAMES[u.type]}: ${restriction ?? (u.hasMoved ? `Moved one tile: ready to ${u.type === 'warriors' ? 'strike' : 'charge'}. ` + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
   });
-  if (!reserve) reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then cavalry, then guns; within each type, arrival order breaks ties.');
-  if (!reserve && units.some((u, i) => isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
+  const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
+  if (!reserve) reasons.push(`Each figure has 40 health (Horde Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
+  if (!reserve && units.some((u, i) => u.type !== 'warriors' && isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
@@ -53,6 +55,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} figures in total. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
       ? `${first.square ? `In square: cavalry −${SQUARE_CAVALRY_COVER} per rider, guns +${SQUARE_GUN_POWER} per gun.` : first.hasMoved ? 'Moved this turn.' : 'Move 1 OR fire, or form square against cavalry.'} ${remainingHealth(first)} health.`
+      : first.type === 'warriors' ? first.hasMoved ? 'Moved one tile: may still strike. +' + AMBUSH_POWER + ' per figure from woods, −' + OPEN_GROUND_PENALTY + ' from open ground.' : 'Strike from the woods: move up to 2, attack after moving 1. Never pinned by an enemy line.'
       : first.type === 'cavalry' ? first.hasMoved ? 'Moved one tile: charge +6 per rider if both tiles are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 and charge, or move 2 without attacking. Avoid square formations.'
       : `Pressure the line: ${canister(first) ? CANISTER_POWER : 6} / 20 / 6 damage per gun at 1 / 2 / 3 tiles. 40+ gun damage: survivors fall back after losing one figure.`) : '';
   return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
@@ -102,9 +105,9 @@ export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position
   if (unit.hasMoved || unit.hasAttacked) reason = 'This regiment has already acted. It cannot move again this turn.';
   else if ((getSquare(state, target)?.units.length ?? 0) >= 3) reason = 'That tile is full: at most three regiments fit on a tile.';
   else if (unit.type === 'artillery' && target.row !== from.row) reason = 'Field guns can move only along their home row.';
-  else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (unit.type === 'cavalry' ? 2 : 1)) reason = `${UNIT_NAMES[unit.type]} cannot move that far in one turn.`;
+  else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (isFast(unit) ? 2 : 1)) reason = `${UNIT_NAMES[unit.type]} cannot move that far in one turn.`;
   else if (getSquare(state, target)?.terrain === 'farmhouse' && unit.type !== 'infantry') reason = 'Only musketeers can enter a farmhouse.';
-  else if (isEngaged(state, from, unit.owner) && isEngaged(state, target, unit.owner)) reason = 'Pinned by the enemy line: withdraw to a tile with no adjacent enemy musketeers or cavalry.';
+  else if (unit.type !== 'warriors' && isEngaged(state, from, unit.owner) && isEngaged(state, target, unit.owner)) reason = 'Pinned by the enemy line: withdraw to a tile with no adjacent enemy musketeers or cavalry.';
   return { title: 'Movement blocked', summary: reason, reasons: [reason, 'Green highlights show legal destinations. Tap the selected regiment again to deselect it.'], tags: [] };
 }
 
@@ -129,5 +132,5 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
     return !source || coordinate(source.position) !== coordinate(position);
   });
   return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} maneuvered`,
-    details: moved.map(({ unit, position }) => `${UNIT_NAMES[unit.type]} to ${coordinate(position)}${unit.type === 'cavalry' && unit.movedSquares === 1 && !unit.hasAttacked ? ' (charge ready)' : ' (cannot attack this turn)'}`).join(' · ') + '. No attack orders spent.' };
+    details: moved.map(({ unit, position }) => `${UNIT_NAMES[unit.type]} to ${coordinate(position)}${isFast(unit) && unit.movedSquares === 1 && !unit.hasAttacked ? unit.type === 'cavalry' ? ' (charge ready)' : ' (can still strike)' : ' (cannot attack this turn)'}`).join(' · ') + '. No attack orders spent.' };
 }

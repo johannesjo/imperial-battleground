@@ -77,6 +77,8 @@ var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 var CANISTER_POWER = 16;
 var SQUARE_CAVALRY_COVER = 12;
 var SQUARE_GUN_POWER = 10;
+var AMBUSH_POWER = 8;
+var OPEN_GROUND_PENALTY = 4;
 var ARTILLERY_VULNERABILITY_POWER = 4;
 
 // src/game-state.ts
@@ -255,7 +257,7 @@ function getArtilleryPower(distance) {
   return ARTILLERY_POWER[distance] ?? 0;
 }
 function defenceOrder(units) {
-  const rank = { infantry: 0, cavalry: 1, artillery: 2 };
+  const rank = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
   return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
 }
 var figureHp = (unit) => {
@@ -317,7 +319,7 @@ function getValidMoves(state, unit, from) {
   const moves = [];
   const homeRow = getHomeRow(unit.owner);
   const engaged = isEngaged(state, from, unit.owner);
-  const allowed = (pos) => !engaged || !isEngaged(state, pos, unit.owner);
+  const allowed = (pos) => unit.type === "warriors" || !engaged || !isEngaged(state, pos, unit.owner);
   if (unit.type === "artillery") {
     for (const dir of ORTHOGONAL) {
       const to = { col: from.col + dir.col, row: from.row + dir.row };
@@ -336,7 +338,7 @@ function getValidMoves(state, unit, from) {
     }
     return moves;
   }
-  if (unit.type === "cavalry") {
+  if (isFast(unit)) {
     for (const dir of ORTHOGONAL) {
       const step1 = { col: from.col + dir.col, row: from.row + dir.row };
       if (isInBounds(step1) && canFitInSquare(state, step1, unit) && allowed(step1)) {
@@ -367,6 +369,7 @@ function getValidMoves(state, unit, from) {
   }
   return moves;
 }
+var isFast = (unit) => unit.type === "cavalry" || unit.type === "warriors";
 function getValidGroupMoves(state, units, from) {
   if (units.length < 2)
     return [];
@@ -377,9 +380,9 @@ function getValidGroupMoves(state, units, from) {
   }
   if (units.some((u) => u.hasMoved || u.hasAttacked || u.type === "artillery"))
     return [];
-  const allCavalry = units.every((u) => u.type === "cavalry");
+  const allFast = units.every(isFast);
   const candidates = getValidMoves(state, units[0], from);
-  return candidates.filter((to) => (allCavalry || Math.abs(to.col - from.col) + Math.abs(to.row - from.row) === 1) && units.every((unit) => getValidMoves(state, unit, from).some((p) => p.col === to.col && p.row === to.row)) && (getSquare(state, to)?.units.length ?? 3) + units.length <= MAX_UNITS_PER_SQUARE);
+  return candidates.filter((to) => (allFast || Math.abs(to.col - from.col) + Math.abs(to.row - from.row) === 1) && units.every((unit) => getValidMoves(state, unit, from).some((p) => p.col === to.col && p.row === to.row)) && (getSquare(state, to)?.units.length ?? 3) + units.length <= MAX_UNITS_PER_SQUARE);
 }
 function canDeploy(state, player, target) {
   const homeRow = getHomeRow(player);
@@ -399,7 +402,7 @@ function canUnitAttack(unit) {
     return false;
   if (unit.type === "artillery" && unit.hasMoved)
     return false;
-  if (unit.type === "cavalry" && unit.hasMoved && unit.movedSquares > 1)
+  if (isFast(unit) && unit.hasMoved && unit.movedSquares > 1)
     return false;
   return true;
 }
@@ -421,7 +424,7 @@ function getValidAttacks(state, from, unitId) {
     return [];
   const owner = attackers[0].owner;
   const targets = [];
-  const hasAdjacentAttacker = attackers.some((u) => u.type === "infantry" || u.type === "cavalry");
+  const hasAdjacentAttacker = attackers.some((u) => u.type !== "artillery");
   const hasArtillery = attackers.some((u) => u.type === "artillery");
   if (hasAdjacentAttacker) {
     for (const dir of ORTHOGONAL) {
@@ -674,6 +677,10 @@ function previewAttack(state, fromSquares, target, unitIds) {
           unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER);
           modifiers.push(`square −${SQUARE_CAVALRY_COVER}`);
         }
+      } else if (unit.type === "warriors") {
+        const ambush = getSquare(state, { col, row })?.terrain === "woods";
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, unitPower + (ambush ? AMBUSH_POWER : -OPEN_GROUND_PENALTY)));
+        modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
       if (cover)
         modifiers.push(`${targetTerrain} −${cover}`);
@@ -697,6 +704,10 @@ function previewAttack(state, fromSquares, target, unitIds) {
     roleNotes.push("Woods at either end prevent the cavalry charge bonus.");
   if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
     roleNotes.push("Cavalry cannot charge into a farmhouse.");
+  if (pools.some((p) => p.modifiers.includes(`ambush +${AMBUSH_POWER}`)))
+    roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
+  if (pools.some((p) => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`)))
+    roleNotes.push(`Open ground: warriors attacking from outside woods deal ${OPEN_GROUND_PENALTY} less damage per figure.`);
   const bombardment = pools.filter((p) => p.type === "artillery").reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const holds = (u) => isElite(u) || targetTerrain === "farmhouse" && u.type === "infantry";
   const steady = defenders.filter(holds).length;

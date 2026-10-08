@@ -39,7 +39,8 @@ export function battleSoundEvents(animation: BattleAnimation, flipped: boolean):
   });
   // One layer per troop type prevents a large formation from becoming a wall of noise.
   for (const type of ['infantry', 'cavalry', 'artillery'] as const) {
-    const group = moving.filter(p => p.unit.type === type);
+    // Warriors move on foot, so they share the musketeers' footsteps.
+    const group = moving.filter(p => p.unit.type === type || (type === 'infantry' && p.unit.type === 'warriors'));
     if (group.length) events.push({ kind: type, at: attack ? seconds * 0.62 : 0,
       duration: seconds * (attack ? 0.3 : 1), pan: pan(group.reduce((sum, p) => sum + p.x, 0) / group.length), gain: 0.8 });
   }

@@ -47,6 +47,19 @@ export function randomTerrain(options: { symmetric: boolean }, random: () => num
   return map;
 }
 
+/** Frontier ground for the Native War Party: farmhouses give way to forest, and two more midfield
+ *  squares are wooded where the field had none. Not mirrored: Horde battles are not symmetric. */
+export function frontierTerrain(random: () => number = Math.random): TerrainMap {
+  const map = randomTerrain({ symmetric: false }, random).map(row => row.map(t => t === 'farmhouse' ? 'woods' : t));
+  const open = map.flatMap((row, r) => row.map((t, col) => ({ row: r, col, t })))
+    .filter(({ row, t }) => row > 0 && row < GRID_ROWS - 1 && t === 'plain');
+  for (let added = 0; added < 2 && open.length; added++) {
+    const { row, col } = open.splice(Math.floor(random() * open.length), 1)[0]!;
+    map[row]![col] = 'woods';
+  }
+  return map;
+}
+
 export function withTerrain(state: GameState, terrain: TerrainMap): GameState {
   return { ...state, grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq, terrain: terrain[r]![c]! }))) as unknown as GridRow[] };
 }

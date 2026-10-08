@@ -74,9 +74,9 @@ export function getReserve(state: GameState, player: Player): Unit[] {
   return player === 1 ? state.p1Reserve : state.p2Reserve;
 }
 
-const TYPE_ORDER: Record<UnitType, number> = { infantry: 0, cavalry: 1, artillery: 2 };
+const TYPE_ORDER: Record<UnitType, number> = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
 
-/** Reserves display grouped by type (musketeers, cavalry, guns), strongest first within each. */
+/** Reserves display grouped by type (musketeers, warriors, cavalry, guns), strongest first within each. */
 export function sortedReserve(state: GameState, player: Player): Unit[] {
   return [...getReserve(state, player)].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || b.level - a.level || a.id.localeCompare(b.id));
 }
