@@ -106,7 +106,8 @@ describe('readable battle timeline', () => {
   });
   test('cavalry faces each leg of its route while remaining troops march to close the gap', () => {
     const horse = createUnit('cavalry', 1, 3), infantry = createUnit('infantry', 1, 3);
-    const before = field([[0, 0, horse], [0, 0, infantry]]);
+    // The infantry on the left closes up to the center once the cavalry leaves the middle slot.
+    const before = field([[0, 0, infantry], [0, 0, horse]]);
     const after = moveUnit(before, horse.id, { col: 0, row: 0 }, { col: 1, row: 1 });
     const animation = { before, after, startedAt: 0, duration: 650 };
     for (const flipped of [false, true]) {
