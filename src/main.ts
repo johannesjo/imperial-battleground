@@ -248,7 +248,7 @@ function excludedFromAssault(target: Position, plan: AssaultPlan | null): string
     if (!pos || !unit) return [];
     // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
     const reason = chargeApproach(state, [id], pos, target)
-      ? plan?.rides.length ? 'its ride adds no damage, or its approach square is taken' : 'riding in adds no damage to this attack'
+      ? plan?.rides.length ? 'its ride adds no damage, or its approach tile is taken' : 'riding in adds no damage to this attack'
       : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
     return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
   });
@@ -308,12 +308,12 @@ function computeSquarePreviews(): void {
           + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
           : 'No other ready regiment can reach this target.'),
         reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
-          'Cavalry one ride away can join: they ride one square and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
+          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
       const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
       const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 order`,
-        reasons: [`Cavalry ride one square to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+        reasons: [`Cavalry ride one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
       setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
     }
   } else if (selectedUnitIds.length) {
@@ -321,7 +321,7 @@ function computeSquarePreviews(): void {
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. Capture the enemy flag.`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. Capture the enemy flag.`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -1490,9 +1490,9 @@ function handleAction(action: GameAction) {
       } else if (selectedUnitIds.length && selectedSquares.length) {
         const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
         if (selectedSquares.length > 1) {
-          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments in the same square can move together.', reasons: ['Deselect the other squares, or cancel and select a single formation. Multi-square selection is for coordinated assaults.'], tags: [] };
+          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments on the same tile can move together.', reasons: ['Deselect the other tiles, or cancel and select a single formation. Selecting several tiles is for coordinated assaults.'], tags: [] };
         } else if (units.length > 1 && (units.some(u => u.type === 'artillery') || (getSquare(state, pos)?.units.length ?? 0) + units.length > 3)) {
-          const reason = units.some(u => u.type === 'artillery') ? 'Field guns move individually, along the home row.' : 'The formation will not fit: at most three regiments per square.';
+          const reason = units.some(u => u.type === 'artillery') ? 'Field guns move individually, along the home row.' : 'The formation will not fit: at most three regiments per tile.';
           feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
         } else if (units[0]) feedbackOverride = blockedMoveFeedback(state, units[0], selectedSquares[0]!, pos);
       } else {

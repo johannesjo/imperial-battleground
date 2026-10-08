@@ -272,8 +272,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
-  if (square && allAttackers.some(u => u.type === 'cavalry')) roleNotes.push(`Infantry square: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
-  if (square && allAttackers.some(u => u.type === 'artillery')) roleNotes.push(`Infantry square: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
+  if (square && allAttackers.some(u => u.type === 'cavalry')) roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
+  if (square && allAttackers.some(u => u.type === 'artillery')) roleNotes.push(`Square formation: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');

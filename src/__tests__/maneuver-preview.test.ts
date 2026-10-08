@@ -21,7 +21,7 @@ test('movement previews leave state untouched and explain lost fire and a broken
   expect(preview.notes.join(' ')).not.toContain('square');
   expect(state).toEqual(snapshot);
   const formed = field([[0, 0, { ...unit, square: true }], [2, 3, createUnit('infantry', 2, 3)]]);
-  expect(forecastMove(formed, [unit.id], { col: 0, row: 0 }, { col: 0, row: 1 })!.notes).toContain('Marching off breaks the infantry square.');
+  expect(forecastMove(formed, [unit.id], { col: 0, row: 0 }, { col: 0, row: 1 })!.notes).toContain('Marching off breaks the square formation.');
   expect(forecastMove(state, [unit.id], { col: 0, row: 0 }, { col: 0, row: 2 })).toBeNull();
 });
 

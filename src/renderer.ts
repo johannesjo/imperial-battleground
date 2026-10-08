@@ -275,11 +275,11 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
 // --- Grid ---
 
 const COMPACT_BONUS: Record<string, string> = {
-  'combined-arms-2': 'CA',
-  'combined-arms-3': 'CA+',
-  'flanking-2': 'FL',
-  'flanking-3': 'FL+',
-  'cavalry-charge': 'CH',
+  'combined-arms-2': 'MIXED',
+  'combined-arms-3': 'MIXED+',
+  'flanking-2': 'FLANK',
+  'flanking-3': 'FLANK+',
+  'cavalry-charge': 'CHARGE',
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -302,8 +302,11 @@ function drawBottomLabel(ctx: CanvasRenderingContext2D, text: string, color: str
 }
 
 function drawTopLabel(ctx: CanvasRenderingContext2D, text: string, color: string, x: number, y: number, cellSize: number): void {
-  const fontSize = clamp(cellSize * 0.11, 10, 13);
+  let fontSize = clamp(cellSize * 0.11, 10, 13);
   ctx.font = monoFont(fontSize, 'bold');
+  // Several bonus names can outgrow a narrow tile, so shrink to fit rather than spill.
+  const fit = (cellSize - 6) / ctx.measureText(text).width;
+  if (fit < 1) { fontSize = Math.max(7, fontSize * fit); ctx.font = monoFont(fontSize, 'bold'); }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   const textWidth = ctx.measureText(text).width;
@@ -353,7 +356,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
     }
     const bonuses = preview.bonuses ?? [];
     if (bonuses.length > 0) {
-      const bonusStr = bonuses.map(b => `\u2605${COMPACT_BONUS[b] ?? b}`).join(' ');
+      const bonusStr = `\u2605${bonuses.map(b => COMPACT_BONUS[b] ?? b).join(' ')}`;
       drawTopLabel(ctx, bonusStr, COLORS.textGold, x, y, cellSize);
     }
   }
@@ -707,7 +710,7 @@ function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, se
       outcome ? { remaining: unit.level - outcome.damage, wounds: outcome.wounds, hp: outcome.figureHp } : undefined, flairOf(unit), unit.square);
     if (preview && selected) {
       const pool = preview.pools?.find(p => p.unitId === unit.id);
-      const label = pool ? `${pool.shots}×${pool.power}` : 'OUT';
+      const label = pool ? `${pool.shots}×${pool.power}` : 'NO SHOT';
       ctx.font = monoFont(Math.max(7, Math.min(10, cellSize / 15)), 'bold');
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(label).width + 6;
@@ -1214,7 +1217,7 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
   const footerY = startY + (wide ? cardH + 24 : scenarios.length * (cardH + gap)) + (height < 520 ? 6 : 18);
   drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
   ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
-  ctx.fillText('HOLD THE LINE. TAKE THEIR STANDARD.', width / 2, footerY + 24);
+  ctx.fillText('HOLD THE LINE. TAKE THEIR FLAG.', width / 2, footerY + 24);
   ctx.restore();
 }
 

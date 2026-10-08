@@ -26,13 +26,13 @@ export interface HordeArmy {
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
-  line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of foot, horse and guns.',
+  line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of musketeers, cavalry and guns.',
     pattern: ['infantry', 'cavalry', 'artillery', 'infantry'] },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders that hunt exposed guns and flanks.',
     pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], captured: 'cavalry' },
-  battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin infantry screen.',
+  battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin musketeer screen.',
     pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
-  columns: { id: 'columns', title: 'Massed Columns', description: 'Deep infantry columns, little support.',
+  columns: { id: 'columns', title: 'Massed Columns', description: 'Deep musketeer columns, little support.',
     pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
 };
 
@@ -72,12 +72,12 @@ export function hordeExperience(plan: HordePlan | undefined): number {
 /** Replacements joining after a victory, matching the first regiments lost; a forced march brings a second. */
 const hordeRecruits = (plan: HordePlan | undefined) => plan?.forced ? 2 : 1;
 
-const SPOIL_NAMES: Record<UnitType, string> = { infantry: 'infantry regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+const SPOIL_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
 
 /** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance. */
 export function hordeSpoils(plan: HordePlan): string[] {
   const recruits = hordeRecruits(plan), captured = HORDE_ARMIES[plan.army].captured;
-  return [recruits === 1 ? '+1 replacement for your first loss' : `+${recruits} replacements for your first losses`, ...captured ? [`+1 captured ${SPOIL_NAMES[captured]}`] : [],
+  return [recruits === 1 ? '+1 replacement (your first loss, else musketeers)' : `+${recruits} replacements (your first losses, else musketeers)`, ...captured ? [`+1 captured ${SPOIL_NAMES[captured]}`] : [],
     `+${hordeExperience(plan)} XP per deployed survivor`];
 }
 
@@ -92,16 +92,16 @@ const CARD_POWER = 3;
 
 const CARDS: readonly HordeCard[] = [
 // Lead with the effect; recruits always arrive with the army's upgrades, up to 24 regiments.
-  { id: 'infantry-power', title: 'Drilled Infantry', description: '+3 damage per figure for all infantry, new recruits too.' },
+  { id: 'infantry-power', title: 'Drilled Musketeers', description: '+3 damage per figure for all musketeers, new recruits too.' },
   { id: 'cavalry-power', title: 'Heavy Cavalry', description: '+3 damage per figure for all cavalry, new recruits too.' },
   { id: 'artillery-power', title: 'Improved Guns', description: '+3 damage per figure for all guns, new recruits too.' },
   { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5 figures.' },
-  { id: 'infantry-reinforcements', title: 'Fresh Infantry', description: '2 infantry regiments join.' },
+  { id: 'infantry-reinforcements', title: 'Fresh Musketeers', description: '2 musketeer regiments join.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
   { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
   { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'An Elite heavy cavalry regiment joins. Once per run.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
-  { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure infantry regiments join. Numbers, not quality.' },
+  { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure musketeer regiments join. Numbers, not quality.' },
   { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
   { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` },
 ];

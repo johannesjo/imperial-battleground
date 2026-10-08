@@ -235,7 +235,7 @@ describe('explanations use actual battle rules', () => {
     const gun = { ...createUnit('artillery', 1, 2), hasAttacked: true };
     const state = field([[0, 1, inf], [1, 2, cavalry], [0, 0, gun], [0, 2, createUnit('infantry', 2, 5)]]);
     const feedback = assaultFeedback(state, [{ col: 0, row: 1 }, { col: 1, row: 2 }, { col: 0, row: 0 }], { col: 0, row: 2 }, [inf.id, cavalry.id, gun.id]);
-    expect(feedback.reasons.join(' ')).toContain('2 attacking squares');
+    expect(feedback.reasons.join(' ')).toContain('2 attacking tiles');
     expect(feedback.reasons.join(' ')).toContain('Excluded Field guns at A1: Already acted');
     expect(feedback.reasons.join(' ')).toContain('Musketeer and cavalry damage per figure: 32');
   });
