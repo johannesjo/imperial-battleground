@@ -2,7 +2,7 @@ import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { GUARD_ID_PREFIX, isGuard } from './combat';
-import { CANISTER_POWER, DEFAULT_AP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
+import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
   readonly wave: number;
@@ -45,17 +45,17 @@ const regiments = (type: UnitType, level: number, count: number) => Array.from({
 
 export const HORDE_COMMANDERS: Record<HordeCommanderId, HordeCommander> = {
   drillmaster: { id: 'drillmaster', title: 'The Drillmaster',
-    description: 'Musketeers, cavalry and a field gun. Musketeers start drilled: +3 damage per figure.',
+    description: `Musketeers, cavalry and a field gun. Musketeers start drilled: +${CARD_POWER} damage per figure.`,
     army: SCENARIOS[0]!.army, power: { infantry: CARD_POWER } },
   cavalry: { id: 'cavalry', title: 'Cavalry General',
-    description: 'Two cavalry regiments and a musketeer regiment, no guns. With no losses, replacements are cavalry.',
-    army: [{ type: 'infantry', level: 2 }, ...regiments('cavalry', 2, 2)], fallback: 'cavalry' },
+    description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and a musketeer regiment, no guns. With no losses, replacements are cavalry.`,
+    army: [{ type: 'infantry', level: 2 }, ...regiments('cavalry', 2, 2)], power: { cavalry: CARD_POWER }, fallback: 'cavalry' },
   gunner: { id: 'gunner', title: 'Master Gunner',
     description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns.`,
     army: [...regiments('infantry', 2, 2), ...regiments('artillery', 2, 2)], canister: true, fallback: 'artillery' },
   levy: { id: 'levy', title: 'Levée en Masse',
-    description: 'Six one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.',
-    army: [...regiments('infantry', 1, 6), { type: 'artillery', level: 2 }], conscripts: 1 },
+    description: 'Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.',
+    army: [...regiments('infantry', 1, 8), { type: 'artillery', level: 2 }], conscripts: 1 },
   guard: { id: 'guard', title: 'Old Guard',
     description: 'Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements, ever: only captured regiments join.',
     army: [{ type: 'cavalry', level: 3, xp: ELITE_XP, guard: true }, { type: 'infantry', level: 3, xp: VETERAN_XP }, { type: 'artillery', level: 2, xp: VETERAN_XP }],
@@ -80,7 +80,7 @@ export interface HordeMarshal {
 /** Extra damage per figure for the Gunner's guns and the Raider's riders. */
 export const MARSHAL_POWER = 4;
 /** Regiments the Grey Colonel brings as Elites. */
-export const COLONEL_ELITES = 3;
+export const COLONEL_ELITES = 2;
 
 export const HORDE_MARSHALS: Record<HordeMarshalId, HordeMarshal> = {
   gunner: { id: 'gunner', name: 'Marshal Valcourt', epithet: 'the Gunner',
@@ -89,9 +89,9 @@ export const HORDE_MARSHALS: Record<HordeMarshalId, HordeMarshal> = {
     description: `+${OPENING_BARRAGE_ORDERS} attack orders on his first turn.` },
   anvil: { id: 'anvil', name: 'Marshal Brandt', epithet: 'the Anvil', description: '+1 attack order every turn.' },
   raider: { id: 'raider', name: 'Count Orsini', epithet: 'the Raider',
-    description: `His cavalry ride with +1 figure and +${MARSHAL_POWER} damage per figure.` },
+    description: `His cavalry ride with +1 figure (max 5) and +${MARSHAL_POWER} damage per figure.` },
   colonel: { id: 'colonel', name: 'The Grey Colonel', epithet: 'of the Old Guard',
-    description: `${COLONEL_ELITES} of his regiments are Elites: +10 damage and +20 health per figure, and they never fall back.` },
+    description: `${COLONEL_ELITES} of his regiments are Elites: +${ELITE_POWER} damage and +${ELITE_FIGURE_HP} health per figure, and they never fall back.` },
 };
 
 /** The marshal leading the run's current wave, if any. */
@@ -208,6 +208,8 @@ const fallbackType = (run: HordeRun): UnitType => (run.commander && HORDE_COMMAN
 const conscriptCount = (run: HordeRun) => (run.commander && HORDE_COMMANDERS[run.commander].conscripts) ?? 0;
 
 const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+/** Each type as a body of troops, for the replacements fallback. */
+const TROOP_NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'field guns' };
 export const regimentCount = (type: UnitType, count: number) => `${count} ${REGIMENT_NAMES[type]}${count === 1 ? '' : 's'}`;
 
 /** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance.
@@ -215,8 +217,8 @@ export const regimentCount = (type: UnitType, count: number) => `${count} ${REGI
 export function hordeSpoils(run: HordeRun, plan: HordePlan): string[] {
   const recruits = replacementCount({ ...run, plan }), captured = HORDE_ARMIES[plan.army].captured, conscripts = conscriptCount(run);
   const xp = `+${hordeExperience(plan)} XP per deployed survivor`;
-  if (run.army.length >= 24) return ['New regiments only to refill losses (24-regiment limit)', xp];
-  const fallback = REGIMENT_NAMES[fallbackType(run)].replace(' regiment', '').replace('field gun', 'field guns').replace(/^musketeer$/, 'musketeers');
+  if (run.army.length >= 24) return [...recruits ? ['New regiments only to refill losses (24-regiment limit)'] : [], xp];
+  const fallback = TROOP_NAMES[fallbackType(run)];
   const replacements = !recruits ? [] : recruits === 1 ? [`+1 replacement (your first loss, else ${fallback})`] : [`+${recruits} replacements (your first losses, else ${fallback})`];
   return [...replacements, ...conscripts ? [`+${conscripts} one-figure conscript${conscripts === 1 ? '' : 's'}`] : [],
     ...captured ? [`+1 captured ${REGIMENT_NAMES[captured]}`] : [], xp];
@@ -227,7 +229,6 @@ export interface HordeCard {
   readonly title: string;
   readonly description: string;
 }
-
 
 const CARDS: readonly HordeCard[] = [
 // Lead with the effect; recruits always arrive with the army's upgrades, up to 24 regiments.
@@ -310,16 +311,15 @@ export function createHordeBattle(run: HordeRun): GameState {
   const extraOrders = { ...orders ? { 1: orders } : {}, ...marshal === 'anvil' ? { 2: 1 } : {} };
   const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...marshal === 'hammer' ? { 2: OPENING_BARRAGE_ORDERS } : {} };
   const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' ? [2 as const] : []];
-  let elites = marshal === 'colonel' ? COLONEL_ELITES : 0;
   return { ...state, p1Reserve: run.army.map(rested),
     // Blue opens the battle, so its first turn already carries the extra orders.
     ...(Object.keys(extraOrders).length ? { extraOrders } : {}),
     ...(Object.keys(openingOrders).length ? { openingOrders } : {}),
     ...(canister.length ? { canister } : {}),
     ...(first !== DEFAULT_AP ? { actionPoints: first, maxActionPoints: first } : {}),
-    p2Reserve: state.p2Reserve.map(unit => {
+    p2Reserve: state.p2Reserve.map((unit, i) => {
       const raider = marshal === 'raider' && unit.type === 'cavalry', level = raider ? Math.min(5, unit.level + 1) : unit.level;
-      const experience = elites-- > 0 ? ELITE_XP : isFinalWave(run) ? VETERAN_XP : undefined;
+      const experience = marshal === 'colonel' && i < COLONEL_ELITES ? ELITE_XP : isFinalWave(run) ? VETERAN_XP : undefined;
       return { ...unit, level, maxLevel: level,
         powerBonus: Math.floor((run.wave - 1) / 2) + (raider || (marshal === 'gunner' && unit.type === 'artillery') ? MARSHAL_POWER : 0),
         ...(experience ? { experience } : {}) };

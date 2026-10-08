@@ -5,7 +5,7 @@ import { BattleRecording, replayBattle } from '../commands';
 import { placeDeployment } from '../deployment';
 import {
   applyHordeCard, chooseHordeCards, chooseHordeCommanders, chooseHordeRoutes, completeHordeWave, COLONEL_ELITES, COMMANDER_CHOICES,
-  createHordeBattle, dailySeed, HORDE_COMMANDERS, HORDE_FINAL_WAVE, HORDE_MARSHALS, hordeMarshal, hordeRandom, hordeSpoils,
+  createHordeBattle, dailySeed, HORDE_COMMANDERS, hordeExperience, HORDE_FINAL_WAVE, HORDE_MARSHALS, hordeMarshal, hordeRandom, hordeSpoils,
   MARSHAL_POWER, MARSHAL_WAVES, startHorde, troopRank, type HordeCommanderId, type HordeMarshalId, type HordeRun,
 } from '../horde';
 import { DEFAULT_AP, OPENING_BARRAGE_ORDERS, type GameState } from '../types';
@@ -20,11 +20,13 @@ describe('horde commanders', () => {
     expect(army('drillmaster')).toEqual(['artillery', 'cavalry', 'infantry']);
     expect(army('cavalry')).toEqual(['cavalry', 'cavalry', 'infantry']);
     expect(army('gunner')).toEqual(['artillery', 'artillery', 'infantry', 'infantry']);
-    expect(army('levy')).toEqual(['artillery', ...Array(6).fill('infantry')]);
+    expect(army('levy')).toEqual(['artillery', ...Array(8).fill('infantry')]);
 
     const drill = startHorde(undefined, { commander: 'drillmaster' });
     expect(drill.army.find(unit => unit.type === 'infantry')?.powerBonus).toBe(3);
     expect(applyHordeCard(drill, 'infantry-reinforcements').army.at(-1)?.powerBonus).toBe(3);
+    const riders = startHorde(undefined, { commander: 'cavalry' }).army;
+    expect(riders.map(unit => unit.powerBonus)).toEqual(riders.map(unit => unit.type === 'cavalry' ? 3 : 0));
 
     const gunner = startHorde(undefined, { commander: 'gunner' });
     expect(createHordeBattle(gunner).canister).toEqual([1]);
@@ -50,6 +52,9 @@ describe('horde commanders', () => {
     const gunLine = completeHordeWave({ ...run, plan: { ...run.plan!, army: 'battery' } }, victory(battle));
     expect(gunLine.army.at(-1)?.type).toBe('artillery');
     expect(hordeSpoils(run, run.plan!).join(' ')).not.toContain('replacement');
+    // A full Guard army never refills, so its spoils promise only experience.
+    const full = { ...run, army: Array.from({ length: 24 }, () => run.army[1]!) };
+    expect(hordeSpoils(full, run.plan!)).toEqual([`+${hordeExperience(run.plan)} XP per deployed survivor`]);
   });
 
   test('without losses, replacements follow the commander, and the Levée gains a conscript', () => {
@@ -63,7 +68,10 @@ describe('horde commanders', () => {
     expect(replacement('levy').map(unit => [unit.type, unit.level])).toEqual([['infantry', 2], ['infantry', 1]]);
     const levy = startHorde(undefined, { commander: 'levy' });
     expect(hordeSpoils(levy, levy.plan!)).toContain('+1 one-figure conscript');
-    expect(hordeSpoils(startHorde(undefined, { commander: 'cavalry' }), levy.plan!)[0]).toContain('else cavalry');
+    const fallback = (id: HordeCommanderId) => hordeSpoils(startHorde(undefined, { commander: id }), levy.plan!)[0];
+    expect(fallback('cavalry')).toContain('else cavalry)');
+    expect(fallback('gunner')).toContain('else field guns)');
+    expect(fallback('drillmaster')).toContain('else musketeers)');
   });
 
   test('a run without a commander keeps the classic start and no marshals', () => {
