@@ -69,7 +69,7 @@ export function hordeExperience(plan: HordePlan | undefined): number {
   return 1 + (plan?.forced ? 1 : 0) + (plan ? HORDE_ARMIES[plan.army].experience ?? 0 : 0);
 }
 
-/** Fresh regiments joining after a victory; a forced march brings a second. */
+/** Replacements joining after a victory, matching the first regiments lost; a forced march brings a second. */
 const hordeRecruits = (plan: HordePlan | undefined) => plan?.forced ? 2 : 1;
 
 const SPOIL_NAMES: Record<UnitType, string> = { infantry: 'infantry regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
@@ -77,7 +77,7 @@ const SPOIL_NAMES: Record<UnitType, string> = { infantry: 'infantry regiment', c
 /** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance. */
 export function hordeSpoils(plan: HordePlan): string[] {
   const recruits = hordeRecruits(plan), captured = HORDE_ARMIES[plan.army].captured;
-  return [`+${recruits} fresh regiment${recruits === 1 ? '' : 's'}`, ...captured ? [`+1 captured ${SPOIL_NAMES[captured]}`] : [],
+  return [recruits === 1 ? '+1 replacement for your first loss' : `+${recruits} replacements for your first losses`, ...captured ? [`+1 captured ${SPOIL_NAMES[captured]}`] : [],
     `+${hordeExperience(plan)} XP per deployed survivor`];
 }
 

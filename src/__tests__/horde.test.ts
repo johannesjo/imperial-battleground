@@ -350,10 +350,10 @@ describe('horde battle plans', () => {
 
   test('route cards list every gain and the enemy size as plain numbers', () => {
     const run = startHorde(), terrain = run.plan!.terrain;
-    expect(hordeSpoils({ army: 'line', terrain })).toEqual(['+1 fresh regiment', '+1 XP per deployed survivor']);
+    expect(hordeSpoils({ army: 'line', terrain })).toEqual(['+1 replacement for your first loss', '+1 XP per deployed survivor']);
     expect(hordeSpoils({ army: 'battery', terrain, forced: true }))
-      .toEqual(['+2 fresh regiments', '+1 captured field gun', '+2 XP per deployed survivor']);
-    expect(hordeSpoils({ army: 'columns', terrain })).toEqual(['+1 fresh regiment', '+2 XP per deployed survivor']);
+      .toEqual(['+2 replacements for your first losses', '+1 captured field gun', '+2 XP per deployed survivor']);
+    expect(hordeSpoils({ army: 'columns', terrain })).toEqual(['+1 replacement for your first loss', '+2 XP per deployed survivor']);
     const forced = { army: 'line', terrain, forced: true } as const;
     expect(createHordeBattle(chooseHordeRoute(run, forced)).p2Reserve).toHaveLength(hordeEnemyRegiments(run, forced));
   });
