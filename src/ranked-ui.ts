@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRank, profileSummary, rankedAvailable, rankedInviteId, rankedRequest, rankTitle, resultHeadline, signInRanked, timeAgo } from './ranked';
+import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRank, profileSummary, rankedAvailable, rankProgress, rankedInviteId, rankedRequest, rankTitle, resultHeadline, signInRanked, timeAgo } from './ranked';
 import type { RankedAccount, RankedBattle, RankedLeaderboard, RankedProfile, RankedResult } from './ranked';
 import { SCENARIOS } from './types';
 
@@ -33,7 +33,9 @@ export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElemen
 
 export function resultItem(result: RankedResult): HTMLElement {
   const when = [mapName(result.scenario), timeAgo(result.finished_at)].filter(Boolean).join(' · ');
-  return el('li', `ranked-row ${result.won ? 'ranked-win' : 'ranked-loss'}`,
+  const outcome = el('span', 'ranked-outcome', result.won ? 'W' : 'L');
+  outcome.setAttribute('aria-hidden', 'true');
+  return el('li', `ranked-row ${result.won ? 'ranked-win' : 'ranked-loss'}`, outcome,
     el('span', 'ranked-main', el('span', null, `${resultHeadline(result)} vs `, result.opponent ? name(result.opponent) : FORMER_OPPONENT), el('small', null, when)),
     el('span', 'ranked-side', formatDelta(result.delta)));
 }
@@ -43,9 +45,29 @@ export function ladderItem(player: RankedProfile): HTMLElement {
   const row = el('li', player.you ? 'ranked-row ranked-you' : 'ranked-row',
     el('span', 'ranked-place', player.rank ? `#${player.rank}` : '–'),
     el('span', 'ranked-main', el('span', null, name(player.display_name), player.you ? ' (you)' : ''), el('small', null, record)),
-    el('span', 'ranked-side', String(player.rating)));
+    el('span', 'ranked-side', String(player.rating), el('small', null, 'Elo')));
+  if (player.rank && player.rank <= 3) row.dataset.place = String(player.rank);
   if (player.you) row.setAttribute('aria-current', 'true');
   return row;
+}
+
+/** The signed-in player's card: Elo medallion, title, record and progress to the next title. */
+export function accountCard(profile: RankedProfile): Child[] {
+  const medal = el('span', 'ranked-medal', el('b', null, String(profile.rating)), el('small', null, 'ELO'));
+  medal.setAttribute('aria-hidden', 'true');
+  const chips = [profile.rank ? `#${profile.rank} on ladder` : 'Unranked', `${profile.wins}W ${profile.losses}L`,
+    profile.wins + profile.losses ? `${Math.round(100 * profile.wins / (profile.wins + profile.losses))}% wins` : null,
+    profile.peak_rating && profile.peak_rating > profile.rating ? `Peak ${profile.peak_rating}` : null];
+  const card: Child[] = [medal,
+    el('span', 'ranked-who', el('strong', null, name(profile.display_name)), el('span', null, rankTitle(profile.rating))),
+    el('span', 'ranked-chips', ...chips.filter((chip): chip is string => !!chip).map(chip => el('span', null, chip)))];
+  const next = nextRank(profile.rating);
+  const bar = el('div', null, el('i', null));
+  (bar.firstChild as HTMLElement).style.width = `${Math.round(rankProgress(profile.rating) * 100)}%`;
+  bar.setAttribute('aria-hidden', 'true');
+  card.push(el('span', 'ranked-progress', bar, el('small', null, next ? `${next.needed} Elo to ${next.title}` : 'Highest rank reached')));
+  if (profile.provisional) card.push(el('small', 'ranked-note', `Provisional: your first 10 rated battles move your rating faster (${profile.games}/10 played).`));
+  return card;
 }
 
 /** Ranked account controls only appear in the mode menu, never during an active battle. */
@@ -58,6 +80,8 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   const create = document.getElementById('ranked-create') as HTMLButtonElement;
   const join = document.getElementById('ranked-join') as HTMLButtonElement;
   const invite = document.getElementById('ranked-invite') as HTMLInputElement;
+  const joinRow = document.getElementById('ranked-join-row')!;
+  const intro = document.getElementById('ranked-intro')!;
   const remove = document.getElementById('ranked-delete') as HTMLButtonElement;
   const signOut = document.getElementById('ranked-sign-out') as HTMLButtonElement;
   const list = document.getElementById('ranked-battles')!;
@@ -76,18 +100,19 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
 
   function controls() {
     for (const control of [signIn, create, join, remove, signOut]) control.disabled = busy;
-    create.hidden = join.hidden = invite.hidden = remove.hidden = signOut.hidden = !profile;
+    create.hidden = joinRow.hidden = remove.hidden = signOut.hidden = !profile;
     signIn.hidden = !!profile || !available;
+    intro.hidden = !!profile;
     document.getElementById('ranked-details')!.hidden = !profile;
     // Explain the rules before sign-in; afterwards the player's own standing comes first.
     if (signedIn !== !!profile) rules.open = !profile;
     signedIn = !!profile;
     account.replaceChildren();
+    account.removeAttribute('aria-label');
     if (!profile) return;
-    account.append(el('strong', null, name(profile.display_name)), el('span', null, profileSummary(profile)));
-    const next = nextRank(profile.rating);
-    if (next) account.append(el('small', null, `${next.needed} Elo to ${next.title}`));
-    if (profile.provisional) account.append(el('small', null, `Provisional rating: your first 10 rated battles move it faster (${profile.games}/10 played).`));
+    account.append(...accountCard(profile));
+    account.setAttribute('role', 'group');
+    account.setAttribute('aria-label', `${profile.display_name}: ${profileSummary(profile)}`);
   }
   function clear() {
     generation++;
@@ -127,7 +152,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     for (const player of players) board.append(ladderItem(player));
     // Players outside the top 100 still see their own standing below it.
     if (you?.rank && !players.some(player => player.you)) {
-      const gap = el('li', 'ranked-empty', '…');
+      const gap = el('li', 'ranked-gap', '⋮');
       gap.setAttribute('aria-hidden', 'true');
       board.append(gap, ladderItem(you));
     }

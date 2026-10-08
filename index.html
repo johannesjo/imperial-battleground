@@ -296,36 +296,108 @@
       .menu-footer { margin-top: 12px; }
     }
     @media (prefers-reduced-motion: reduce) { #play-menu > * { animation: none; } .mode-card:hover:not(:disabled) { transform: none; } }
-    #ranked-dialog { width: min(440px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; }
-    #ranked-dialog button { margin: 4px 4px 4px 0; min-height: 40px; }
-    #ranked-dialog input { width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0; }
-    #ranked-dialog h3 { margin: 18px 0 8px; }
-    #ranked-rules summary { cursor: pointer; color: #eed6a1; padding: 12px 0; }
-    #ranked-details { margin-bottom: 14px; }
-    #ranked-status { color: #f3dab0; }
+    /* Ranked: fixed header and Back bar around a scrolling body. */
+    #ranked-dialog { width: min(460px, calc(100vw - 24px)); max-width: none; max-height: min(88dvh, 860px); padding: 0; overflow: hidden; }
+    #ranked-dialog[open] { display: flex; flex-direction: column; }
+    .ranked-head { display: flex; align-items: center; gap: 14px; padding: 20px 22px 16px; border-bottom: 1px solid var(--edge); background: linear-gradient(180deg, #c9b17a14, transparent); }
+    .ranked-head h2 { margin: 0; padding: 0; border: 0; font-size: 22px; line-height: 1.2; }
+    .ranked-head h2:focus { outline: none; }
+    .ranked-head p { margin: 2px 0 0; font-size: 12px; color: #aeb7a6; }
+    .ranked-crest { flex-shrink: 0; width: 44px; height: 44px; padding: 9px; border-radius: 50%; fill: none; stroke: #f0d79d; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+      background: radial-gradient(circle at 50% 35%, #5a5233, #262a1e); border: 1px solid #cfb37799; box-shadow: 0 0 18px #cfb37733, inset 0 1px #fff2; }
+    .ranked-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 18px; overscroll-behavior: contain; }
+    .ranked-foot { padding: 12px 22px 14px; border-top: 1px solid var(--edge); background: #121c19; }
+    #ranked-close { width: 100%; min-height: 42px; }
+    #ranked-status { margin: 0; color: #f3dab0; font-size: 13px; }
+    #ranked-status:not(:empty) { margin-bottom: 14px; padding: 10px 12px; border-radius: 6px; border: 1px solid #cfb37740; background: #cfb3770f; }
     #ranked-dialog a { color: #eed6a1; }
-    #ranked-battles, #ranked-history, #ranked-leaderboard { list-style: none; padding: 0; margin: 0; }
-    #ranked-account { display: grid; gap: 2px; overflow-wrap: anywhere; }
-    #ranked-account small, .ranked-row small { color: #eed6a1; font-size: 12px; }
+    #ranked-intro { list-style: none; display: grid; gap: 8px; margin-bottom: 16px; }
+    #ranked-intro li { position: relative; padding: 10px 12px 10px 38px; border-radius: 6px; border: 1px solid #b7bd9120; background: #080f0d40; }
+    #ranked-intro li::before { content: '◆'; position: absolute; left: 14px; top: 11px; color: var(--brass); font-size: 11px; }
+    #ranked-intro strong { display: block; font: 700 14px Cinzel, serif; color: #f0deb2; }
+    #ranked-intro span { display: block; font-size: 12px; color: #aeb7a6; }
+    #ranked-dialog .ranked-primary { width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 15px; font-weight: 700; letter-spacing: .3px;
+      background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; text-shadow: 0 1px #fff3; }
+    #ranked-dialog .ranked-primary:hover:not(:disabled) { background: #eddaa9; color: #17221b; }
+    #ranked-join-row { display: flex; gap: 8px; margin-bottom: 4px; }
+    #ranked-invite { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--edge); background: #080f0d80; color: #f3dab0;
+      font: 14px ui-monospace, monospace; }
+    #ranked-invite::placeholder { color: #8e978a; font-family: system-ui, sans-serif; }
+    #ranked-invite:focus-visible { outline: 2px solid #eed08b; outline-offset: 1px; }
+    #ranked-join { min-width: 72px; font-size: 14px; }
+    /* Profile card: Elo medallion, record chips and progress to the next title. */
+    #ranked-account:not(:empty) { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; margin-bottom: 14px; padding: 14px; border-radius: 8px;
+      border: 1px solid #cfb37766; background: radial-gradient(ellipse at 0 0, #cfb37722, transparent 60%), #0b1311a0; box-shadow: inset 0 1px #e8d29b18; }
+    .ranked-medal { grid-row: span 2; display: grid; place-content: center; width: 72px; height: 72px; border-radius: 50%; text-align: center;
+      border: 2px solid #cfb377; background: radial-gradient(circle at 50% 30%, #4f4a2f, #1d231a 75%); box-shadow: 0 0 0 4px #cfb3771a, 0 4px 14px #0006; }
+    .ranked-medal b { font: 700 20px/1 Cinzel, serif; color: #ffe1a0; font-variant-numeric: tabular-nums; }
+    .ranked-medal small { font-size: 9px; letter-spacing: 2px; color: #c9b98e; margin-top: 3px; }
+    .ranked-who { min-width: 0; overflow-wrap: anywhere; }
+    .ranked-who strong { display: block; font-size: 17px; line-height: 1.25; }
+    .ranked-who span { display: block; font: 700 13px Cinzel, serif; color: var(--brass); letter-spacing: .5px; }
+    .ranked-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .ranked-chips span { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid #b5be9130; background: #bac99b10; color: #d7dcc8; font-variant-numeric: tabular-nums; }
+    .ranked-progress { grid-column: 1 / -1; margin-top: 8px; }
+    .ranked-progress div { height: 6px; border-radius: 3px; background: #ffffff12; overflow: hidden; }
+    .ranked-progress i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #9b8350, #f0d79d); box-shadow: 0 0 8px #f0d79d66; }
+    .ranked-progress small, .ranked-note { display: block; margin-top: 5px; font-size: 11px; color: #aeb7a6; }
+    .ranked-note { grid-column: 1 / -1; margin-top: 2px; }
+    /* Lists */
+    #ranked-dialog h3 { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; font: 700 12px Cinzel, serif; letter-spacing: 1.5px; text-transform: uppercase; color: #c9b98e; }
+    #ranked-dialog h3::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
+    #ranked-battles, #ranked-history, #ranked-leaderboard { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+    .ranked-row { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.35; }
+    li.ranked-row { padding: 9px 12px; border-radius: 6px; border: 1px solid #b7bd9118; background: #080f0d40; }
+    .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .ranked-main small { color: #aeb7a6; font-size: 12px; }
+    .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ranked-empty { color: #aeb7a6; font-size: 13px; padding: 12px; text-align: center; border: 1px dashed #b7bd9130; border-radius: 6px; }
+    #ranked-dialog button.ranked-row { width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; }
+    #ranked-dialog button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
+    #ranked-dialog button.ranked-row .ranked-side::after { content: ' ›'; font-size: 15px; }
+    #ranked-dialog button.ranked-your-turn { border-color: #e6c36a; background: linear-gradient(110deg, #5c4f2d, #26302299); box-shadow: inset 3px 0 0 #e6c36a, 0 0 16px #e6c36a1f; }
+    #ranked-dialog button.ranked-your-turn strong { color: #ffe1a0; }
+    #ranked-dialog button.ranked-your-turn .ranked-side { padding: 5px 12px; border-radius: 999px; background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; font-size: 13px; }
+    #ranked-dialog button.ranked-your-turn .ranked-side::after { content: none; }
+    .ranked-outcome { flex-shrink: 0; display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; font: 700 13px Cinzel, serif; }
+    .ranked-win .ranked-outcome { background: #8fc46f26; color: #b9e3a0; border: 1px solid #8fc46f80; }
+    .ranked-loss .ranked-outcome { background: #c9654f26; color: #f0a58f; border: 1px solid #c9654f80; }
+    #ranked-history .ranked-side { padding: 3px 9px; border-radius: 999px; font-size: 13px; }
+    .ranked-win .ranked-side { color: #b9e3a0; background: #8fc46f1a; }
+    .ranked-loss .ranked-side { color: #f0a58f; background: #c9654f1a; }
+    .ranked-place { flex-shrink: 0; display: grid; place-content: center; min-width: 30px; height: 30px; padding: 0 4px; border-radius: 50%; font-size: 12px; font-weight: 700;
+      color: #c9b98e; font-variant-numeric: tabular-nums; border: 1px solid #b7bd9130; }
+    #ranked-leaderboard li[data-place="1"] .ranked-place { color: #2a2410; background: linear-gradient(135deg, #ffe7a3, #c9a14a); border-color: #ffe7a3; }
+    #ranked-leaderboard li[data-place="2"] .ranked-place { color: #1d2224; background: linear-gradient(135deg, #eef2f4, #9aa4a8); border-color: #eef2f4; }
+    #ranked-leaderboard li[data-place="3"] .ranked-place { color: #2a1a10; background: linear-gradient(135deg, #f0b98a, #a2643a); border-color: #f0b98a; }
+    #ranked-leaderboard .ranked-side { color: #f0deb2; }
+    #ranked-leaderboard .ranked-side small { margin-left: 3px; font-size: 10px; font-weight: 400; color: #8e978a; }
+    #ranked-leaderboard li.ranked-you { border-color: #e6c36a99; background: linear-gradient(110deg, #e6c36a24, #e6c36a08); box-shadow: inset 3px 0 0 #e6c36a; }
+    #ranked-leaderboard li.ranked-gap { padding: 0; border: 0; background: none; text-align: center; color: #8e978a; line-height: 1; }
+    #ranked-rules { margin-top: 18px; border-top: 1px solid var(--edge); }
+    #ranked-rules summary { cursor: pointer; padding: 12px 0; color: #eed6a1; font-size: 13px; list-style: none; display: flex; align-items: center; gap: 8px; }
+    #ranked-rules summary::-webkit-details-marker { display: none; }
+    #ranked-rules summary::before { content: '›'; display: inline-block; width: 10px; font-size: 16px; transition: transform .16s; }
+    #ranked-rules[open] summary::before { transform: rotate(90deg); }
+    #ranked-rules summary:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; border-radius: 3px; }
+    #ranked-rules p { font-size: 12.5px; line-height: 1.55; color: #b9c0ad; }
+    #ranked-manage { display: flex; justify-content: center; gap: 18px; }
+    #ranked-manage:has(button:not([hidden])) { padding-top: 6px; }
+    #ranked-manage button { background: none; border: 0; box-shadow: none; padding: 8px 4px; font-size: 12px; color: #aeb7a6; text-decoration: underline; text-underline-offset: 3px; }
+    #ranked-manage button:hover:not(:disabled) { background: none; box-shadow: none; color: #eed6a1; }
+    #ranked-manage #ranked-delete { color: #d98d7a; }
+    #ranked-manage #ranked-delete:hover:not(:disabled) { color: #f0a58f; }
+    @media (max-width: 560px) {
+      #ranked-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - var(--sat) - var(--sab)); }
+      .ranked-head, .ranked-body, .ranked-foot { padding-left: 16px; padding-right: 16px; }
+      .ranked-medal { width: 64px; height: 64px; }
+      .ranked-medal b { font-size: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) { #ranked-rules summary::before { transition: none; } }
     #ranked-match-note { font-size: 12px; color: #eed6a1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     @media (min-width: 900px) and (min-height: 600px) { #ranked-match-note { white-space: normal; overflow-wrap: anywhere; } }
     #ranked-match-note.ranked-win { color: #b9e3a0; font-weight: bold; }
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
-    .ranked-row { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.35; }
-    li.ranked-row { padding: 6px 4px 6px 10px; border-left: 3px solid transparent; }
-    .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-    .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .ranked-place { min-width: 2.6em; color: #eed6a1; font-variant-numeric: tabular-nums; }
-    .ranked-empty { color: #eed6a1; font-size: 14px; padding: 4px 0; }
-    #ranked-dialog .ranked-row:is(button) { width: 100%; margin: 0 0 6px; padding: 8px 12px; text-align: left; }
-    #ranked-dialog button.ranked-your-turn { border-color: #e6c36a; box-shadow: inset 4px 0 0 #e6c36a; }
-    .ranked-your-turn .ranked-side { color: #e6c36a; }
-    #ranked-history li.ranked-win { border-left-color: #8fc46f; }
-    #ranked-history li.ranked-loss { border-left-color: #c9654f; }
-    .ranked-win .ranked-side { color: #b9e3a0; }
-    .ranked-loss .ranked-side { color: #f0a58f; }
-    #ranked-leaderboard li:nth-child(odd of .ranked-row) { background: rgba(255, 255, 255, 0.03); }
-    #ranked-leaderboard li.ranked-you { border-left-color: #e6c36a; color: #f3dab0; background: rgba(230, 195, 106, 0.1); }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -438,30 +510,44 @@
     <button id="close-privacy">Back to battle</button>
   </dialog>
   <dialog id="ranked-dialog" aria-labelledby="ranked-title">
-    <h2 id="ranked-title">Ranked battles</h2>
-    <details id="ranked-rules" open>
-      <summary>How ranked works</summary>
-      <p>Android ranked invites use your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
-      <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Conceding counts as a loss. Deleting your ranked profile concedes every battle you have joined.</p>
-      <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
-    </details>
-    <p id="ranked-status" role="status"></p>
-    <p id="ranked-account"></p>
-    <button id="ranked-sign-in">Sign in with Google</button>
-    <button id="ranked-create" hidden>Invite ranked opponent</button>
-    <input id="ranked-invite" hidden aria-label="Ranked invite link or code" placeholder="Paste invite link or six-character code" autocomplete="off" spellcheck="false">
-    <button id="ranked-join" hidden>Join ranked battle</button>
-    <div id="ranked-details" hidden>
-    <h3>Your battles</h3>
-    <ul id="ranked-battles"></ul>
-    <h3 id="ranked-history-title">Recent results</h3>
-    <ul id="ranked-history"></ul>
-    <h3>Elo leaderboard</h3>
-    <ol id="ranked-leaderboard"></ol>
+    <div class="ranked-head">
+      <svg class="ranked-crest" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a4 4 0 0 0 4 4M16 6h4a4 4 0 0 1-4 4M12 13v4M8 21h8M9 17h6"/></svg>
+      <div><h2 id="ranked-title" tabindex="-1" autofocus>Ranked battles</h2><p>Climb the Elo ladder from Recruit to Marshal</p></div>
     </div>
-    <button id="ranked-sign-out" hidden>Sign out</button>
-    <button id="ranked-delete" hidden>Delete ranked profile</button>
-    <button id="ranked-close">Back</button>
+    <div class="ranked-body">
+      <p id="ranked-status" role="status"></p>
+      <ul id="ranked-intro" aria-label="About ranked">
+        <li><strong>Rated battles</strong><span>Beat stronger commanders for bigger Elo gains</span></li>
+        <li><strong>Nine ranks</strong><span>Everyone starts at 1200 as a Sergeant</span></li>
+        <li><strong>Take your time</strong><span>Turn-based by invite · up to 14 days per turn</span></li>
+      </ul>
+      <div id="ranked-account"></div>
+      <button id="ranked-sign-in" class="ranked-primary">Sign in with Google</button>
+      <button id="ranked-create" class="ranked-primary" hidden>Invite ranked opponent</button>
+      <div id="ranked-join-row" hidden>
+        <input id="ranked-invite" aria-label="Ranked invite link or code" placeholder="Invite link or 6-character code" autocomplete="off" spellcheck="false">
+        <button id="ranked-join">Join</button>
+      </div>
+      <div id="ranked-details" hidden>
+        <h3>Your battles</h3>
+        <ul id="ranked-battles"></ul>
+        <h3 id="ranked-history-title">Recent results</h3>
+        <ul id="ranked-history"></ul>
+        <h3>Elo leaderboard</h3>
+        <ol id="ranked-leaderboard"></ol>
+      </div>
+      <details id="ranked-rules" open>
+        <summary>How ranked works</summary>
+        <p>Android ranked invites use your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
+        <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Conceding counts as a loss. Deleting your ranked profile concedes every battle you have joined.</p>
+        <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
+      </details>
+      <div id="ranked-manage">
+        <button id="ranked-sign-out" hidden>Sign out</button>
+        <button id="ranked-delete" hidden>Delete ranked profile</button>
+      </div>
+    </div>
+    <div class="ranked-foot"><button id="ranked-close">Back</button></div>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <h2 id="online-title" tabindex="-1"></h2>
