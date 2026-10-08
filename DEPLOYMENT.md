@@ -81,6 +81,11 @@ Matches carry their rules version in `initial_state`; clients and the referee
 refuse other versions with a clear message. See `docs/online-play.md` ("Rules
 versions").
 
+**Daily March leaderboard** (`0006_horde_daily.sql`) needs only its migration:
+no function, cron job or setting. A web client deployed before the migration
+shows the board as out of reach and records nothing, then works once it runs.
+See `docs/online-play.md` ("Daily March leaderboard").
+
 Each secret is given only to the step that uses it, and the deploy job installs
 no dependencies. The Pages workflow ships the web client independently, so
 keep new clients tolerant of an older `ib-ranked` (as they are today) or

@@ -15,14 +15,18 @@ create table if not exists public.ib_horde_daily (
   primary key (day, player)
 );
 
-create index if not exists ib_horde_daily_board_idx on public.ib_horde_daily(day, waves desc, lost, created_at);
+-- No extra index: the primary key finds a day's rows, and the board reads all of them anyway (to
+-- number them and find the caller's place).
 
+-- Reached only through the functions below. Supabase grants new tables to the API roles by default;
+-- take that back as well as denying every row.
 alter table public.ib_horde_daily enable row level security;
--- Reached only through the functions below.
+revoke all on public.ib_horde_daily from anon, authenticated;
 drop policy if exists ib_horde_daily_no_client_access on public.ib_horde_daily;
 create policy ib_horde_daily_no_client_access on public.ib_horde_daily for all to anon, authenticated using (false) with check (false);
 
--- A stable soldierly name from the player id, e.g. "Captain Iron Hawk".
+-- A stable soldierly name from the player id, e.g. "Captain Iron Hawk". Not unique (1,152 names) and
+-- not reversible to the id; ib_private is not exposed, so only the board function calls it.
 create or replace function ib_private.ib_horde_name(p uuid)
 returns text language sql immutable set search_path = public as $$
   select (array['Corporal','Sergeant','Lieutenant','Captain','Major','Colonel','General','Marshal'])[1 + get_byte(h, 0) % 8]
@@ -50,16 +54,18 @@ begin
   return inserted = 1;
 end $$;
 
--- The day's top runs, plus the caller's own run and place when it is further down.
+-- The day's top runs (at most 100), plus the caller's own run and place when it is further down.
+-- Player ids never leave the function: rows carry a generated name and a `mine` flag instead.
 create or replace function public.ib_horde_daily_board(p_day date, p_limit int default 20)
 returns table(place bigint, name text, commander text, waves smallint, lost smallint, mine boolean)
 language sql stable security definer set search_path = public as $$
   with ranked as (
-    select row_number() over (order by d.waves desc, d.lost, d.created_at) as place,
-      ib_private.ib_horde_name(d.player) as name, d.commander, d.waves, d.lost, d.player = auth.uid() as mine
+    select row_number() over (order by d.waves desc, d.lost, d.created_at, d.player) as place,
+      d.player, d.commander, d.waves, d.lost, coalesce(d.player = auth.uid(), false) as mine
     from public.ib_horde_daily d where d.day = p_day
   )
-  select * from ranked where place <= least(greatest(p_limit, 1), 100) or mine order by place;
+  select r.place, ib_private.ib_horde_name(r.player), r.commander, r.waves, r.lost, r.mine
+  from ranked r where r.place <= least(greatest(coalesce(p_limit, 20), 1), 100) or r.mine order by r.place;
 $$;
 
 revoke all on function ib_private.ib_horde_name(uuid) from public, anon, authenticated;

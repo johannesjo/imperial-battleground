@@ -314,4 +314,10 @@ test.skipIf(!enabled)('daily horde: first finished run counts, names are generat
   expect(await sql(daily(host, `select count(*) from public.ib_horde_daily;`))).toBe('0'); // Row-level security hides the table.
   expect(await sql(daily(host, `select ib_private.ib_horde_name('${host}');`), true)).toContain('permission denied');
   expect(await sql(`select ib_private.ib_horde_name('${host}') = ib_private.ib_horde_name('${host}');`)).toBe('t');
+  // Signed out, the board still reads, with no row marked; the limit is clamped to 1..100.
+  expect(await sql(`set role anon; set request.jwt.claim.sub=''; select string_agg(place || '|' || mine, ',') from public.ib_horde_daily_board(${today}, null);`)).toBe('1|false,2|false');
+  expect(await sql(`set role anon; select count(*) from public.ib_horde_daily_board(${today}, -5);`)).toBe('1');
+  // The migration can run again without losing rows.
+  await sql(`begin; ${await Bun.file('supabase/migrations/0006_horde_daily.sql').text()} commit;`);
+  expect(await sql(`select count(*) from public.ib_horde_daily;`)).toBe('3');
 });
