@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, hordeEnemyRegiments, hordeSpoils, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow, Unit } from '../types';
 import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
@@ -346,5 +346,17 @@ describe('horde battle plans', () => {
     const line = won('line');
     expect(line.next.army.find(unit => unit.id === line.deployedId)?.experience).toBe(1);
     for (const army of ['line', 'cavalry', 'battery', 'columns'] as const) expect(chooseHordeCards(won(army).next, () => 0)).toHaveLength(3);
+  });
+
+  test('route cards list every gain and the enemy size as plain numbers', () => {
+    const run = startHorde(), terrain = run.plan!.terrain;
+    expect(hordeSpoils(run, { army: 'line', terrain })).toEqual(['+1 replacement (your first loss, else musketeers)', '+1 XP per deployed survivor']);
+    expect(hordeSpoils(run, { army: 'battery', terrain, forced: true }))
+      .toEqual(['+2 replacements (your first losses, else musketeers)', '+1 captured field gun', '+2 XP per deployed survivor']);
+    expect(hordeSpoils(run, { army: 'columns', terrain })).toEqual(['+1 replacement (your first loss, else musketeers)', '+2 XP per deployed survivor']);
+    const full = { ...run, army: Array.from({ length: 24 }, () => run.army[0]!) };
+    expect(hordeSpoils(full, { army: 'cavalry', terrain })).toEqual(['New regiments only to refill losses (24-regiment limit)', '+1 XP per deployed survivor']);
+    const forced = { army: 'line', terrain, forced: true } as const;
+    expect(createHordeBattle(chooseHordeRoute(run, forced)).p2Reserve).toHaveLength(hordeEnemyRegiments(run, forced));
   });
 });

@@ -134,7 +134,7 @@ export async function rankedRequest<T>(action: string, params: Record<string, un
 }
 
 export async function signInRanked(): Promise<RankedProfile> {
-  if (!await rankedAvailable()) throw new Error('Ranked play requires the configured Android app.');
+  if (!await rankedAvailable()) throw new Error('Ranked play needs the Android app from Google Play. Update it if Ranked is unavailable.');
   const { idToken, nonce, serverAuthCode } = await identity.signIn();
   const { error } = await getRankedClient().auth.signInWithIdToken({ provider: 'google', token: idToken, nonce });
   if (error) throw new Error('Google sign-in failed. Please try again.');

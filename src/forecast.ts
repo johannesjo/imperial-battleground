@@ -33,15 +33,15 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   const distance = from ? Math.abs(to.col - from.col) + Math.abs(to.row - from.row) : 0;
   const notes = units.map(unit => {
     if (!from) return 'Reinforcements can act next turn.';
-    if (unit.advance) return 'Advance into the cleared square. It cannot attack again this turn.';
+    if (unit.advance) return 'Advance into the cleared tile. It cannot attack again this turn.';
     if (unit.type !== 'cavalry') return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
-    if (distance === 2) return 'Two-square march: cavalry cannot charge this turn.';
-    if (state.actionPoints === 0) return 'Cavalry moves one square, but no attack orders remain.';
+    if (distance === 2) return 'Two-tile march: cavalry cannot attack this turn.';
+    if (state.actionPoints === 0) return 'Cavalry moves one tile, but no attack orders remain.';
     const targets = getValidAttacks(after, to, unit.id);
     const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });
-  if (from && units.some(u => u.square)) notes.push('Marching off breaks the infantry square.');
+  if (from && units.some(u => u.square)) notes.push('Marching off breaks the square formation.');
   const left = from ? 0 : getReserve(after, state.currentPlayer).filter(u => ids.includes(u.id)).length;
   if (left) notes.push(`Only ${ids.length - left} of ${ids.length} fit here; the rest stay in reserve.`);
   if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
