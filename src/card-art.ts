@@ -23,6 +23,12 @@ const PICTURES: Record<string, CardPicture> = {
   'conscript-reinforcements': { regiments: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }], badge: '+3' },
   barrage: { regiments: [{ type: 'artillery' }, { type: 'artillery' }], badge: '+2 ✉' },
   canister: { regiments: [{ type: 'artillery' }], badge: '16 ⚔' },
+  // Commanders show their starting army.
+  'commander-drillmaster': { regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '+3 ⚔' },
+  'commander-cavalry': { regiments: [{ type: 'cavalry' }, { type: 'infantry' }, { type: 'cavalry' }] },
+  'commander-gunner': { regiments: [{ type: 'artillery' }, { type: 'infantry' }, { type: 'artillery' }], badge: '16 ⚔' },
+  'commander-levy': { regiments: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }], badge: '×6' },
+  'commander-guard': { regiments: [{ type: 'cavalry', flair: 'guard' }, { type: 'infantry' }, { type: 'artillery' }], badge: '♛' },
 };
 
 const WIDTH = 200, HEIGHT = 84;

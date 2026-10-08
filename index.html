@@ -158,6 +158,16 @@
     .route-map i.hill { background: #a8935a; box-shadow: inset 0 -4px #7d6b3d; }
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
+    #horde-cards .marshal { color: #f0a0a0; }
+    #horde-cards dd.marshal { font-weight: bold; }
+    .mode-card.daily { margin-bottom: 12px; }
+    #horde-board { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #bfa97440; border-radius: 6px; font-size: 13px; }
+    #horde-board h3 { font: bold 15px Cinzel, serif; color: #ffe1a0; margin: 0 0 6px; }
+    #horde-board p { margin: 0; }
+    #horde-board ol { margin: 0; padding-left: 26px; max-height: 30vh; overflow-y: auto; line-height: 1.6; }
+    #horde-board li.mine { color: #ffe1a0; font-weight: bold; }
+    #horde-camp[data-screen="commander"] #horde-result,
+    #horde-camp[data-screen="commander"] #horde-report { display: none; }
     #horde-camp:is([data-screen="reward"], [data-screen="route"]) #horde-result,
     #horde-camp[data-screen="final"] :is(#horde-report, #horde-choice, #horde-cards) { display: none; }
     @media (max-width: 560px) {
@@ -349,6 +359,10 @@
       <span class="mode-text"><strong>Play Horde</strong><span>Survive 10 escalating waves · upgrade your army after every victory</span></span>
       <span id="horde-best-badge" class="mode-badge" hidden></span>
     </button>
+    <button id="start-daily" class="mode-card daily">
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M10 15l1.5 1.5L15 13"/></svg>
+      <span class="mode-text"><strong>Daily March</strong><span>Today's Horde run, the same for everyone · leaderboard</span></span>
+    </button>
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button data-mode="solo" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
@@ -409,6 +423,9 @@
   <dialog id="help">
     <h2>Command the field</h2>
     <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat or concession ends the run. Runs last for this session; reloading starts over.</p>
+    <p><strong>Commanders:</strong> each run starts by choosing one of three commanders, each with their own starting army. The Drillmaster leads musketeers, cavalry and a field gun, with musketeers drilled to +3 damage. The Cavalry General brings two cavalry regiments and no guns; replacements are cavalry when nothing was lost. The Master Gunner brings two canister-firing guns and no cavalry; replacements are field guns when nothing was lost. Levée en Masse brings six one-figure musketeer regiments and a gun, and gains a conscript after every victory. The Old Guard brings Elite Guard cuirassiers and Veterans, but never receives replacements.</p>
+    <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on his first turn, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings three Elite regiments. The route cards name the marshal before you choose.</p>
+    <p><strong>Daily March:</strong> one Horde run per day (UTC), the same commanders, battles and upgrade offers for everyone. Your first finished run of the day goes on the daily leaderboard, ranked by waves cleared and then by fewest regiments lost; later runs that day are practice. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
     <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost (musketeers if none fell), up to 24 regiments. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run.</p>
     <p><strong>Ranks:</strong> Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
     <p><strong>Choosing the next battle:</strong> pick one of two. Each card shows the enemy army (Line Regiments, Cavalry Screen, Gun Line or Massed Columns), a map of the ground with the enemy edge in red at the top, the enemy's size and everything you gain. Cavalry Screen adds a captured cavalry regiment, Gun Line a captured field gun, and Massed Columns +1 XP. An orange card is a forced march: up to two more enemy regiments, but +1 XP and a second replacement. Horde ground is not mirrored, except in the first wave.</p>
@@ -478,7 +495,8 @@
     <p id="horde-summary"></p>
     <p id="horde-report"></p>
     <p id="horde-choice"></p>
-    <div id="horde-cards" aria-label="Choose one upgrade"></div>
+    <div id="horde-cards" aria-label="Choose one"></div>
+    <section id="horde-board" aria-live="polite" hidden></section>
     <div id="horde-result">
       <strong id="horde-score"></strong><span>Waves cleared</span>
       <p id="horde-best"></p>
