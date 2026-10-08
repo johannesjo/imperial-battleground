@@ -399,21 +399,57 @@
     @media (min-width: 900px) and (min-height: 600px) { #ranked-match-note { white-space: normal; overflow-wrap: anywhere; } }
     #ranked-match-note.ranked-win { color: #b9e3a0; font-weight: bold; }
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
-    #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; overflow: hidden;
-      background: linear-gradient(160deg, #26362bf2, #142019f2); border: 1px solid #c9b17a; border-radius: 8px; box-shadow: 0 8px 30px #0009; }
-    .coach-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-    #coach-step, #briefing-step { flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #b6a274; }
-    #coach-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 14px Cinzel, serif; color: #eed6a1; }
-    #coach-task { flex: 1; min-height: 0; overflow-y: auto; font-size: 13px; line-height: 18px; color: #e9dfc6; }
-    #tutorial-coach.done #coach-task { color: #c8e6b2; }
-    .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .coach-actions button { padding: 6px 10px; font-size: 12px; }
-    #coach-next, #briefing-start { margin-left: auto; font-weight: 700; }
-    #tutorial-coach.done #coach-next, #briefing-start { background: #c9b17a; color: #18221b; border-color: #edd6a0; }
+    #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; overflow: hidden;
+      background: linear-gradient(160deg, #2b3c2ff5, #142019f5); border: 1px solid #c9b17a; border-radius: 8px; box-shadow: 0 8px 30px #0009, inset 0 1px 0 #f3dfae22; }
+    #command-panel > #tutorial-coach { position: static; flex-shrink: 0; gap: 10px; padding: 14px; }
+    body.in-tutorial #command-panel > :is(#tutorial-coach, #command-title, #command-actions) { flex-shrink: 0; }
+    :is(#command-panel > #tutorial-coach, #tutorial-coach.side) .coach-head { flex-wrap: wrap; row-gap: 4px; }
+    #tutorial-coach.side #coach-title { order: 5; flex-basis: 100%; }
+    #command-panel > #tutorial-coach #coach-title { order: 5; flex-basis: 100%; white-space: normal; font-size: 18px; line-height: 24px; }
+    #command-panel > #tutorial-coach #coach-next { flex-basis: 100%; margin: 2px 0 0; padding: 9px; font-size: 13px; }
+    .coach-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    #coach-step, #briefing-step, .briefing-label { flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #b6a274; }
+    #coach-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 14px/18px Cinzel, serif; color: #eed6a1; }
+    #coach-exit { margin-left: auto; flex-shrink: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; border-color: #827c5180; font-size: 12px; line-height: 1; color: #c9c3a8; }
+    .tutorial-progress { display: flex; gap: 4px; list-style: none; flex-shrink: 0; }
+    .tutorial-progress li { width: 7px; height: 7px; border-radius: 50%; border: 1px solid #c9b17a99; }
+    .tutorial-progress li.cleared { background: #c9b17a; border-color: #c9b17a; }
+    .tutorial-progress li.current { border-color: #ffe1a0; box-shadow: 0 0 0 2px #ffe1a033; }
+    #coach-task { flex: 1; min-height: 0; overflow-y: auto; font-size: 13px; line-height: 18px; color: #f1e8d0; }
+    #command-panel > #tutorial-coach #coach-task { font-size: 14px; line-height: 21px; }
+    #tutorial-coach.done #coach-task { color: #cfeab8; }
+    #tutorial-coach.done #coach-task::before { content: '✓ '; font-weight: 700; color: #a9d68c; }
+    #tutorial-coach.celebrate { animation: coach-cheer .9s ease-out; }
+    @keyframes coach-cheer { 0% { box-shadow: 0 0 0 0 #ffd36eaa, 0 8px 30px #0009; border-color: #ffe1a0; } 100% { box-shadow: 0 0 0 18px #ffd36e00, 0 8px 30px #0009; } }
+    .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .coach-actions button { padding: 6px 10px; font-size: 12px; border-radius: 4px; }
+    #coach-next, #briefing-start, #complete-battle { margin-left: auto; font-weight: 700; }
+    #coach-next.coach-pulse, #briefing-start, #complete-battle { background: linear-gradient(#ead6a1, #c4a96c); color: #18221b; border-color: #edd6a0; }
+    #coach-next.coach-pulse:hover, #briefing-start:hover, #complete-battle:hover { background: #f3e2b4; }
+    .coach-pulse { animation: coach-pulse 1.4s ease-in-out infinite; }
+    @keyframes coach-pulse { 0%, 100% { box-shadow: 0 0 0 0 #ffd36e00; } 50% { box-shadow: 0 0 0 4px #ffd36e66, 0 0 18px #ffd36e55; } }
+    #tutorial-briefing, #tutorial-complete { width: min(460px, calc(100vw - 24px)); max-width: none; }
+    .briefing-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+    .tutorial-art { display: flex; justify-content: center; margin: 2px 0 6px; }
+    .tutorial-art canvas { width: 200px; height: 84px; }
+    #tutorial-briefing h2, #tutorial-complete h2 { text-align: center; }
+    #briefing-text { font-size: 14px; }
+    .briefing-label { margin-bottom: 6px !important; }
     #briefing-task { padding: 10px 12px; border-left: 3px solid #c9b17a; background: #25342b; color: #f1dfb9; font-weight: 600; }
-    #tutorial-badge { position: absolute; top: -9px; right: 10px; font-size: 10px; padding: 3px 8px; border: 1px solid #edd6a0; }
+    #complete-recap { margin: 0 0 16px 18px; font-size: 14px; color: #cbd0be; }
+    #complete-recap li { margin: 7px 0; }
+    .complete-note { margin: 12px 0 0 !important; font-size: 12px; color: #9da591; text-align: center; }
     #help-tutorial { margin-left: 4px; padding: 4px 10px; border-color: #c9b17a; }
-    @media (max-width: 560px) { #tutorial-coach { padding: 8px 10px; gap: 4px; } #coach-task { font-size: 12px; line-height: 16px; } .coach-actions button { padding: 5px 8px; } }
+    #tutorial-badge { position: absolute; top: -9px; right: 10px; font-size: 10px; padding: 3px 8px; border: 1px solid #edd6a0; }
+    #start-tutorial.suggested { border-color: #d9bd7c; box-shadow: 0 0 0 1px #d9bd7c55, 0 0 24px #e6c36a22; }
+    @media (max-width: 560px) {
+      #tutorial-coach { padding: 7px 10px; gap: 4px; }
+      #coach-task { font-size: 12px; line-height: 16px; }
+      .coach-actions button { padding: 4px 8px; }
+      #coach-exit { width: 24px; height: 24px; }
+      .tutorial-progress li { width: 6px; height: 6px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -440,7 +476,7 @@
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button id="start-tutorial" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg>
-        <span class="mode-text"><strong>Tutorial</strong><span>Learn the ropes in 8 drills</span></span>
+        <span class="mode-text"><strong>Tutorial</strong><span>Learn the ropes in 9 short drills</span></span>
         <span id="tutorial-badge" class="mode-badge" hidden>New? Start here</span>
       </button>
       <button data-mode="solo" class="mode-card">
@@ -501,7 +537,7 @@
   </dialog>
   <dialog id="help">
     <h2>Command the field</h2>
-    <p><strong>New here?</strong> The tutorial walks you through moving, the three troop types, flanking and combined arms on small practice fields. <button id="help-tutorial">Start tutorial</button></p>
+    <p><strong>New here?</strong> Nine short drills on practice fields walk you through moving, the three troop types, flanking, combined arms and deployment. <button id="help-tutorial">Start tutorial</button></p>
     <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat or concession ends the run. Runs last for this session; reloading starts over.</p>
     <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost (musketeers if none fell), up to 24 regiments. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run.</p>
     <p><strong>Ranks:</strong> Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
@@ -528,24 +564,47 @@
     <button id="close-help">Back to battle</button>
   </dialog>
   <aside id="tutorial-coach" aria-label="Tutorial" hidden>
-    <div class="coach-head"><span id="coach-step"></span><strong id="coach-title"></strong></div>
-    <p id="coach-task" role="status"></p>
+    <div class="coach-head">
+      <span id="coach-step"></span><strong id="coach-title"></strong>
+      <ol id="coach-progress" class="tutorial-progress" aria-hidden="true"></ol>
+      <button id="coach-exit" aria-label="Exit tutorial" title="Exit tutorial">✕</button>
+    </div>
+    <p id="coach-task" role="status" aria-live="polite"></p>
     <div class="coach-actions">
       <button id="coach-briefing">Briefing</button>
       <button id="coach-restart">Restart</button>
-      <button id="coach-exit">Exit</button>
+      <button id="coach-back" aria-label="Previous drill" title="Previous drill">←</button>
       <button id="coach-next">Next →</button>
     </div>
   </aside>
   <dialog id="tutorial-briefing" aria-labelledby="briefing-title">
-    <p id="briefing-step"></p>
+    <div class="briefing-top"><span id="briefing-step"></span><ol id="briefing-progress" class="tutorial-progress" aria-hidden="true"></ol></div>
+    <div id="briefing-art" class="tutorial-art"></div>
     <h2 id="briefing-title" tabindex="-1"></h2>
     <p id="briefing-text"></p>
+    <p class="briefing-label">Your orders</p>
     <p id="briefing-task"></p>
     <div class="coach-actions">
       <button id="briefing-exit">Exit tutorial</button>
       <button id="briefing-start" autofocus>Start drill</button>
     </div>
+  </dialog>
+  <dialog id="tutorial-complete" aria-labelledby="complete-title">
+    <div id="complete-art" class="tutorial-art"></div>
+    <p class="briefing-label" style="text-align: center">Tutorial complete</p>
+    <h2 id="complete-title">Ready to command</h2>
+    <ul id="complete-recap">
+      <li><strong>Win</strong> by taking the enemy flag or destroying their army.</li>
+      <li><strong>Musketeers</strong> hold the line, <strong>cavalry</strong> charge one tile for +6, and <strong>guns</strong> hit hardest two tiles away.</li>
+      <li><strong>Flank</strong> from two or three tiles for +10 or +20 per shot.</li>
+      <li><strong>Combine arms</strong> for +6 with two troop types, +10 with all three.</li>
+      <li>There are no dice: the label on a target shows exactly what will happen.</li>
+    </ul>
+    <div class="coach-actions">
+      <button id="complete-menu">Main menu</button>
+      <button id="complete-battle" autofocus>Fight your first battle</button>
+    </div>
+    <p class="complete-note">Solo against an Easy opponent · one regiment of each kind. How to play has the full rules.</p>
   </dialog>
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>

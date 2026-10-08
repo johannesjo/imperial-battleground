@@ -22,6 +22,11 @@ const flairOf = (unit: Unit): RegimentFlair | undefined => isGuard(unit) ? 'guar
 export let animTime = 0;
 export function setAnimTime(t: number): void { animTime = t; }
 
+/** What the tutorial coach points at: tiles to tap, the player's reserve strip, the main button. */
+export interface CoachFocus { readonly tiles: readonly Position[]; readonly units?: readonly string[]; readonly reserve?: boolean; readonly endTurn?: boolean; readonly exitLabel?: boolean }
+let coachFocus: CoachFocus | null = null;
+export function setCoachFocus(focus: CoachFocus | null): void { coachFocus = focus; }
+
 /** Pixel density for the canvas, capped at 2: sharper 3× screens cost more than twice the fill work for no visible gain. */
 export function pixelRatio(): number { return Math.min(2, window.devicePixelRatio || 1); }
 
@@ -174,13 +179,14 @@ export function render(
 
 
   if (animation?.attack) renderBattleEffects(rc, animation, animationProgress, gridTop, flipped, poses);
+  if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
 
   // Deployment hint when board is empty and current player has reserve units
   const currentReserve = state.currentPlayer === 1 ? state.p1Reserve : state.p2Reserve;
   const hasUnitsOnGrid = state.grid.some(row =>
     row.some(sq => sq.units.some(u => u.owner === state.currentPlayer))
   );
-  if (!hasUnitsOnGrid && currentReserve.length > 0 && !animation && selectedUnitIds.length === 0) {
+  if (!hasUnitsOnGrid && currentReserve.length > 0 && !animation && selectedUnitIds.length === 0 && !coachFocus) {
     const gridCenterX = rc.gridOffsetX + (rc.cellSize * GRID_COLS) / 2;
     const gridCenterY = gridTop + (rc.cellSize * GRID_ROWS * rc.groundScale) / 2;
 
@@ -206,6 +212,54 @@ export function render(
   }
 
   renderButtons(rc, state, animation ? 'RESOLVING…' : computerRunning ? 'ENEMY TURN' : null);
+}
+
+/** Pulsing gold outlines with a bobbing pointer on whatever the tutorial asks the player to tap. */
+function renderCoachFocus(rc: RenderContext, focus: CoachFocus, flipped: boolean, poses: TroopPose[]): void {
+  const { ctx } = rc;
+  const pulse = 0.5 + 0.5 * Math.sin(animTime * 4);
+  const outline = (corners: Array<{ x: number; y: number }>, pointer: boolean) => {
+    ctx.save();
+    ctx.beginPath();
+    corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath();
+    ctx.shadowColor = '#ffd36e'; ctx.shadowBlur = 10 + pulse * 10;
+    ctx.strokeStyle = `rgba(255, 216, 120, ${0.65 + pulse * 0.35})`; ctx.lineWidth = 2.5 + pulse * 1.5;
+    ctx.setLineDash([10, 6]); ctx.lineDashOffset = -animTime * 18; ctx.stroke();
+    ctx.restore();
+    if (!pointer) return;
+    const x = (corners[0]!.x + corners[1]!.x) / 2, y = corners[0]!.y - 14 + pulse * 6;
+    ctx.save();
+    ctx.shadowColor = '#000a'; ctx.shadowBlur = 6;
+    ctx.fillStyle = '#ffd877'; ctx.strokeStyle = '#3b2f17'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, y + 12); ctx.lineTo(x - 10, y); ctx.lineTo(x - 4, y); ctx.lineTo(x - 4, y - 9);
+    ctx.lineTo(x + 4, y - 9); ctx.lineTo(x + 4, y); ctx.lineTo(x + 10, y); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  };
+  // Individual regiments, so the right one is tapped on a crowded tile.
+  for (const pose of poses) if (focus.units?.includes(pose.unit.id)) {
+    const { unit } = pose;
+    const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
+    const b = regimentBounds(unit.type, unit.owner, pose.size * rc.cellSize * rc.unitScale, pose.facing, unit.level, unit.square);
+    const left = Math.round(cx) + b.left - 6, top = Math.round(cy) + b.top - 6, right = Math.round(cx) + b.right + 6, bottom = Math.round(cy) + b.bottom + 6;
+    outline([{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }], true);
+  }
+  const inset = 0.05;
+  for (const tile of focus.tiles) {
+    const x = flipped ? GRID_COLS - 1 - tile.col : tile.col, y = flipped ? tile.row : GRID_ROWS - 1 - tile.row;
+    outline([[x + inset, y + inset], [x + 1 - inset, y + inset], [x + 1 - inset, y + 1 - inset], [x + inset, y + 1 - inset]]
+      .map(([bx, by]) => boardToScreen(rc, bx!, by!)), true);
+  }
+  if (focus.reserve) {
+    const depth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
+    outline([[0.04, GRID_ROWS + 0.08], [GRID_COLS - 0.04, GRID_ROWS + 0.08], [GRID_COLS - 0.04, GRID_ROWS + depth - 0.08], [0.04, GRID_ROWS + depth - 0.08]]
+      .map(([bx, by]) => boardToScreen(rc, bx!, by!)), true);
+  }
+  if (focus.endTurn) {
+    const b = battleButtons(rc);
+    outline([{ x: b.x - 3, y: b.y - 3 }, { x: b.x + b.endWidth + 3, y: b.y - 3 }, { x: b.x + b.endWidth + 3, y: b.y + b.height + 3 }, { x: b.x - 3, y: b.y + b.height + 3 }], false);
+  }
 }
 
 // --- Status Bar ---
@@ -1003,11 +1057,10 @@ export function battleButtons(rc: RenderContext) {
   return { x, y, endWidth, undoX: x + endWidth + 8, undoWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
 }
 
-/** The strip between the battlefield and the button bar: the bottom reserve and status bar. */
-export function lowerStrip(rc: RenderContext) {
-  const y = rc.gridOffsetY + rc.reserveHeight + rc.cellSize * GRID_ROWS * rc.groundScale;
+/** The strip above the battlefield: the top status bar and the enemy's reserve. */
+export function upperStrip(rc: RenderContext) {
   const x = Math.max(8, rc.gridOffsetX);
-  return { x, y, width: Math.min(rc.width - 16, rc.cellSize * GRID_COLS), height: rc.height - rc.buttonBarHeight - y };
+  return { x, y: 0, width: Math.min(rc.width - 16, rc.cellSize * GRID_COLS), height: rc.gridOffsetY + rc.reserveHeight };
 }
 
 function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null): void {
@@ -1033,7 +1086,7 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
   ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? 'RESET' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2);
+  ctx.fillText(state.phase === 'deployment' ? 'RESET' : coachFocus?.exitLabel ? 'EXIT' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2);
   ctx.restore();
 }
 
