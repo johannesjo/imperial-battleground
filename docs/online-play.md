@@ -156,9 +156,21 @@ That is accepted for a friendly board. A refereed board would need the run's
 choices sent and replayed, like ranked turns.
 
 The client never throws or hangs on the board: sign-in and each request time
-out, and offline the board shows "out of reach". A run that could not be
-recorded is not marked locally, so the next finished run that day is sent
-instead.
+out, and offline the board shows "out of reach".
+
+The day's board run is the first one started that day. When it starts, the
+client stores a record in `localStorage` (`ib-daily-record`) and updates it
+after each cleared wave. It sends the record when the run ends. If that fails,
+or the page closes mid-run, it sends it the next time Daily March opens, as long
+as the server still accepts that day. So reloading a bad run records its
+progress so far rather than granting a fresh attempt. Daily battles always use
+the Hard AI, whatever the solo setting.
+
+Limits of this client-side bookkeeping: clearing site data, using another
+device, or setting the clock ahead (to practise tomorrow's seed, which the
+server accepts as today ± 1) all get around it. Because combat and the AI are
+deterministic, a replayed daily battle unfolds the same way each time. Like the
+scores themselves, this is fine for a friendly board.
 
 ## Deployment checklist
 

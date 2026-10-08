@@ -57,7 +57,7 @@ export const HORDE_COMMANDERS: Record<HordeCommanderId, HordeCommander> = {
     description: 'Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.',
     army: [...regiments('infantry', 1, 8), { type: 'artillery', level: 2 }], conscripts: 1 },
   guard: { id: 'guard', title: 'Old Guard',
-    description: 'Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements, ever: only captured regiments join.',
+    description: 'Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements after victories: only captured regiments and reinforcement cards add regiments.',
     army: [{ type: 'cavalry', level: 3, xp: ELITE_XP, guard: true }, { type: 'infantry', level: 3, xp: VETERAN_XP }, { type: 'artillery', level: 2, xp: VETERAN_XP }],
     replacements: false },
 };
@@ -217,7 +217,7 @@ export const regimentCount = (type: UnitType, count: number) => `${count} ${REGI
 export function hordeSpoils(run: HordeRun, plan: HordePlan): string[] {
   const recruits = replacementCount({ ...run, plan }), captured = HORDE_ARMIES[plan.army].captured, conscripts = conscriptCount(run);
   const xp = `+${hordeExperience(plan)} XP per deployed survivor`;
-  if (run.army.length >= 24) return [...recruits ? ['New regiments only to refill losses (24-regiment limit)'] : [], xp];
+  if (run.army.length >= 24) return [...recruits || captured || conscripts ? ['New regiments only to refill losses (24-regiment limit)'] : [], xp];
   const fallback = TROOP_NAMES[fallbackType(run)];
   const replacements = !recruits ? [] : recruits === 1 ? [`+1 replacement (your first loss, else ${fallback})`] : [`+${recruits} replacements (your first losses, else ${fallback})`];
   return [...replacements, ...conscripts ? [`+${conscripts} one-figure conscript${conscripts === 1 ? '' : 's'}`] : [],
@@ -329,11 +329,22 @@ export function createHordeBattle(run: HordeRun): GameState {
 /** Only a finished blue victory earns recovery, experience, and a replacement.
  *  Replacements match the first regiments lost, so destroyed guns or cavalry can be rebuilt.
  *  A forced march adds experience and a second replacement; each army type adds its own spoils. */
+/** Blue regiments still standing at the end of a battle, deployed or in reserve, by id. */
+function survivors(finalState: GameState): Map<string, Unit> {
+  const deployed = finalState.grid.flat().flatMap(square => square.units).filter(unit => unit.owner === 1 && unit.level > 0);
+  return new Map([...finalState.p1Reserve.filter(unit => unit.owner === 1 && unit.level > 0), ...deployed].map(unit => [unit.id, unit]));
+}
+
+/** Regiments lost over the whole run, including the battle that ended it, win or lose. */
+export function hordeRunLosses(run: HordeRun, finalState: GameState): number {
+  const surviving = survivors(finalState);
+  return (run.lost ?? 0) + run.army.filter(original => !surviving.has(original.id)).length;
+}
+
 export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRun {
   if (finalState.phase !== 'game-over' || finalState.winner !== 1) return run;
   const deployed = finalState.grid.flat().flatMap(square => square.units).filter(unit => unit.owner === 1 && unit.level > 0);
-  const surviving = new Map([...finalState.p1Reserve.filter(unit => unit.owner === 1 && unit.level > 0), ...deployed]
-    .map(unit => [unit.id, unit]));
+  const surviving = survivors(finalState);
   const fought = new Set(deployed.map(unit => unit.id));
   const experience = hordeExperience(run.plan);
   const army = run.army.flatMap(original => {
@@ -358,17 +369,15 @@ const GUARD_WAVE = 5;
 const GUARD_CHANCE = 0.25;
 const guardAvailable = (run: HordeRun) => run.wave >= GUARD_WAVE && !run.buffs.guard && run.army.length < 24;
 
+/** The whole deck is shuffled with a fixed number of draws before ineligible cards are dropped, so on a daily
+ *  run two armies eligible for the same cards are offered them in the same order. */
 export function chooseHordeCards(run: HordeRun, random: () => number = Math.random): HordeCard[] {
-  const choices = CARDS.filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
+  const guardRoll = random() < GUARD_CHANCE;
+  return shuffled(CARDS, random).filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
     && (card.id !== 'orders' || (run.buffs.orders ?? 0) < MAX_EXTRA_ORDERS)
     && (!card.id.endsWith('reinforcements') || run.army.length < 24)
     && !taken(run, card.id)
-    && (card.id !== 'guard-cavalry' || (guardAvailable(run) && random() < GUARD_CHANCE)));
-  for (let i = choices.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [choices[i], choices[j]] = [choices[j]!, choices[i]!];
-  }
-  return choices.slice(0, 3);
+    && (card.id !== 'guard-cavalry' || (guardAvailable(run) && guardRoll))).slice(0, 3);
 }
 
 /** The reward screen applies one chosen card before starting the next wave. */

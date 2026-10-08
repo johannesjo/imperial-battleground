@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { dailyKey, dailyResult, parseDailyBoard, settleWithin } from '../daily';
+import { beginDailyRecord, dailyCounts, dailyKey, dailyResult, flushDailyRecord, parseDailyBoard, settleWithin, updateDailyRecord } from '../daily';
 
 test('the daily key is the UTC date, whatever the local time zone', () => {
   expect(dailyKey(new Date('2026-10-08T23:59:59.999Z'))).toBe('2026-10-08');
@@ -31,4 +31,26 @@ test('a hung or failed request settles to the fallback', async () => {
   expect(await settleWithin(Promise.resolve('ok'), 50, 'late')).toBe('ok');
   expect(await settleWithin(new Promise<string>(() => {}), 10, 'late')).toBe('late');
   expect(await settleWithin(Promise.reject(new Error('offline')), 50, null)).toBeNull();
+});
+
+test('the day board run is recorded on the device from its start, and stale records are dropped', async () => {
+  const store = new Map<string, string>();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k) } as unknown as Storage;
+  try {
+    expect(dailyCounts('2026-10-08')).toBe(true);
+    beginDailyRecord('2026-10-08', 'levy');
+    expect(dailyCounts('2026-10-08')).toBe(false); // Reloading mid-run grants no fresh attempt.
+    expect(dailyCounts('2026-10-09')).toBe(true);
+    updateDailyRecord('2026-10-08', 4, 2);
+    updateDailyRecord('2026-10-07', 9, 0); // Another day's progress never overwrites it.
+    expect(JSON.parse(store.get('ib-daily-record')!)).toEqual({ day: '2026-10-08', commander: 'levy', waves: 4, lost: 2 });
+    // Too old for the server's window: dropped without a request.
+    expect(await flushDailyRecord('2026-10-10')).toBeNull();
+    expect(store.has('ib-daily-record')).toBe(false);
+    expect(dailyCounts('2026-10-08')).toBe(true);
+  } finally {
+    globalThis.localStorage = previous;
+  }
 });

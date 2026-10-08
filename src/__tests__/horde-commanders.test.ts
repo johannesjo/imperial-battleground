@@ -175,4 +175,15 @@ describe('daily runs', () => {
     expect(won.lost).toBe(2);
     expect(completeHordeWave(startHorde(), victory(createHordeBattle(startHorde()))).lost).toBeUndefined();
   });
+
+  test('card offers line up across commanders that are eligible for the same cards', () => {
+    for (let day = 1; day <= 28; day++) {
+      const seed = dailySeed(`2026-02-${String(day).padStart(2, '0')}`);
+      const drill = startHorde(undefined, { commander: 'drillmaster', seed }), gunner = startHorde(undefined, { commander: 'gunner', seed });
+      const ids = (run: HordeRun) => chooseHordeCards(run, hordeRandom(run, 'cards')).map(card => card.id);
+      // The Gunner already fires canister, so that card drops out and the rest keep their order.
+      const shared = ids(drill).filter(id => id !== 'canister');
+      expect(ids(gunner).slice(0, shared.length)).toEqual(shared);
+    }
+  });
 });

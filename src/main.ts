@@ -23,9 +23,9 @@ import { battleButtons, createRenderContext, render, renderHandoff, renderGameOv
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed } from './horde';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses } from './horde';
 import type { HordeCommanderId, HordePlan, HordeRun } from './horde';
-import { dailyKey, dailySubmitted, fetchDailyBoard, submitDaily } from './daily';
+import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from './daily';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from './online-core';
@@ -88,6 +88,8 @@ let waveSettled = false;
 let bestHordeScore = 0;
 /** The UTC day of the daily run in progress, or null for an ordinary run. */
 let dailyDay: string | null = null;
+/** Whether the daily run in progress is the day's board run, rather than practice. */
+let boardRun = false;
 let computerRunning = false;
 let playbackSpeed = 1;
 let maneuverHistory: GameState[] = [];
@@ -603,7 +605,7 @@ const hordeBoard = document.getElementById('horde-board')!;
 const hordeMarshalNote = document.getElementById('horde-marshal')!;
 const commanderTitle = (run: HordeRun | null) => run?.commander ? HORDE_COMMANDERS[run.commander].title : '';
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
-type DailyOutcome = 'recorded' | 'practice' | 'offline';
+type DailyOutcome = 'recorded' | 'already' | 'practice' | 'offline';
 /** The finished daily run and how its submission went, so showing the final screen again never submits twice. */
 let dailyFinish: { run: HordeRun; outcome: Promise<DailyOutcome> } | null = null;
 let boardRequest = 0;
@@ -611,14 +613,14 @@ let boardRequest = 0;
 function showHordeCommanders(daily: boolean) {
   dailyDay = daily ? dailyKey() : null;
   horde = null;
-  const seed = dailyDay ? dailySeed(dailyDay) : undefined, practice = !!dailyDay && dailySubmitted(dailyDay);
+  const seed = dailyDay ? dailySeed(dailyDay) : undefined, practice = !!dailyDay && !dailyCounts(dailyDay);
   hordeCamp.dataset.screen = 'commander';
   document.getElementById('horde-title')!.textContent = dailyDay ? `Daily march · ${dailyDay}` : 'Choose your commander';
   document.getElementById('horde-summary')!.textContent = !dailyDay
     ? 'Your commander sets your starting army and how it grows. Enemy marshals lead the 5th and final waves.'
     : practice
-    ? 'Everyone faces the same commanders, battles and upgrades today. Your board run is already in; this one is practice.'
-    : 'Everyone faces the same commanders, battles and upgrades today. Your first finished run goes on the board.';
+    ? 'Everyone faces the same commanders and battles today, and the same upgrade offers where their armies allow. Your board run is already in; this one is practice.'
+    : 'Everyone faces the same commanders and battles today, and the same upgrade offers where their armies allow. This run goes on the board, even if you leave it unfinished.';
   document.getElementById('horde-choice')!.textContent = `Choose a commander → Wave 1${practice ? ' · practice run' : dailyDay ? ' · counts for the board' : ''}`;
   hordeMarshalNote.hidden = true;
   const cards = document.getElementById('horde-cards')!;
@@ -636,7 +638,8 @@ function showHordeCommanders(daily: boolean) {
     return button;
   }));
   document.getElementById('horde-leave')!.textContent = 'Main menu';
-  if (dailyDay) void showDailyBoard(dailyDay); else hideBoard();
+  // A board run left unfinished, or sent while offline, goes out first so the board includes it.
+  if (dailyDay) { const day = dailyDay; void showDailyBoard(day, flushDailyRecord(day).then(outcome => outcome ?? undefined)); } else hideBoard();
   if (!hordeCamp.open) hordeCamp.showModal();
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
@@ -645,33 +648,38 @@ function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   leaveOnline();
   solo = true; onlineMode = false; rankedMode = false;
   horde = startHorde(undefined, { commander, seed });
+  boardRun = !!dailyDay && dailyCounts(dailyDay);
+  if (boardRun) beginDailyRecord(dailyDay!, commander);
   startBattle(createHordeBattle(horde));
   draw();
 }
 function hideBoard() { boardRequest++; hordeBoard.hidden = true; }
 /** Fills the daily leaderboard, after the run's submission when one is given; replies for an older screen are dropped. */
-async function showDailyBoard(day: string, outcome?: Promise<DailyOutcome>) {
+async function showDailyBoard(day: string, outcome?: Promise<DailyOutcome | undefined>) {
   const request = ++boardRequest, stale = () => request !== boardRequest || !hordeCamp.open;
   hordeBoard.hidden = false;
   const title = document.createElement('h3'); title.textContent = `Today's board`;
   const status = document.createElement('p'); status.className = 'board-status';
   const note = document.createElement('p'); note.className = 'board-note'; note.textContent = 'Loading…';
-  hordeBoard.replaceChildren(title, ...outcome ? [status] : [], note);
+  hordeBoard.replaceChildren(title, note);
   status.textContent = 'Sending your run to the board…';
+  if (outcome) title.after(status);
   const result = await outcome;
   if (stale()) return;
-  if (result) {
+  if (!result) status.remove();
+  else {
     status.dataset.tone = result;
     status.textContent = result === 'recorded' ? 'Recorded on today\'s board.'
       : result === 'practice' ? 'Practice run: your board run is already in.'
-      : 'Couldn\'t reach the board; this run wasn\'t recorded.';
+      : result === 'already' ? 'Your earlier run is already on today\'s board.'
+      : 'Couldn\'t reach the board yet. Your run will be sent the next time you open Daily March.';
   }
   const entries = await fetchDailyBoard(day);
   if (stale()) return;
-  if (!entries) { note.textContent = result === 'offline' ? 'Your next finished run today can still count.' : 'The board is out of reach. Check your connection.'; return; }
+  if (!entries) { note.textContent = 'The board is out of reach. Check your connection.'; return; }
   if (!entries.length) { note.textContent = 'No runs yet today. Be the first on the board.'; return; }
   const mine = entries.find(entry => entry.mine);
-  if (mine && result && result !== 'offline') status.textContent += ` ${result === 'practice' ? 'It stands' : 'You stand'} ${ordinal(mine.place)}.`;
+  if (mine && result && result !== 'offline') status.textContent += ` ${result === 'recorded' ? 'You stand' : 'It stands'} ${ordinal(mine.place)}.`;
   const list = document.createElement('ol');
   list.append(...entries.map((entry, i) => {
     const item = document.createElement('li');
@@ -716,10 +724,11 @@ function startBattle(next: GameState) {
 function showHordeCamp() {
   if (!horde) return;
   waveSettled = true;
-  if (state.winner !== 1) { showHordeFinal(horde.wave - 1); return; }
-  if (isFinalWave(horde)) { showHordeFinal(horde.wave); return; }
+  if (state.winner !== 1) { showHordeFinal(horde.wave - 1, hordeRunLosses(horde, state)); return; }
+  if (isFinalWave(horde)) { showHordeFinal(horde.wave, hordeRunLosses(horde, state)); return; }
   const previousArmy = horde.army;
   horde = completeHordeWave(horde, state);
+  if (boardRun && dailyDay) updateDailyRecord(dailyDay, horde.wave, horde.lost ?? 0);
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
@@ -828,19 +837,23 @@ function showHordeRoutes() {
   }));
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
-function showHordeFinal(cleared: number) {
+/** Ends the run; `lost` counts every regiment lost, the last battle's included. */
+function showHordeFinal(cleared: number, lost = horde?.lost ?? 0) {
   const retry = document.getElementById('horde-retry')!;
   retry.textContent = dailyDay ? 'Rally again → Today\'s march' : 'Rally again → New run';
   if (dailyDay && horde?.commander) {
-    const day = dailyDay, run = horde, commander = horde.commander;
-    // Defeat ends the run before completeHordeWave counts the last battle's losses; the board ranks by waves first.
-    if (dailyFinish?.run !== run) dailyFinish = { run, outcome: dailySubmitted(day) ? Promise.resolve<DailyOutcome>('practice')
-      : submitDaily(day, commander, cleared, run.lost ?? 0).then(recorded => recorded ? 'recorded' : 'offline') };
+    const day = dailyDay, run = horde;
+    if (dailyFinish?.run !== run) {
+      if (boardRun) updateDailyRecord(day, cleared, lost);
+      dailyFinish = { run, outcome: !boardRun ? Promise.resolve<DailyOutcome>('practice')
+        : flushDailyRecord(day).then(outcome => outcome ?? 'already') };
+      boardRun = false;
+    }
     const { outcome } = dailyFinish;
     void showDailyBoard(day, outcome);
     void outcome.then(result => {
       if (dailyFinish?.run === run && hordeCamp.dataset.screen === 'final')
-        retry.textContent = result === 'offline' ? 'Rally again → Run for the board' : 'Rally again → Practice run';
+        retry.textContent = 'Rally again → Practice run';
     });
   } else hideBoard();
   hordeMarshalNote.hidden = true;
@@ -866,7 +879,7 @@ document.getElementById('horde-leave')!.onclick = () => {
   if (horde && hordeCamp.dataset.screen === 'reward') { showHordeFinal(horde.wave); return; }
   // The upgrade already advanced the wave counter.
   if (horde && hordeCamp.dataset.screen === 'route') { showHordeFinal(horde.wave - 1); return; }
-  hordeCamp.close(); horde = null; dailyDay = null;
+  hordeCamp.close(); horde = null; dailyDay = null; boardRun = false;
   state = createInitialState(); lastEvent = null;
   clearSelection(); draw();
 };
@@ -1347,7 +1360,8 @@ async function runComputer() {
       setFeedback({ title: 'Red army · planning', summary: 'The enemy commander is choosing an action.', reasons: [], tags: [] });
       await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
       const before = state;
-      const next = computerStep(state, (document.getElementById('difficulty') as HTMLSelectElement).value as AIDifficulty);
+      // Daily runs share one board, so they always face the Hard opponent.
+      const next = computerStep(state, dailyDay ? 'veteran' : (document.getElementById('difficulty') as HTMLSelectElement).value as AIDifficulty);
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();

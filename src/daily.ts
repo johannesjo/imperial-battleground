@@ -49,21 +49,66 @@ export function parseDailyBoard(data: unknown): DailyEntry[] | null {
     .filter(entry => Number.isInteger(entry.place) && entry.place > 0 && !!entry.name);
 }
 
-/** Records the run unless one is already on the board for that day. Returns false when it could not
- *  be recorded (offline, signed out, or refused); never throws. */
-export async function submitDaily(day: string, commander: HordeCommanderId, waves: number, lost: number): Promise<boolean> {
+export type DailyOutcome = 'recorded' | 'already' | 'offline';
+
+/** Records the run unless one is already on the board for that day: 'already' when the server kept an
+ *  earlier run, 'offline' when it could not be reached or refused it. Never throws. */
+export async function submitDaily(day: string, commander: HordeCommanderId, waves: number, lost: number): Promise<DailyOutcome> {
   try {
-    if (!await settleWithin(ensureAuth(), AUTH_TIMEOUT_MS, null)) return false;
-    const result = dailyResult(waves, lost);
-    const { error } = await withRetry(() => getSupabaseClient().rpc('ib_horde_daily_submit',
-      { p_day: day, p_commander: commander, p_waves: result.waves, p_lost: result.lost }).abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS)));
-    if (error) { console.warn('Daily run not recorded', error); return false; }
+    if (!await settleWithin(ensureAuth(), AUTH_TIMEOUT_MS, null)) return 'offline';
+    const { waves: w, lost: l } = dailyResult(waves, lost);
+    const request = withRetry(() => getSupabaseClient().rpc('ib_horde_daily_submit',
+      { p_day: day, p_commander: commander, p_waves: w, p_lost: l }).abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS)));
+    // The client waits for its session before sending, which the abort signal doesn't cover.
+    const result = await settleWithin(request, REQUEST_TIMEOUT_MS * 3 + 2000, null);
+    if (!result || result.error) { console.warn('Daily run not recorded', result?.error); return 'offline'; }
+    try { localStorage.setItem(SUBMITTED_KEY, day); } catch { /* the server still keeps the first run */ }
+    return result.data === false ? 'already' : 'recorded';
   } catch (error) {
     console.warn('Daily run not recorded', error);
-    return false;
+    return 'offline';
   }
-  try { localStorage.setItem(SUBMITTED_KEY, day); } catch { /* the server still keeps the first run */ }
-  return true;
+}
+
+/** The run that counts for a day's board, kept on the device from its first order until the server has it,
+ *  so closing the page mid-run still records the waves cleared so far instead of granting a fresh attempt. */
+interface DailyRecord { readonly day: string; readonly commander: HordeCommanderId; readonly waves: number; readonly lost: number }
+const RECORD_KEY = 'ib-daily-record';
+
+function readRecord(): DailyRecord | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(RECORD_KEY) ?? 'null');
+    return value && typeof value.day === 'string' && typeof value.commander === 'string' ? value : null;
+  } catch { return null; }
+}
+function writeRecord(record: DailyRecord | null) {
+  try { if (record) localStorage.setItem(RECORD_KEY, JSON.stringify(record)); else localStorage.removeItem(RECORD_KEY); } catch { /* best effort */ }
+}
+
+/** Whether a run started now would count for the day's board. */
+export const dailyCounts = (day: string) => !dailySubmitted(day) && readRecord()?.day !== day;
+
+/** Starts the day's board run with nothing cleared yet. */
+export function beginDailyRecord(day: string, commander: HordeCommanderId) {
+  writeRecord({ day, commander, waves: 0, lost: 0 });
+}
+
+/** Keeps the board run's progress after each wave. */
+export function updateDailyRecord(day: string, waves: number, lost: number) {
+  const record = readRecord();
+  if (record?.day === day) writeRecord({ ...record, waves, lost });
+}
+
+/** Sends a board run still waiting on the device: an unfinished one, or one sent while offline.
+ *  Records too old for the server's window are dropped. Null when nothing was waiting. */
+export async function flushDailyRecord(today = dailyKey()): Promise<DailyOutcome | null> {
+  const record = readRecord();
+  if (!record) return null;
+  const age = (Date.parse(today) - Date.parse(record.day)) / 86400000;
+  if (!(age <= 1)) { writeRecord(null); return null; }
+  const outcome = await submitDaily(record.day, record.commander, record.waves, record.lost);
+  if (outcome !== 'offline' && readRecord()?.day === record.day) writeRecord(null);
+  return outcome;
 }
 
 /** The day's leaderboard, or null when it cannot be reached; never throws. */
