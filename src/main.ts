@@ -277,7 +277,7 @@ function computeSquarePreviews(): void {
     setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
       summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
         : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.` : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
-      reasons: ['Place at least one regiment; each home tile holds three. Setup costs no actions.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
+      reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
       tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
     return;
@@ -321,7 +321,7 @@ function computeSquarePreviews(): void {
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Move troops for free. ${state.maxActionPoints} attack orders per turn. Capture the enemy flag.`, reasons: ['Select a regiment to see its abilities, remaining actions, and legal destinations.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. Capture the enemy flag.`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify squares in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -740,7 +740,7 @@ function showHordeFinal(cleared: number) {
     ? `Best this session: ${bestHordeScore} · Horde conquered`
     : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
-  document.getElementById('horde-leave')!.textContent = 'Back to battles';
+  document.getElementById('horde-leave')!.textContent = 'Main menu';
   if (!hordeCamp.open) hordeCamp.showModal();
   document.getElementById('horde-retry')!.focus();
 }
@@ -1486,7 +1486,7 @@ function handleAction(action: GameAction) {
         computeSquarePreviews();
         state = { ...state, selectedSquare: selectedSquares[0] ?? null };
       } else if (enemy && state.actionPoints === 0) {
-        feedbackOverride = { title: 'No attack orders left', summary: `End your turn to get ${state.maxActionPoints} new orders. Unused troops can still move.`, reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
+        feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to refill your attack orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
       } else if (selectedUnitIds.length && selectedSquares.length) {
         const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
         if (selectedSquares.length > 1) {
