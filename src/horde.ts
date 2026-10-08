@@ -72,13 +72,16 @@ export function hordeExperience(plan: HordePlan | undefined): number {
 /** Replacements joining after a victory, matching the first regiments lost; a forced march brings a second. */
 const hordeRecruits = (plan: HordePlan | undefined) => plan?.forced ? 2 : 1;
 
-const SPOIL_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+export const regimentCount = (type: UnitType, count: number) => `${count} ${REGIMENT_NAMES[type]}${count === 1 ? '' : 's'}`;
 
-/** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance. */
-export function hordeSpoils(plan: HordePlan): string[] {
+/** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance.
+ *  A full army gains new regiments only to refill its losses. */
+export function hordeSpoils(run: HordeRun, plan: HordePlan): string[] {
   const recruits = hordeRecruits(plan), captured = HORDE_ARMIES[plan.army].captured;
-  return [recruits === 1 ? '+1 replacement (your first loss, else musketeers)' : `+${recruits} replacements (your first losses, else musketeers)`, ...captured ? [`+1 captured ${SPOIL_NAMES[captured]}`] : [],
-    `+${hordeExperience(plan)} XP per deployed survivor`];
+  const xp = `+${hordeExperience(plan)} XP per deployed survivor`;
+  if (run.army.length >= 24) return ['New regiments only to refill losses (24-regiment limit)', xp];
+  return [recruits === 1 ? '+1 replacement (your first loss, else musketeers)' : `+${recruits} replacements (your first losses, else musketeers)`, ...captured ? [`+1 captured ${REGIMENT_NAMES[captured]}`] : [], xp];
 }
 
 export interface HordeCard {

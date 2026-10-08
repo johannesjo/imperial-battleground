@@ -197,7 +197,7 @@ export function render(
     ctx.strokeStyle = '#cbb27c80'; ctx.lineWidth = 1; ctx.stroke();
 
     ctx.font = themeFont(14, 'bold');
-    drawTextWithShadow(ctx, 'Tap a unit in your reserve', gridCenterX, gridCenterY - 10, COLORS.text);
+    drawTextWithShadow(ctx, 'Tap a regiment in your reserve', gridCenterX, gridCenterY - 10, COLORS.text);
     ctx.font = themeFont(12);
     ctx.fillStyle = COLORS.textMuted;
     ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 12);
@@ -224,7 +224,7 @@ function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y:
   ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + 18);
   ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
   ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} / ${state.maxActionPoints} ATTACKS` : `TURN ${state.turnNumber}`, right, y + 18);
+  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + 18);
 }
 
 // --- Reserve Panel ---
@@ -275,11 +275,11 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
 // --- Grid ---
 
 const COMPACT_BONUS: Record<string, string> = {
-  'combined-arms-2': 'MIXED',
-  'combined-arms-3': 'MIXED+',
-  'flanking-2': 'FLANK',
-  'flanking-3': 'FLANK+',
-  'cavalry-charge': 'CHARGE',
+  'combined-arms-2': 'CA',
+  'combined-arms-3': 'CA+',
+  'flanking-2': 'FL',
+  'flanking-3': 'FL+',
+  'cavalry-charge': 'CH',
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -302,11 +302,8 @@ function drawBottomLabel(ctx: CanvasRenderingContext2D, text: string, color: str
 }
 
 function drawTopLabel(ctx: CanvasRenderingContext2D, text: string, color: string, x: number, y: number, cellSize: number): void {
-  let fontSize = clamp(cellSize * 0.11, 10, 13);
+  const fontSize = clamp(cellSize * 0.11, 10, 13);
   ctx.font = monoFont(fontSize, 'bold');
-  // Several bonus names can outgrow a narrow tile, so shrink to fit rather than spill.
-  const fit = (cellSize - 6) / ctx.measureText(text).width;
-  if (fit < 1) { fontSize = Math.max(7, fontSize * fit); ctx.font = monoFont(fontSize, 'bold'); }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   const textWidth = ctx.measureText(text).width;
@@ -348,7 +345,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
     if (totalShots > 0) {
       let shotsLabel: string;
       if (lineShots > 0 && gunShots > 0) {
-        shotsLabel = `${lineShots} line · ${gunShots} gun`;
+        shotsLabel = `${lineShots} melee ${gunShots} art`;
       } else {
         shotsLabel = `${totalShots} shots`;
       }
@@ -356,7 +353,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
     }
     const bonuses = preview.bonuses ?? [];
     if (bonuses.length > 0) {
-      const bonusStr = `\u2605${bonuses.map(b => COMPACT_BONUS[b] ?? b).join(' ')}`;
+      const bonusStr = bonuses.map(b => `\u2605${COMPACT_BONUS[b] ?? b}`).join(' ');
       drawTopLabel(ctx, bonusStr, COLORS.textGold, x, y, cellSize);
     }
   }
