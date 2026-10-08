@@ -13,7 +13,7 @@ import { loadArt } from './art';
 import { enemyArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
 import { loadSettings, saveSettings, attackDuration, AUTO_END_DELAY } from './settings';
-import { BattleRecording, replayBattle, stateFingerprint } from './commands';
+import { BattleRecording, replayBattle, rulesMismatch, stateFingerprint } from './commands';
 import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
 import type { AIDifficulty } from './ai';
@@ -33,7 +33,7 @@ import type { MatchStatus, TurnRecord } from './online-core';
 import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from './online-match';
 import type { MatchRecord, MatchSnapshot } from './online-match';
 import { setupRankedMenu } from './ranked-ui';
-import { rankedBattleNote, rankedRequest } from './ranked';
+import { rankedBattleNote, RankedError, rankedRequest } from './ranked';
 import type { RankedBattleView } from './ranked';
 
 let hoveredScenario: number | null = null;
@@ -805,6 +805,8 @@ interface OnlineSession {
   };
 }
 let online: OnlineSession | null = null;
+/** The referee runs other rules than this copy of the game (see RULES_VERSION): usually this copy is stale. */
+const OTHER_VERSION = 'Your version of the game doesn’t match the server’s. Reload the page or update the app to continue this battle.';
 const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
 const onlineDialog = document.getElementById('online-dialog') as HTMLDialogElement;
 
@@ -881,6 +883,9 @@ async function joinOnline(id: string, ranked = false) {
   try { result = await openMatch(id, ranked); }
   catch (error) { showOnlineDialog('Could not join', error instanceof Error ? error.message : 'Try again.'); return; }
   if ('error' in result) { setMatchInUrl(null); showOnlineDialog('Could not join', result.error); return; }
+  // Checked first: other rules may also mean other scenario armies. The referee voids such ranked battles.
+  const mismatch = rulesMismatch(result.match.initialState.rules ?? 1);
+  if (mismatch) { setMatchInUrl(null); showOnlineDialog('Battle can’t be continued', mismatch); return; }
   if (!isFairInitialState(result.match.initialState, result.match.scenario)) {
     setMatchInUrl(null); showOnlineDialog('Could not join', 'This battle’s armies do not match its scenario.'); return;
   }
@@ -941,7 +946,7 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   state = { ...state, phase: 'game-over', winner };
   session.phase = 'over';
   lastEvent = null; clearSelection(); computeSquarePreviews();
-  if (!winner) showOnlineDialog('Battle abandoned', 'This battle was idle for too long and has ended.');
+  if (!winner) showOnlineDialog('Battle abandoned', 'This battle ended without a result: it was left idle too long, or ended by a game update.');
   else {
     showOnlineDialog(winner === session.seat ? 'Battle won' : 'Battle lost', '');
     showResultText(session, winner);
@@ -1048,7 +1053,14 @@ async function syncDeployment(snapshot: MatchSnapshot) {
   }
   if (mine && theirs && !mine.formation && !session.revealing) {
     session.revealing = true;
-    if (!await revealDeployment(session.id, session.seat, session.match.ranked)) {
+    let revealed = false;
+    try { revealed = await revealDeployment(session.id, session.seat, session.match.ranked); }
+    // An app on another version stays blocked (revealing) rather than resending on every snapshot.
+    catch (error) {
+      if (!(error instanceof RankedError && error.outdated)) session.revealing = false;
+      setOnlineError(error instanceof RankedError ? error.message : 'Could not reveal your formation. Retrying…'); return;
+    }
+    if (!revealed) {
       setOnlineError(storedFormation(session.id, session.match.ranked ? session.seat : undefined) ? 'Could not reveal your formation. Retrying…'
         : 'Your sealed formation was lost from this device, so it cannot be revealed. Open the battle on the device you deployed from.');
     }
@@ -1088,12 +1100,14 @@ async function sealFormation() {
   session.phase = 'committed';
   session.sealing = true;
   computeSquarePreviews(); draw();
-  const sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat), session.match.ranked);
+  let sealed = false, problem = 'Check your connection and press Ready again.';
+  try { sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat), session.match.ranked); }
+  catch (error) { if (error instanceof RankedError) problem = error.message; }
   session.sealing = false;
   if (!sealed) {
     session.phase = 'deploying';
     computeSquarePreviews();
-    setFeedback({ title: 'Could not seal your formation', summary: 'Check your connection and press Ready again.', reasons: [], tags: ['Online'] });
+    setFeedback({ title: 'Could not seal your formation', summary: problem, reasons: [], tags: ['Online'] });
     draw();
   }
 }
@@ -1120,6 +1134,7 @@ async function flushOnlineTurn() {
   if (online !== session) return;
   if (result === 'retry') { setOnlineError('Could not send your orders. Retrying…'); setTimeout(() => void flushOnlineTurn(), 5000); return; }
   session.pending = null;
+  if (result === 'outdated') { setOnlineError(OTHER_VERSION); return; }
   if (result === 'rejected') {
     // Another tab took this turn, or the battle ended meanwhile: fall back to the durable log.
     const latest = session.latest;

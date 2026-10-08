@@ -83,9 +83,11 @@ describe('perspective formation input', () => {
   test('a lone centered regiment is selectable', () => {
     expect(hit(1, 0.5, 0.52)).toEqual({ type: 'grid', pos: { col: 0, row: 0 }, unitIndex: 0 });
   });
-  test('two regiments have distinct left and right hit targets', () => {
-    expect(hit(2, 0.28, 0.5)).toMatchObject({ unitIndex: 0 });
-    expect(hit(2, 0.72, 0.5)).toMatchObject({ unitIndex: 1 });
+  test('two regiments stand in the left and middle slots with distinct hit targets', () => {
+    for (const flipped of [false, true]) {
+      expect(hit(2, 1 / 6, 0.52, flipped)).toMatchObject({ unitIndex: 0 });
+      expect(hit(2, 0.5, 0.52, flipped)).toMatchObject({ unitIndex: 1 });
+    }
   });
   test('three regiments stand side by side and remain independently selectable', () => {
     const slots = regimentLayout(3);
@@ -117,7 +119,8 @@ describe('perspective formation input', () => {
           expect(hit(count, x!, y!, flipped)).toMatchObject({ type: 'grid', unitIndex: -1 });
         }
       }
-      expect(hit(2, 0.5, 0.52, flipped)).toMatchObject({ type: 'grid', unitIndex: -1 });
+      // The empty right slot of a two-regiment cell is open ground for the third.
+      expect(hit(2, 5 / 6, 0.52, flipped)).toMatchObject({ type: 'grid', unitIndex: -1 });
     }
   });
   test('rotating the board preserves regiment selection and grid coordinates', () => {

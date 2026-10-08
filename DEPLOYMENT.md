@@ -56,6 +56,31 @@ the same checks as the Pages build in a job without secrets, then, only for
    its migrations succeeded. A re-run after a failed deploy skips the applied
    migrations and retries the deploy.
 
+**Rules versions.** A rule change that alters battle outcomes (the
+`rules-version` test flags it) ships as one change with:
+
+1. `RULES_VERSION` in `src/types.ts` bumped, and the test's `GOLDEN` updated.
+2. The referee rebuilt: `bun run ranked:bundle`.
+3. A new migration ending every older battle in play, with no rating change.
+   Old matches can't be verified under the new rules. Keep matches already on
+   the new version (`N`): the web client can deploy before the migration runs.
+   Without the `set_config` line, the ranked write guard refuses the update and
+   the deploy stops:
+
+   ```sql
+   select set_config('ib.ranked_write', 'on', true);
+   update public.ib_matches set status = 'abandoned'
+    where status in ('open', 'active') and initial_state->'rules' is distinct from 'N'::jsonb;
+   ```
+
+   Compare as JSON: casual clients write `initial_state`, so a cast could fail on
+   a malformed stamp and stop the deploy. A missing stamp is version 1.
+4. The itch.io build re-uploaded (it is a manual, otherwise stale client).
+
+Matches carry their rules version in `initial_state`; clients and the referee
+refuse other versions with a clear message. See `docs/online-play.md` ("Rules
+versions").
+
 Each secret is given only to the step that uses it, and the deploy job installs
 no dependencies. The Pages workflow ships the web client independently, so
 keep new clients tolerant of an older `ib-ranked` (as they are today) or

@@ -2,6 +2,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_KEY, SUPABASE_URL } from './online';
+import { RULES_VERSION } from './types';
 
 interface RankedIdentity {
   isAvailable(): Promise<{ available: boolean }>;
@@ -58,6 +59,13 @@ export function nextRank(rating: number): { title: string; needed: number } | nu
   const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
   return next ? { title: next[1], needed: next[0] - rating } : null;
 }
+/** How far through the current title the rating is, 0–1, for the profile's progress bar. Recruits count up from 950. */
+export function rankProgress(rating: number): number {
+  const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
+  if (!next) return 1;
+  const floor = RANK_TITLES.find(([min]) => rating >= min)?.[0] ?? next[0] - 100;
+  return Math.min(1, Math.max(0, (rating - floor) / (next[0] - floor)));
+}
 
 /** Compact relative time for result lists: "just now", "5 min ago", "3 h ago", "2 d ago", then a date. */
 export function timeAgo(iso: string, now = Date.now()): string {
@@ -113,16 +121,18 @@ export async function rankedAvailable(): Promise<boolean> {
   try { return (await identity.isAvailable()).available; } catch { return false; }
 }
 export class RankedError extends Error {
-  constructor(message: string, readonly retryable: boolean) { super(message); }
+  /** `outdated`: the referee runs other rules, so this app must be reloaded or updated (HTTP 426). */
+  constructor(message: string, readonly retryable: boolean, readonly outdated = false) { super(message); }
 }
 
-/** A hung request would otherwise block retries; a timeout counts as a retryable failure. Profile
+/** Every request names this client's rules version; the referee refuses moves from apps on another version.
+ *  A hung request would otherwise block retries; a timeout counts as a retryable failure. Profile
  *  linking and deletion get longer: the server makes several Google or database calls, and a
  *  client-side timeout after the server already linked a single-use code forces a new sign-in. */
 const REQUEST_TIMEOUT_MS = 20_000;
 const SLOW_ACTIONS: Record<string, number> = { profile: 60_000, deleteProfile: 60_000 };
 export async function rankedRequest<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, ...params }, timeout: SLOW_ACTIONS[action] ?? REQUEST_TIMEOUT_MS });
+  const { data, error } = await getRankedClient().functions.invoke('ib-ranked', { body: { action, rules: RULES_VERSION, ...params }, timeout: SLOW_ACTIONS[action] ?? REQUEST_TIMEOUT_MS });
   if (!error) return data as T;
   const response = error.context instanceof Response ? error.context : null;
   let message = 'Ranked play is unavailable. Check your connection and try again.';
@@ -130,7 +140,7 @@ export async function rankedRequest<T>(action: string, params: Record<string, un
     const body = await response.clone().json().catch(() => null) as { error?: unknown } | null;
     if (typeof body?.error === 'string') message = body.error;
   }
-  throw new RankedError(message, !response || response.status >= 500 || response.status === 429);
+  throw new RankedError(message, !response || response.status >= 500 || response.status === 429, response?.status === 426);
 }
 
 export async function signInRanked(): Promise<RankedProfile> {

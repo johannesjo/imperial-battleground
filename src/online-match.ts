@@ -141,7 +141,8 @@ export async function commitDeployment(id: string, seat: Player, formation: Form
   pendingSecrets.set(key, { formation, salt });
   if (ranked) {
     try { await rankedRequest('commit', { id, seat, commitHash }); return true; }
-    catch {
+    catch (error) {
+      if (error instanceof RankedError && error.outdated) throw error;
       const landed = await committedHash(id, seat, true);
       return !!landed && ownsCommitment(id, landed, rankedSeat);
     }
@@ -170,7 +171,9 @@ export async function revealDeployment(id: string, seat: Player, ranked = false)
   const secret = pendingSecrets.get(secretKey(id, rankedSeat)) ?? storedFormation(id, rankedSeat);
   if (!secret) return false;
   if (ranked) {
-    try { await rankedRequest('reveal', { id, seat, ...secret }); return true; } catch { return false; }
+    // Throws only when this app is outdated: retrying can't help then.
+    try { await rankedRequest('reveal', { id, seat, ...secret }); return true; }
+    catch (error) { if (error instanceof RankedError && error.outdated) throw error; return false; }
   }
   const res = await withRetry(() => getSupabaseClient().from('ib_deployments')
     .update({ formation: secret.formation, salt: secret.salt, revealed_at: new Date().toISOString() })
@@ -191,13 +194,13 @@ export function forgetFormation(id: string): void {
 /** Append our turn. The (match, turn_index) key makes this race-safe; a retried insert that already
  *  landed is a success when the stored fingerprint matches. `rejected` means retrying can't help:
  *  the slot holds a different turn, or the match is no longer in play. */
-export async function submitTurn(id: string, index: number, turn: TurnRecord, ranked = false): Promise<'sent' | 'retry' | 'rejected'> {
+export async function submitTurn(id: string, index: number, turn: TurnRecord, ranked = false): Promise<'sent' | 'retry' | 'rejected' | 'outdated'> {
   if (ranked) {
     try {
       const { match } = await rankedRequest<{ match: MatchRow }>('turn', { id, index, turn });
       return match.turn_count > index ? 'sent' : 'rejected';
     }
-    catch (error) { return error instanceof RankedError && !error.retryable ? 'rejected' : 'retry'; }
+    catch (error) { return !(error instanceof RankedError) || error.retryable ? 'retry' : error.outdated ? 'outdated' : 'rejected'; }
   }
   const uid = await ensureAuth();
   if (!uid) return 'retry';

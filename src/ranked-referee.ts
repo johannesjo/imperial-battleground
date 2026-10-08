@@ -2,8 +2,10 @@
 import { createDeploymentState } from './deployment';
 import { applyTurn, placeFormation, reconstructBattle, verifyFormation } from './online-core';
 import type { Formation, TurnRecord } from './online-core';
-import { SCENARIOS } from './types';
+import { RULES_VERSION, SCENARIOS } from './types';
 import type { GameState, Player } from './types';
+
+export { RULES_VERSION };
 
 export function rankedInitialState(scenario: unknown): GameState {
   if (!Number.isInteger(scenario) || !SCENARIOS[scenario as number]) throw new Error('Invalid scenario');
