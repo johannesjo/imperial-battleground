@@ -41,10 +41,12 @@ var SCENARIOS = [
     ]
   }
 ];
+var RULES_VERSION = 1;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
+var MAX_EXTRA_ORDERS = 2;
 var OPENING_BARRAGE_ORDERS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
@@ -190,7 +192,7 @@ function resetDeployment(state) {
   return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
 }
 function createDeploymentState(scenario) {
-  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [] };
+  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };
@@ -447,18 +449,18 @@ function isEngaged(state, pos, owner) {
 
 // src/horde.ts
 var CARDS = [
-  { id: "infantry-power", title: "Drilled Infantry", description: "All current and future infantry gain +3 attack power." },
-  { id: "cavalry-power", title: "Heavy Cavalry", description: "All current and future cavalry gain +3 attack power." },
-  { id: "artillery-power", title: "Improved Guns", description: "All current and future artillery gain +3 attack power." },
-  { id: "figures", title: "Expanded Regiments", description: "All current and future regiments gain one figure, up to five." },
-  { id: "infantry-reinforcements", title: "Fresh Infantry", description: "Recruit up to two upgraded infantry regiments. Army limit: 24." },
-  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "Recruit upgraded cavalry and artillery. Army limit: 24." },
-  { id: "orders", title: "Staff Officers", description: "Gain one extra attack order every turn, up to four." },
-  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "Once per run: an Elite heavy cavalry regiment joins. Army limit: 24." },
-  { id: "artillery-reinforcements", title: "Grand Battery", description: "Recruit up to two upgraded field guns. Army limit: 24." },
-  { id: "conscript-reinforcements", title: "Conscription", description: "Recruit up to three one-figure infantry regiments. Numbers, not quality. Army limit: 24." },
-  { id: "barrage", title: "Opening Barrage", description: `Your first turn of every battle carries ${OPENING_BARRAGE_ORDERS} extra attack orders.` },
-  { id: "canister", title: "Canister Shot", description: `Field guns deal ${CANISTER_POWER} damage per figure at point-blank range, instead of 6.` }
+  { id: "infantry-power", title: "Drilled Infantry", description: "+3 damage per figure for all infantry, new recruits too." },
+  { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
+  { id: "artillery-power", title: "Improved Guns", description: "+3 damage per figure for all guns, new recruits too." },
+  { id: "figures", title: "Expanded Regiments", description: "+1 figure for every regiment, new recruits too. Max 5." },
+  { id: "infantry-reinforcements", title: "Fresh Infantry", description: "2 infantry regiments join." },
+  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "1 cavalry and 1 field gun join." },
+  { id: "orders", title: "Staff Officers", description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
+  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "An Elite heavy cavalry regiment joins. Once per run." },
+  { id: "artillery-reinforcements", title: "Grand Battery", description: "2 field guns join." },
+  { id: "conscript-reinforcements", title: "Conscription", description: "3 one-figure infantry regiments join. Numbers, not quality." },
+  { id: "barrage", title: "Opening Barrage", description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
+  { id: "canister", title: "Canister Shot", description: `Guns deal ${CANISTER_POWER} damage per figure at point-blank range, up from 6.` }
 ];
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
@@ -1037,6 +1039,7 @@ function refereeTurn(initial, blue, red, turns, proposed) {
   return applyTurn(reconstructBattle(initial, blue, red, turns), proposed).state;
 }
 export {
+  RULES_VERSION,
   rankedInitialState,
   refereeTurn,
   validateRankedReveal

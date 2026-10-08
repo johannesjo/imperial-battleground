@@ -49,6 +49,31 @@ Unlike 7 seconds, which resolves simultaneous rounds, Imperial Battleground has
 handoffs are confirmed automatically. The log is append-only, and a match can
 always be rebuilt with `reconstructBattle(initial, blue, red, turns)`.
 
+## Rules versions
+
+A match can only be rebuilt under the rules it was played with. Any change to combat, movement,
+terrain, retreats, scenarios or the state shape changes outcomes and fingerprints, so a match begun
+under older rules fails verification under newer ones ("Turn outcome does not match its
+fingerprint"). Rule changes are rare, so a bump is handled as a deploy event rather than kept
+compatible:
+
+- `RULES_VERSION` (`src/types.ts`) names the current rules. `src/__tests__/rules-version.test.ts`
+  is a tripwire: a fixed grid of about 2,000 scripted attacks (every troop type, terrain, stack,
+  flank and square, with fallbacks, cornered regiments and advances), plus the next turn's moves,
+  must end as recorded. No AI is involved. When it fails, bump `RULES_VERSION` and update `GOLDEN`.
+- Every match is stamped: `createDeploymentState` sets `GameState.rules`, so the version lands in
+  `initial_state`, which the database keeps immutable. No stamp means version 1. Fingerprints
+  ignore it.
+- Opening a match stamped with another version shows "This battle was made with an older version
+  of the game and can't be continued" (or asks a newer one's players to reload/update), instead of
+  a verification failure. A casual joiner is seated first, then refused; casual stragglers are left
+  to the idle sweep.
+- Ranked: see `docs/ranked-backend.md`. The referee refuses clients on another version and voids
+  matches stamped with another version (no rating change).
+- Each bump ships a migration ending every battle in play (see DEPLOYMENT.md).
+- Replays are `BattleReplay { version: 2, rules, ... }`; `replayBattle` refuses version 1 files and
+  other rules versions with "This replay was made with an older (newer) version of the game".
+
 ## Trust model
 
 Clients verify each other: every turn is replayed through the rules, and a
