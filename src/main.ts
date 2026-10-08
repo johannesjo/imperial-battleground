@@ -1601,6 +1601,8 @@ function skipAnimation(): boolean {
   if (!settings.quickBattles || !activeAnimation) return false;
   activeAnimation.startedAt = performance.now() - activeAnimation.duration;
   battleSound.stop();
+  // Stopping the sound also cancels a pending victory or defeat cue; the next draw announces it again.
+  announcedWinner = null;
   return true;
 }
 /** The local player has spent every attack order, or no regiment can do anything more. */

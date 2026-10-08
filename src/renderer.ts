@@ -1025,7 +1025,10 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
     ctx.restore();
   }
   ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(locked ?? (state.phase === 'deployment' ? 'READY  →' : ready && buttons.endWidth >= 190 ? 'ORDERS GIVEN · END TURN  →' : 'END TURN  →'), buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
+  const readyLabel = 'ORDERS GIVEN · END TURN  →';
+  const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
+    : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
+  ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
   ctx.globalAlpha = locked ? 0.55 : 1;
   if (buttons.quickWidth) {
     ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
