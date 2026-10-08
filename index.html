@@ -53,7 +53,8 @@
       #command-panel { height: 100%; padding: 28px 20px; display: flex; flex-direction: column; gap: 18px; border-top: 0; border-left: 1px solid #c9b17a45; }
       #attack-breakdown[hidden] { display: none !important; }
       #attack-breakdown { flex-shrink: 0; max-height: 90px; font-size: 12px; line-height: 18px; padding: 10px; border-left: 2px solid #c8b07a; background: #25342b; }
-      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; }
+      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; flex-shrink: 0; }
+      #army-overview { flex-shrink: 0; }
       #battle-hint { max-height: none; min-height: 48px; font-size: 13px; line-height: 20px; }
       #tactical-tags { height: auto; min-height: 22px; flex-wrap: wrap; white-space: normal; }
       #regiment-list { flex-direction: column; overflow-y: auto; min-height: 0; }
@@ -149,7 +150,7 @@
     #horde-result { text-align: center; padding: 20px 0; }
     #horde-score { display: block; font: bold 72px Cinzel, serif; color: #ffe1a0; line-height: 1.1; }
     #horde-result > span { display: block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; }
-    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin-top: 16px; }
+    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin: 8px 0 14px; }
     #horde-camp[data-screen="route"] #horde-cards { grid-template-columns: repeat(2, 1fr); }
     #horde-camp[data-screen="route"] #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; }
     #horde-cards .route-map { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 84px; margin: 2px 0 8px; padding: 2px 0; border-top: 2px solid #c25a4e; border-bottom: 2px solid #5b8fd0; }
@@ -158,16 +159,37 @@
     .route-map i.hill { background: #a8935a; box-shadow: inset 0 -4px #7d6b3d; }
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
-    #horde-cards .marshal { color: #f0a0a0; }
+    #horde-cards .marshal { color: #f4b0a4; }
     #horde-cards dd.marshal { font-weight: bold; }
-    .mode-card.daily { margin-bottom: 12px; }
-    #horde-board { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #bfa97440; border-radius: 6px; font-size: 13px; }
+    #horde-marshal { display: grid; gap: 2px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid #c25a4e80; border-left: 4px solid #d0645a; border-radius: 6px;
+      background: linear-gradient(100deg, #5a1c1ccc, #2a1414aa 70%); box-shadow: 0 0 22px #c25a4e26; }
+    #horde-marshal strong { font: bold 17px Cinzel, serif; color: #ffc9b8; }
+    #horde-marshal strong::before { content: '⚔ '; color: #f08a78; }
+    #horde-marshal span { font-size: 13px; line-height: 1.45; color: #f3dccf; }
+    #horde-board { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #bfa97440; border-radius: 6px; background: #0a120f40; font-size: 13px; }
     #horde-board h3 { font: bold 15px Cinzel, serif; color: #ffe1a0; margin: 0 0 6px; }
-    #horde-board p { margin: 0; }
-    #horde-board ol { margin: 0; padding-left: 26px; max-height: 30vh; overflow-y: auto; line-height: 1.6; }
-    #horde-board li.mine { color: #ffe1a0; font-weight: bold; }
+    #horde-board p { margin: 0 0 6px; }
+    #horde-board p:last-child { margin: 0; }
+    #horde-board .board-status { font-weight: bold; color: #f1dfb9; }
+    #horde-board .board-status[data-tone="recorded"] { color: #b9e3a0; }
+    #horde-board .board-status[data-tone="offline"] { color: #f0b48f; }
+    #horde-board ol { list-style: none; margin: 0 -4px; padding: 0; max-height: min(30vh, 260px); overflow-y: auto; position: relative; }
+    #horde-board li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border-left: 3px solid transparent; line-height: 1.3; }
+    #horde-board li:nth-child(odd) { background: #ffffff08; }
+    #horde-board li.gap { margin-top: 6px; border-top: 1px dashed #bfa97450; }
+    #horde-board li.mine { border-left-color: #e6c36a; background: #e6c36a1f; color: #ffe1a0; }
+    #horde-board .place { text-align: right; font-weight: bold; color: #eed6a1; font-variant-numeric: tabular-nums; }
+    #horde-board .who { min-width: 0; }
+    #horde-board .who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #horde-board li.mine .who span { font-weight: bold; }
+    #horde-board small { display: block; font-size: 11px; color: #aeb7a6; }
+    #horde-board .score { text-align: right; font-weight: bold; font-variant-numeric: tabular-nums; }
+    #horde-board .score small { font-weight: normal; }
     #horde-camp[data-screen="commander"] #horde-result,
-    #horde-camp[data-screen="commander"] #horde-report { display: none; }
+    #horde-camp[data-screen="commander"] #horde-report,
+    #horde-camp:not([data-screen="final"]) #horde-retry { display: none; }
+    #horde-camp[data-screen="final"] #horde-result { padding-bottom: 8px; }
+    @media (min-width: 561px) { #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; } }
     #horde-camp:is([data-screen="reward"], [data-screen="route"]) #horde-result,
     #horde-camp[data-screen="final"] :is(#horde-report, #horde-choice, #horde-cards) { display: none; }
     @media (max-width: 560px) {
@@ -181,6 +203,15 @@
       #horde-cards button:has(> .card-art) { display: grid; grid-template-columns: 96px 1fr; column-gap: 10px; align-items: center; }
       #horde-cards button > .card-art { grid-row: span 2; width: 96px; margin: 0; }
       #horde-cards .route-visuals .card-art { max-width: 140px; }
+      #horde-camp[data-screen="commander"] #horde-cards button { grid-template-columns: 116px 1fr; }
+      #horde-camp[data-screen="commander"] #horde-cards button > .card-art { width: 116px; }
+      #horde-camp[data-screen="commander"] #horde-cards span { font-size: 13px; line-height: 1.4; }
+      #horde-marshal { padding: 8px 12px; }
+      #horde-marshal strong { font-size: 15px; }
+      #horde-camp[data-screen="final"] #horde-result { padding: 4px 0 6px; }
+      #horde-camp[data-screen="final"] #horde-score { font-size: 56px; }
+      #horde-board { padding: 8px 10px; }
+      #horde-board ol { max-height: min(28vh, 220px); }
     }
     @media (max-height: 480px) and (min-width: 561px) {
       #horde-camp { padding: 12px 16px; }
@@ -264,6 +295,10 @@
     .mode-card.featured .mode-icon { width: 34px; height: 34px; color: #2a2c1f; }
     .mode-card.featured .mode-text strong { font-size: 22px; color: #20271e; }
     .mode-card.featured .mode-text span { color: #3a3a28; font-weight: 600; }
+    .mode-card.featured:has(+ .daily) { margin-bottom: 8px; }
+    .mode-card.daily { margin-bottom: 16px; border-color: #cfb37799; background: linear-gradient(135deg, #3d4630, #1f2b23 70%); box-shadow: inset 0 1px #ffe6a022, 0 2px 8px #0003; }
+    .mode-card.daily .mode-icon { color: #edd6a0; }
+    .mode-card.daily .mode-text strong { color: #f3dfae; }
     .mode-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; color: #f3dfae; background: #20271ecc; }
     .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     @media (min-width: 561px) { .mode-grid:has(#play-ranked:not([hidden])) { grid-template-columns: repeat(2, 1fr); } }
@@ -495,13 +530,14 @@
     <p id="horde-summary"></p>
     <p id="horde-report"></p>
     <p id="horde-choice"></p>
+    <p id="horde-marshal" role="note" hidden></p>
     <div id="horde-cards" aria-label="Choose one"></div>
-    <section id="horde-board" aria-live="polite" hidden></section>
     <div id="horde-result">
-      <strong id="horde-score"></strong><span>Waves cleared</span>
+      <strong id="horde-score"></strong><span id="horde-score-label">Waves cleared</span>
       <p id="horde-best"></p>
-      <button id="horde-retry">Rally again → New run</button>
     </div>
+    <section id="horde-board" aria-live="polite" hidden></section>
+    <button id="horde-retry">Rally again → New run</button>
     <button id="horde-leave">End run</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>

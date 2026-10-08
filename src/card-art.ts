@@ -1,7 +1,7 @@
 import { drawRegiment, type RegimentFlair } from './art';
 import { roundRect } from './theme';
-import { HORDE_ARMIES, type HordeArmyId } from './horde';
-import type { Player, UnitType } from './types';
+import { HORDE_ARMIES, HORDE_COMMANDERS, type HordeArmyId, type HordeCommanderId } from './horde';
+import { CANISTER_POWER, type Player, type UnitType } from './types';
 
 interface CardPicture {
   readonly regiments: ReadonlyArray<{ type: UnitType; strength?: number; flair?: RegimentFlair }>;
@@ -23,13 +23,25 @@ const PICTURES: Record<string, CardPicture> = {
   'conscript-reinforcements': { regiments: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }], badge: '+3' },
   barrage: { regiments: [{ type: 'artillery' }, { type: 'artillery' }], badge: '+2 ✉' },
   canister: { regiments: [{ type: 'artillery' }], badge: '16 ⚔' },
-  // Commanders show their starting army.
-  'commander-drillmaster': { regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '+3 ⚔' },
-  'commander-cavalry': { regiments: [{ type: 'cavalry' }, { type: 'infantry' }, { type: 'cavalry' }] },
-  'commander-gunner': { regiments: [{ type: 'artillery' }, { type: 'infantry' }, { type: 'artillery' }], badge: '16 ⚔' },
-  'commander-levy': { regiments: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }], badge: '×6' },
-  'commander-guard': { regiments: [{ type: 'cavalry', flair: 'guard' }, { type: 'infantry' }, { type: 'artillery' }], badge: '♛' },
 };
+
+/** Commanders show their starting army; the seal follows their rules, so it stays true when they change. */
+const COMMANDER_REGIMENTS: Record<HordeCommanderId, CardPicture['regiments']> = {
+  drillmaster: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }],
+  cavalry: [{ type: 'cavalry' }, { type: 'infantry' }, { type: 'cavalry' }],
+  gunner: [{ type: 'artillery' }, { type: 'infantry' }, { type: 'artillery' }],
+  levy: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }],
+  guard: [{ type: 'cavalry', flair: 'guard' }, { type: 'infantry' }, { type: 'artillery' }],
+};
+
+function commanderPicture(id: HordeCommanderId): CardPicture | undefined {
+  const commander = HORDE_COMMANDERS[id], regiments = COMMANDER_REGIMENTS[id];
+  if (!commander || !regiments) return undefined;
+  const power = Math.max(0, ...Object.values(commander.power ?? {}));
+  const badge = commander.army.some(unit => unit.guard) ? '♛' : commander.canister ? `${CANISTER_POWER} ⚔` : power ? `+${power} ⚔`
+    : commander.conscripts ? `×${commander.army.filter(unit => unit.type === 'infantry').length}` : undefined;
+  return { regiments, ...badge ? { badge } : {} };
+}
 
 const WIDTH = 200, HEIGHT = 84;
 
@@ -69,7 +81,7 @@ function paint(picture: CardPicture): HTMLCanvasElement {
 
 /** The regiments an upgrade card grants or strengthens. */
 export function upgradeArt(id: string): HTMLCanvasElement | undefined {
-  const picture = PICTURES[id];
+  const picture = id.startsWith('commander-') ? commanderPicture(id.slice(10) as HordeCommanderId) : PICTURES[id];
   return picture && paint(picture);
 }
 

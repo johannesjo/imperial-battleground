@@ -276,13 +276,15 @@ function computeSquarePreviews(): void {
       .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
     for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
     const deployed = regimentEntries().filter(e => !e.reserve).length;
-    const placing = deployMode && selectedUnitIds.length > 1;
+    const placing = deployMode && selectedUnitIds.length > 1, marshal = horde && hordeMarshal(horde);
     setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
       summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
-        : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.` : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
+        : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.`
+        : marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
+        : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
-      tags: [`${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
+      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
     return;
   }
   if (state.phase === 'game-over' && state.winner && openingState) {
@@ -598,19 +600,27 @@ const hordeButton = document.getElementById('start-horde') as HTMLButtonElement;
 const hordeCamp = document.getElementById('horde-camp') as HTMLDialogElement;
 hordeCamp.addEventListener('cancel', event => event.preventDefault());
 const hordeBoard = document.getElementById('horde-board')!;
+const hordeMarshalNote = document.getElementById('horde-marshal')!;
+const commanderTitle = (run: HordeRun | null) => run?.commander ? HORDE_COMMANDERS[run.commander].title : '';
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+type DailyOutcome = 'recorded' | 'practice' | 'offline';
+/** The finished daily run and how its submission went, so showing the final screen again never submits twice. */
+let dailyFinish: { run: HordeRun; outcome: Promise<DailyOutcome> } | null = null;
+let boardRequest = 0;
 /** Opens the commander choice for a new run; a daily run seeds it with today's date. */
 function showHordeCommanders(daily: boolean) {
   dailyDay = daily ? dailyKey() : null;
   horde = null;
-  const seed = dailyDay ? dailySeed(dailyDay) : undefined;
+  const seed = dailyDay ? dailySeed(dailyDay) : undefined, practice = !!dailyDay && dailySubmitted(dailyDay);
   hordeCamp.dataset.screen = 'commander';
   document.getElementById('horde-title')!.textContent = dailyDay ? `Daily march · ${dailyDay}` : 'Choose your commander';
   document.getElementById('horde-summary')!.textContent = !dailyDay
     ? 'Your commander sets your starting army and how it grows. Enemy marshals lead the 5th and final waves.'
-    : dailySubmitted(dailyDay)
-    ? 'Everyone faces the same commanders, battles and upgrades today. Your run for the board is in; this one is practice.'
+    : practice
+    ? 'Everyone faces the same commanders, battles and upgrades today. Your board run is already in; this one is practice.'
     : 'Everyone faces the same commanders, battles and upgrades today. Your first finished run goes on the board.';
-  document.getElementById('horde-choice')!.textContent = 'Choose a commander → Wave 1';
+  document.getElementById('horde-choice')!.textContent = `Choose a commander → Wave 1${practice ? ' · practice run' : dailyDay ? ' · counts for the board' : ''}`;
+  hordeMarshalNote.hidden = true;
   const cards = document.getElementById('horde-cards')!;
   cards.replaceChildren(...chooseHordeCommanders(seed).map(commander => {
     const button = document.createElement('button');
@@ -626,7 +636,7 @@ function showHordeCommanders(daily: boolean) {
     return button;
   }));
   document.getElementById('horde-leave')!.textContent = 'Main menu';
-  if (dailyDay) void showDailyBoard(dailyDay); else hordeBoard.hidden = true;
+  if (dailyDay) void showDailyBoard(dailyDay); else hideBoard();
   if (!hordeCamp.open) hordeCamp.showModal();
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
@@ -638,26 +648,50 @@ function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   startBattle(createHordeBattle(horde));
   draw();
 }
-/** Fills the daily leaderboard under the camp's cards; stale replies for another screen are dropped. */
-async function showDailyBoard(day: string) {
+function hideBoard() { boardRequest++; hordeBoard.hidden = true; }
+/** Fills the daily leaderboard, after the run's submission when one is given; replies for an older screen are dropped. */
+async function showDailyBoard(day: string, outcome?: Promise<DailyOutcome>) {
+  const request = ++boardRequest, stale = () => request !== boardRequest || !hordeCamp.open;
   hordeBoard.hidden = false;
   const title = document.createElement('h3'); title.textContent = `Today's board`;
-  const note = document.createElement('p'); note.textContent = 'Loading…';
-  hordeBoard.replaceChildren(title, note);
+  const status = document.createElement('p'); status.className = 'board-status';
+  const note = document.createElement('p'); note.className = 'board-note'; note.textContent = 'Loading…';
+  hordeBoard.replaceChildren(title, ...outcome ? [status] : [], note);
+  status.textContent = 'Sending your run to the board…';
+  const result = await outcome;
+  if (stale()) return;
+  if (result) {
+    status.dataset.tone = result;
+    status.textContent = result === 'recorded' ? 'Recorded on today\'s board.'
+      : result === 'practice' ? 'Practice run: your board run is already in.'
+      : 'Couldn\'t reach the board; this run wasn\'t recorded.';
+  }
   const entries = await fetchDailyBoard(day);
-  if (dailyDay !== day || !hordeCamp.open) return;
-  if (!entries) { note.textContent = 'The board is out of reach. Check your connection.'; return; }
+  if (stale()) return;
+  if (!entries) { note.textContent = result === 'offline' ? 'Your next finished run today can still count.' : 'The board is out of reach. Check your connection.'; return; }
   if (!entries.length) { note.textContent = 'No runs yet today. Be the first on the board.'; return; }
+  const mine = entries.find(entry => entry.mine);
+  if (mine && result && result !== 'offline') status.textContent += ` ${result === 'practice' ? 'It stands' : 'You stand'} ${ordinal(mine.place)}.`;
   const list = document.createElement('ol');
-  list.append(...entries.map(entry => {
+  list.append(...entries.map((entry, i) => {
     const item = document.createElement('li');
     if (entry.mine) item.className = 'mine';
-    item.value = entry.place;
-    item.textContent = `${entry.name}${entry.mine ? ' (you)' : ''} · ${HORDE_COMMANDERS[entry.commander]?.title ?? entry.commander} · ${entry.waves}/${HORDE_FINAL_WAVE} waves · ${entry.lost} lost`;
+    if (i && entry.place > entries[i - 1]!.place + 1) item.classList.add('gap');
+    const place = document.createElement('span'); place.className = 'place'; place.textContent = String(entry.place);
+    const who = document.createElement('span'); who.className = 'who';
+    const name = document.createElement('span'); name.textContent = `${entry.name}${entry.mine ? ' (you)' : ''}`; name.title = name.textContent;
+    const commander = document.createElement('small'); commander.textContent = HORDE_COMMANDERS[entry.commander]?.title ?? entry.commander;
+    who.append(name, commander);
+    const score = document.createElement('span'); score.className = 'score'; score.textContent = `${entry.waves}/${HORDE_FINAL_WAVE}`;
+    const lost = document.createElement('small'); lost.textContent = `${entry.lost} lost`;
+    score.append(lost);
+    item.append(place, who, score);
     return item;
   }));
   note.remove();
   hordeBoard.append(list);
+  const row = list.querySelector<HTMLElement>('li.mine');
+  if (row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
 }
 hordeButton.onclick = () => showHordeCommanders(false);
 document.getElementById('start-daily')!.onclick = () => showHordeCommanders(true);
@@ -691,7 +725,7 @@ function showHordeCamp() {
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
   const recruited = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
     .filter(([, count]) => count).map(([type, count]) => `+${regimentCount(type, count)}`).join(' · ');
-  document.getElementById('horde-summary')!.textContent = `Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
+  document.getElementById('horde-summary')!.textContent = `${horde.commander ? `${commanderTitle(horde)} · ` : ''}Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -721,7 +755,8 @@ function showHordeCamp() {
     return button;
   }));
   document.getElementById('horde-leave')!.textContent = 'End run';
-  hordeBoard.hidden = true;
+  hordeMarshalNote.hidden = true;
+  hideBoard();
   hordeCamp.showModal();
 }
 /** A miniature of the field, enemy home row on top, as blue sees it. */
@@ -749,7 +784,13 @@ function showHordeRoutes() {
   const marshal = hordeMarshal(horde);
   document.getElementById('horde-choice')!.textContent = (isFinalWave(horde)
     ? `Choose your last battle → Final wave: the enemy's strongest army`
-    : `Choose your next battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`) + (marshal ? ` · ${marshal.name}, ${marshal.epithet}, takes the field` : '');
+    : `Choose your next battle → Wave ${horde.wave} of ${HORDE_FINAL_WAVE}`);
+  hordeMarshalNote.hidden = !marshal;
+  if (marshal) {
+    const name = document.createElement('strong'); name.textContent = `${marshal.name}${marshal.epithet.startsWith('of ') ? ` ${marshal.epithet}` : `, ${marshal.epithet},`} takes the field`;
+    const edge = document.createElement('span'); edge.textContent = `He leads whichever army you face. ${marshal.description}`;
+    hordeMarshalNote.replaceChildren(name, edge);
+  }
   const cards = document.getElementById('horde-cards')!;
   const run = horde;
   cards.replaceChildren(...chooseHordeRoutes(run, hordeRandom(run, 'routes')).map(plan => {
@@ -768,7 +809,7 @@ function showHordeRoutes() {
       if (className) term.className = detail.className = className;
       facts.append(term, detail);
     };
-    if (marshal) fact('Led by', `${marshal.name}, ${marshal.epithet}\n${marshal.description}`, 'marshal');
+    if (marshal) fact('Led by', marshal.name, 'marshal');
     fact('Ground', terrainSummary(plan));
     // Each row states its numbers outright; the orange edge alone marks the forced march.
     const enemies = hordeEnemyRegiments(run, plan), extra = forcedMarchRegiments(run.wave);
@@ -788,14 +829,21 @@ function showHordeRoutes() {
   (cards.firstElementChild as HTMLElement | null)?.focus();
 }
 function showHordeFinal(cleared: number) {
+  const retry = document.getElementById('horde-retry')!;
+  retry.textContent = dailyDay ? 'Rally again → Today\'s march' : 'Rally again → New run';
   if (dailyDay && horde?.commander) {
-    const day = dailyDay, practice = dailySubmitted(day);
-    hordeBoard.hidden = false;
-    hordeBoard.replaceChildren();
+    const day = dailyDay, run = horde, commander = horde.commander;
     // Defeat ends the run before completeHordeWave counts the last battle's losses; the board ranks by waves first.
-    if (practice) void showDailyBoard(day);
-    else void submitDaily(day, horde.commander, cleared, horde.lost ?? 0).then(() => showDailyBoard(day));
-  } else hordeBoard.hidden = true;
+    if (dailyFinish?.run !== run) dailyFinish = { run, outcome: dailySubmitted(day) ? Promise.resolve<DailyOutcome>('practice')
+      : submitDaily(day, commander, cleared, run.lost ?? 0).then(recorded => recorded ? 'recorded' : 'offline') };
+    const { outcome } = dailyFinish;
+    void showDailyBoard(day, outcome);
+    void outcome.then(result => {
+      if (dailyFinish?.run === run && hordeCamp.dataset.screen === 'final')
+        retry.textContent = result === 'offline' ? 'Rally again → Run for the board' : 'Rally again → Practice run';
+    });
+  } else hideBoard();
+  hordeMarshalNote.hidden = true;
   const newBest = cleared > bestHordeScore, won = cleared >= HORDE_FINAL_WAVE;
   bestHordeScore = Math.max(bestHordeScore, cleared);
   hordeCamp.dataset.screen = 'final';
@@ -806,13 +854,13 @@ function showHordeFinal(cleared: number) {
     ? 'You held the line. Now take it one wave further.'
     : 'Every commander starts somewhere. Regroup and conquer your first wave.';
   document.getElementById('horde-score')!.textContent = `${cleared}/${HORDE_FINAL_WAVE}`;
+  document.getElementById('horde-score-label')!.textContent = `Waves cleared${horde?.commander ? ` · ${commanderTitle(horde)}` : ''}`;
   document.getElementById('horde-best')!.textContent = bestHordeScore >= HORDE_FINAL_WAVE
     ? `Best this session: ${bestHordeScore} · Horde conquered`
     : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
-  document.getElementById('horde-retry')!.textContent = 'Rally again → New run';
   document.getElementById('horde-leave')!.textContent = 'Main menu';
   if (!hordeCamp.open) hordeCamp.showModal();
-  document.getElementById('horde-retry')!.focus();
+  retry.focus();
 }
 document.getElementById('horde-leave')!.onclick = () => {
   if (horde && hordeCamp.dataset.screen === 'reward') { showHordeFinal(horde.wave); return; }
