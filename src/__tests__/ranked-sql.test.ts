@@ -59,7 +59,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_ranked_matchmaking']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -291,4 +291,33 @@ async function startContainer() {
   // Without the setting, the ranked write guard would refuse the migration.
   await sql(service(mutate('create', one, 'bumpdd', '{"scenario":2,"initial":{}}')));
   expect(await sql(`update public.ib_matches set status='abandoned' where status in ('open','active');`, true)).toContain('require the referee');
+});
+
+(enabled ? test : test.skip)('matchmaking pairs searchers at random, never with themselves, and invites stay private', async () => {
+  const a = 'eeeeeeee-0000-0000-0000-00000000000a', b = 'eeeeeeee-0000-0000-0000-00000000000b', c = 'eeeeeeee-0000-0000-0000-00000000000c';
+  for (const [who, name] of [[a, 'A'], [b, 'B'], [c, 'C']]) await sql(`select public.ib_ranked_profile('${who}','pgs-m${name}','M${name}');`);
+  const search = (actor: string, id: string, rules = 1) =>
+    `select m.id || ':' || m.status || ':' || m.matchmaking from public.ib_ranked_matchmake('${actor}','${id}','{"rules":${rules},"scenario":2,"initial":{"rules":${rules}}}'::jsonb) m;`;
+  expect(await sql(client(search(a, 'mmaaaa')), true)).toContain('permission denied');
+  // Nobody waiting: A opens a battle; searching again returns it rather than a duplicate.
+  expect(await sql(service(search(a, 'mmaaaa')))).toBe('mmaaaa:open:true');
+  expect(await sql(service(search(a, 'mmaaab')))).toBe('mmaaaa:open:true');
+  // A's own invite for the same map is a separate, private room.
+  await sql(service(mutate('create', a, 'mminvt', '{"scenario":2,"initial":{"rules":1}}')));
+  expect(await sql(`select matchmaking from public.ib_matches where id='mminvt';`)).toBe('f');
+  // C, on other rules, can't be paired with A and waits instead.
+  expect(await sql(service(search(c, 'mmcccc', 2)))).toBe('mmcccc:open:true');
+  // B is paired into A's battle as Red; the invite is never offered to strangers.
+  expect(await sql(service(search(b, 'mmbbbb')))).toBe('mmaaaa:active:true');
+  expect(await sql(`select guest_player from public.ib_matches where id='mmaaaa';`)).toBe(b);
+  expect(await sql(`select status from public.ib_matches where id='mminvt';`)).toBe('open');
+  // B retrying after a lost response gets the same battle, not a new one.
+  expect(await sql(service(search(b, 'mmbbbc')))).toBe('mmaaaa:active:true');
+  expect(await sql(`select count(*) from public.ib_matches where id in ('mmbbbb','mmbbbc');`)).toBe('0');
+  // The battle list marks a waiting matchmaking battle.
+  expect(await sql(`select b->>'state' || ',' || (b->>'matchmaking') from jsonb_array_elements(public.ib_ranked_overview('${c}')->'matches') b where b->>'id'='mmcccc';`)).toBe('invite,true');
+  // Matchmaking is fixed once set, and the ten-battle cap applies.
+  expect(await sql(service(`update public.ib_matches set matchmaking=false where id='mmcccc';`), true)).toContain('immutable');
+  for (let i = 0; i < 9; i++) await sql(service(mutate('create', c, `mmcap${'abcdefghj'[i]}`, `{"scenario":${i},"initial":{}}`)));
+  expect(await sql(service(search(c, 'mmcccd')), true)).toContain('Finish an existing ranked match');
 });

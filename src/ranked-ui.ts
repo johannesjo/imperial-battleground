@@ -18,7 +18,7 @@ export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElemen
   const opponent = battle.opponent;
   // An older backend sends no state or opponent: show only what it knows.
   const who: Child[] = opponent ? ['vs ', name(opponent.display_name), ` · ${rankTitle(opponent.rating)} ${opponent.rating}`]
-    : battle.state === 'invite' ? ['Open invite · code ', battle.id] : [`Code ${battle.id}`];
+    : battle.state === 'invite' ? [battle.matchmaking ? 'Random opponent · code ' : 'Open invite · code ', battle.id] : [`Code ${battle.id}`];
   const playing = battle.state === 'your_turn' || battle.state === 'their_turn';
   const details = [mapName(battle.scenario), playing && !battle.deploying && battle.turn_count !== undefined ? `turn ${battle.turn_count + 1}` : null, opponent ? battle.id : null]
     .filter(Boolean).join(' · ');
@@ -49,13 +49,14 @@ export function ladderItem(player: RankedProfile): HTMLElement {
 }
 
 /** Ranked account controls only appear in the mode menu, never during an active battle. */
-export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Promise<void>) {
+export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Promise<void>, onMatchmake: () => Promise<void>) {
   const button = document.getElementById('play-ranked') as HTMLButtonElement;
   const dialog = document.getElementById('ranked-dialog') as HTMLDialogElement;
   const status = document.getElementById('ranked-status')!;
   const account = document.getElementById('ranked-account')!;
   const signIn = document.getElementById('ranked-sign-in') as HTMLButtonElement;
   const create = document.getElementById('ranked-create') as HTMLButtonElement;
+  const matchmake = document.getElementById('ranked-matchmake') as HTMLButtonElement;
   const join = document.getElementById('ranked-join') as HTMLButtonElement;
   const invite = document.getElementById('ranked-invite') as HTMLInputElement;
   const remove = document.getElementById('ranked-delete') as HTMLButtonElement;
@@ -75,8 +76,8 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   let pendingInvite: string | null = null;
 
   function controls() {
-    for (const control of [signIn, create, join, remove, signOut]) control.disabled = busy;
-    create.hidden = join.hidden = invite.hidden = remove.hidden = signOut.hidden = !profile;
+    for (const control of [signIn, create, matchmake, join, remove, signOut]) control.disabled = busy;
+    create.hidden = matchmake.hidden = join.hidden = invite.hidden = remove.hidden = signOut.hidden = !profile;
     signIn.hidden = !!profile || !available;
     document.getElementById('ranked-details')!.hidden = !profile;
     // Explain the rules before sign-in; afterwards the player's own standing comes first.
@@ -115,7 +116,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     if (!profile) { showWaiting(0); return; }
     showWaiting(result.matches.filter(battle => battle.state === 'your_turn').length);
-    if (!result.matches.length) list.append(empty('No battles in progress. Invite an opponent to start one.'));
+    if (!result.matches.length) list.append(empty('No battles in progress. Find a random opponent or invite one to start.'));
     for (const battle of result.matches) {
       list.append(battleItem(battle, () => { void run(async () => { dialog.close(); await onJoin(battle.id); }); }));
     }
@@ -153,6 +154,7 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     if (pendingInvite) invite.value = pendingInvite;
   }); };
   create.onclick = () => { if (!busy && profile) { dialog.close(); onCreate(); } };
+  matchmake.onclick = () => { void run(async () => { dialog.close(); await onMatchmake(); }); };
   join.onclick = () => { void run(async () => {
     const id = rankedInviteId(invite.value);
     if (!id) throw new Error('Paste a battle link or its six-character code.');

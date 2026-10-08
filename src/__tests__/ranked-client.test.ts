@@ -112,6 +112,8 @@ test('battle and result labels speak from the player\'s side', () => {
   expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true })).toBe('Your move · deploy');
   expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true, sealed: true })).toBe('Your move · reveal formation');
   expect(battleStateLabel({ ...battle, state: 'expired' })).toBe('Idle limit reached · resolving');
+  expect(battleStateLabel({ ...battle, status: 'open', state: 'invite' })).toBe('Waiting for an opponent to join');
+  expect(battleStateLabel({ ...battle, status: 'open', state: 'invite', matchmaking: true })).toBe('Searching for an opponent');
   expect(battleStateLabel({ ...battle, state: 'their_turn' })).toBe('Opponent’s turn');
   expect(battleStateLabel({ ...battle, status: 'host_won' })).toBe('host won'); // older backend without states
   const result = { match_id: 'abcdef', scenario: 1, opponent: 'Rival', won: true, delta: 18, reason: 'resign' as const, finished_at: '' };

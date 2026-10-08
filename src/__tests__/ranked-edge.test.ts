@@ -212,3 +212,16 @@ test('Edge voids a match from other rules instead of replaying it, with no ratin
   await request({ action: 'commit', id: 'ranked', seat: 2, commitHash: 'a'.repeat(64) });
   expect(calls.some(c => c.update)).toBe(false);
 });
+
+test('Edge matchmaking draws a map and states the rules version for pairing', async () => {
+  const res = await request({ action: 'matchmake' });
+  expect(res.status).toBe(200);
+  expect((await res.json()).match.id).toBe(match.id);
+  const args = calls.at(-1) as { actor: string; m_id: string; payload: { rules: number; scenario: number; initial: { rules?: number } } };
+  expect(args.actor).toBe(user.id);
+  expect(args.m_id).toMatch(/^[a-z2-9]{6}$/);
+  expect(args.payload.rules).toBe(RULES_VERSION);
+  expect([0, 1, 2]).toContain(args.payload.scenario);
+  expect(args.payload.initial.rules ?? 1).toBe(RULES_VERSION);
+  expect((await request({ action: 'matchmake', rules: RULES_VERSION + 1 })).status).toBe(426);
+});

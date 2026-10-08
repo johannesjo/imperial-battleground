@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.2';
-import { RULES_VERSION, rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
+import { RANKED_SCENARIO_COUNT, RULES_VERSION, rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
 
 const required = (key: string) => {
   const value = Deno.env.get(key);
@@ -78,7 +78,7 @@ Deno.serve(async req => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request');
     const uid = user.id;
     // Reads, profile changes and resigning work on any version. Clients that predate versioning send none: rules 1.
-    if (['create', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
+    if (['create', 'matchmake', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
       const p = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
@@ -101,19 +101,24 @@ Deno.serve(async req => {
       await checked(db.rpc('ib_ranked_delete_profile', { actor: uid }));
       return response({ deleted: true });
     }
-    if (body.action === 'create') {
-      const initial = rankedInitialState(body.scenario);
+    if (body.action === 'create' || body.action === 'matchmake') {
+      // Matchmaking draws the map; it is used only if nobody is waiting and a new battle opens.
+      const scenario = body.action === 'create' ? body.scenario : Math.floor(Math.random() * RANKED_SCENARIO_COUNT);
+      const initial = rankedInitialState(scenario);
       for (let attempt = 0; attempt < 3; attempt++) {
         let result;
-        try { result = await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario: body.scenario, initial } }); }
-        catch { throw new RequestError('Backend unavailable; retry', 503); }
+        try {
+          result = body.action === 'create'
+            ? await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario, initial } })
+            : await db.rpc('ib_ranked_matchmake', { actor: uid, m_id: matchId(), payload: { rules: RULES_VERSION, scenario, initial } });
+        } catch { throw new RequestError('Backend unavailable; retry', 503); }
         const { data, error } = result;
         // An unjoined room reused from older rules is voided; the next attempt opens a fresh one.
         if (!error && rulesOf(data) !== RULES_VERSION) { await voidMatch(data.id); continue; }
         if (!error) return response({ match: data });
         if (error.code !== '23505') await checked(Promise.resolve({ data, error }));
       }
-      throw new Error('Invite creation failed; retry');
+      throw new Error(body.action === 'create' ? 'Invite creation failed; retry' : 'Matchmaking failed; retry');
     }
     if (!['join', 'commit', 'reveal', 'turn', 'resign'].includes(body.action)) throw new Error('Unknown action');
     if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');

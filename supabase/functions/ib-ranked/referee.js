@@ -1025,6 +1025,7 @@ async function verifyFormation(formation, salt, commitHash) {
 }
 
 // src/ranked-referee.ts
+var RANKED_SCENARIO_COUNT = SCENARIOS.length;
 function rankedInitialState(scenario) {
   if (!Number.isInteger(scenario) || !SCENARIOS[scenario])
     throw new Error("Invalid scenario");
@@ -1039,8 +1040,9 @@ function refereeTurn(initial, blue, red, turns, proposed) {
   return applyTurn(reconstructBattle(initial, blue, red, turns), proposed).state;
 }
 export {
-  validateRankedReveal,
-  refereeTurn,
+  RANKED_SCENARIO_COUNT,
+  RULES_VERSION,
   rankedInitialState,
-  RULES_VERSION
+  refereeTurn,
+  validateRankedReveal
 };
