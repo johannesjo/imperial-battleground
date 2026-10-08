@@ -53,7 +53,8 @@
       #command-panel { height: 100%; padding: 28px 20px; display: flex; flex-direction: column; gap: 18px; border-top: 0; border-left: 1px solid #c9b17a45; }
       #attack-breakdown[hidden] { display: none !important; }
       #attack-breakdown { flex-shrink: 0; max-height: 90px; font-size: 12px; line-height: 18px; padding: 10px; border-left: 2px solid #c8b07a; background: #25342b; }
-      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; }
+      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; flex-shrink: 0; }
+      #army-overview { flex-shrink: 0; }
       #battle-hint { max-height: none; min-height: 48px; font-size: 13px; line-height: 20px; }
       #tactical-tags { height: auto; min-height: 22px; flex-wrap: wrap; white-space: normal; }
       #regiment-list { flex-direction: column; overflow-y: auto; min-height: 0; }
@@ -149,7 +150,7 @@
     #horde-result { text-align: center; padding: 20px 0; }
     #horde-score { display: block; font: bold 72px Cinzel, serif; color: #ffe1a0; line-height: 1.1; }
     #horde-result > span { display: block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; }
-    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin-top: 16px; }
+    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin: 8px 0 14px; }
     #horde-camp[data-screen="route"] #horde-cards { grid-template-columns: repeat(2, 1fr); }
     #horde-camp[data-screen="route"] #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; }
     #horde-cards .route-map { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 84px; margin: 2px 0 8px; padding: 2px 0; border-top: 2px solid #c25a4e; border-bottom: 2px solid #5b8fd0; }
@@ -158,6 +159,37 @@
     .route-map i.hill { background: #a8935a; box-shadow: inset 0 -4px #7d6b3d; }
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
+    #horde-cards .marshal { color: #f4b0a4; }
+    #horde-cards dd.marshal { font-weight: bold; }
+    #horde-marshal { display: grid; gap: 2px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid #c25a4e80; border-left: 4px solid #d0645a; border-radius: 6px;
+      background: linear-gradient(100deg, #5a1c1ccc, #2a1414aa 70%); box-shadow: 0 0 22px #c25a4e26; }
+    #horde-marshal strong { font: bold 17px Cinzel, serif; color: #ffc9b8; }
+    #horde-marshal strong::before { content: '⚔ '; color: #f08a78; }
+    #horde-marshal span { font-size: 13px; line-height: 1.45; color: #f3dccf; }
+    #horde-board { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #bfa97440; border-radius: 6px; background: #0a120f40; font-size: 13px; }
+    #horde-board h3 { font: bold 15px Cinzel, serif; color: #ffe1a0; margin: 0 0 6px; }
+    #horde-board p { margin: 0 0 6px; }
+    #horde-board p:last-child { margin: 0; }
+    #horde-board .board-status { font-weight: bold; color: #f1dfb9; }
+    #horde-board .board-status[data-tone="recorded"] { color: #b9e3a0; }
+    #horde-board .board-status[data-tone="offline"] { color: #f0b48f; }
+    #horde-board ol { list-style: none; margin: 0 -4px; padding: 0; max-height: min(30vh, 260px); overflow-y: auto; position: relative; }
+    #horde-board li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border-left: 3px solid transparent; line-height: 1.3; }
+    #horde-board li:nth-child(odd) { background: #ffffff08; }
+    #horde-board li.gap { margin-top: 6px; border-top: 1px dashed #bfa97450; }
+    #horde-board li.mine { border-left-color: #e6c36a; background: #e6c36a1f; color: #ffe1a0; }
+    #horde-board .place { text-align: right; font-weight: bold; color: #eed6a1; font-variant-numeric: tabular-nums; }
+    #horde-board .who { min-width: 0; }
+    #horde-board .who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #horde-board li.mine .who span { font-weight: bold; }
+    #horde-board small { display: block; font-size: 11px; color: #aeb7a6; }
+    #horde-board .score { text-align: right; font-weight: bold; font-variant-numeric: tabular-nums; }
+    #horde-board .score small { font-weight: normal; }
+    #horde-camp[data-screen="commander"] #horde-result,
+    #horde-camp[data-screen="commander"] #horde-report,
+    #horde-camp:not([data-screen="final"]) #horde-retry { display: none; }
+    #horde-camp[data-screen="final"] #horde-result { padding-bottom: 8px; }
+    @media (min-width: 561px) { #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; } }
     #horde-camp:is([data-screen="reward"], [data-screen="route"]) #horde-result,
     #horde-camp[data-screen="final"] :is(#horde-report, #horde-choice, #horde-cards) { display: none; }
     @media (max-width: 560px) {
@@ -171,6 +203,15 @@
       #horde-cards button:has(> .card-art) { display: grid; grid-template-columns: 96px 1fr; column-gap: 10px; align-items: center; }
       #horde-cards button > .card-art { grid-row: span 2; width: 96px; margin: 0; }
       #horde-cards .route-visuals .card-art { max-width: 140px; }
+      #horde-camp[data-screen="commander"] #horde-cards button { grid-template-columns: 116px 1fr; }
+      #horde-camp[data-screen="commander"] #horde-cards button > .card-art { width: 116px; }
+      #horde-camp[data-screen="commander"] #horde-cards span { font-size: 13px; line-height: 1.4; }
+      #horde-marshal { padding: 8px 12px; }
+      #horde-marshal strong { font-size: 15px; }
+      #horde-camp[data-screen="final"] #horde-result { padding: 4px 0 6px; }
+      #horde-camp[data-screen="final"] #horde-score { font-size: 56px; }
+      #horde-board { padding: 8px 10px; }
+      #horde-board ol { max-height: min(28vh, 220px); }
     }
     @media (max-height: 480px) and (min-width: 561px) {
       #horde-camp { padding: 12px 16px; }
@@ -254,6 +295,10 @@
     .mode-card.featured .mode-icon { width: 34px; height: 34px; color: #2a2c1f; }
     .mode-card.featured .mode-text strong { font-size: 22px; color: #20271e; }
     .mode-card.featured .mode-text span { color: #3a3a28; font-weight: 600; }
+    .mode-card.featured:has(+ .daily) { margin-bottom: 8px; }
+    .mode-card.daily { margin-bottom: 16px; border-color: #cfb37799; background: linear-gradient(135deg, #3d4630, #1f2b23 70%); box-shadow: inset 0 1px #ffe6a022, 0 2px 8px #0003; }
+    .mode-card.daily .mode-icon { color: #edd6a0; }
+    .mode-card.daily .mode-text strong { color: #f3dfae; }
     .mode-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; color: #f3dfae; background: #20271ecc; }
     .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     @media (min-width: 561px) { .mode-grid:has(#play-ranked:not([hidden])) { grid-template-columns: repeat(2, 1fr); } }
@@ -461,6 +506,8 @@
     <button id="sound">Sound off</button>
     <button id="export-replay" disabled>Save replay</button>
     <button id="speed" hidden>Speed 1×</button>
+    <button id="quick-battles" title="Shorter assault animations; tap or press Space to skip one">Quick battles off</button>
+    <button id="auto-end-turn" title="End your turn automatically once no regiment has an order left">Auto end turn off</button>
     </div>
     <button id="toggle-options" class="mobile-only" aria-label="Options" title="Options" aria-expanded="false" aria-controls="options-menu"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></svg></button>
     <button id="undo" aria-label="Undo last maneuver" title="Undo last maneuver" hidden disabled><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -2)"/></svg><span class="button-label">Undo</span></button>
@@ -473,6 +520,10 @@
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 3.5L16 11H5"/></svg>
       <span class="mode-text"><strong>Play Horde</strong><span>Survive 10 escalating waves · upgrade your army after every victory</span></span>
       <span id="horde-best-badge" class="mode-badge" hidden></span>
+    </button>
+    <button id="start-daily" class="mode-card daily">
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M10 15l1.5 1.5L15 13"/></svg>
+      <span class="mode-text"><strong>Daily March</strong><span>Today's Horde run, the same for everyone · leaderboard</span></span>
     </button>
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button id="start-tutorial" class="mode-card">
@@ -540,7 +591,10 @@
     <h2>Command the field</h2>
     <p id="help-tutorial-row"><strong>New here?</strong> Nine short drills on practice fields walk you through moving, the three troop types, flanking, combined arms and deployment. <button id="help-tutorial">Start tutorial</button></p>
     <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat or concession ends the run. Runs last for this session; reloading starts over.</p>
-    <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost (musketeers if none fell), up to 24 regiments. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run.</p>
+    <p><strong>Commanders:</strong> each run starts by choosing one of three commanders, each with their own starting army. The Drillmaster leads musketeers, cavalry and a field gun, with musketeers drilled to +3 damage. The Cavalry General brings two cavalry regiments with +3 damage and no guns; replacements are cavalry when nothing was lost. The Master Gunner brings two canister-firing guns and no cavalry; replacements are field guns when nothing was lost. Levée en Masse brings eight one-figure musketeer regiments and a gun, and gains a conscript after every victory. The Old Guard brings Elite Guard cuirassiers and Veterans, but never receives replacements.</p>
+    <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on his first turn, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings two Elite regiments. The route cards name the marshal before you choose.</p>
+    <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Hard opponent. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard, even if you leave it unfinished, ranked by waves cleared and then by fewest regiments lost over the whole run; later runs that day are practice. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
+    <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost, up to 24 regiments. If none fell it is musketeers, or cavalry for the Cavalry General and field guns for the Master Gunner; the Old Guard gets no replacements. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run (never for the Old Guard, who start with theirs).</p>
     <p><strong>Ranks:</strong> Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
     <p><strong>Choosing the next battle:</strong> pick one of two. Each card shows the enemy army (Line Regiments, Cavalry Screen, Gun Line or Massed Columns), a map of the ground with the enemy edge in red at the top, the enemy's size and everything you gain. Cavalry Screen adds a captured cavalry regiment, Gun Line a captured field gun, and Massed Columns +1 XP. An orange card is a forced march: up to two more enemy regiments, but +1 XP and a second replacement. Horde ground is not mirrored, except in the first wave.</p>
     <p><strong>Final wave:</strong> the tenth battle is the enemy's strongest army, always a forced march plus two more regiments, every one a Veteran. Break it to win the run.</p>
@@ -666,12 +720,14 @@
     <p id="horde-summary"></p>
     <p id="horde-report"></p>
     <p id="horde-choice"></p>
-    <div id="horde-cards" aria-label="Choose one upgrade"></div>
+    <p id="horde-marshal" role="note" hidden></p>
+    <div id="horde-cards" aria-label="Choose one"></div>
     <div id="horde-result">
-      <strong id="horde-score"></strong><span>Waves cleared</span>
+      <strong id="horde-score"></strong><span id="horde-score-label">Waves cleared</span>
       <p id="horde-best"></p>
-      <button id="horde-retry">Rally again → New run</button>
     </div>
+    <section id="horde-board" aria-live="polite" hidden></section>
+    <button id="horde-retry">Rally again → New run</button>
     <button id="horde-leave">End run</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>

@@ -59,7 +59,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -291,4 +291,33 @@ async function startContainer() {
   // Without the setting, the ranked write guard would refuse the migration.
   await sql(service(mutate('create', one, 'bumpdd', '{"scenario":2,"initial":{}}')));
   expect(await sql(`update public.ib_matches set status='abandoned' where status in ('open','active');`, true)).toContain('require the referee');
+});
+
+const daily = (uid: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${uid}'; ${q}`;
+const today = `(now() at time zone 'utc')::date`;
+
+test.skipIf(!enabled)('daily horde: first finished run counts, names are generated, the board ranks by waves then losses', async () => {
+  const submit = (uid: string, waves: number, lost: number, day = today, commander = 'levy') =>
+    sql(daily(uid, `select public.ib_horde_daily_submit(${day}, '${commander}', ${waves}, ${lost});`));
+  expect(await submit(host, 6, 3)).toBe('t');
+  expect(await submit(host, 10, 0)).toBe('f'); // A second run that day changes nothing.
+  expect(await submit(guest, 6, 1)).toBe('t');
+  expect(await submit(veteran, 9, 7, `${today} - 1`, 'guard')).toBe('t'); // Yesterday's board.
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${today} - 3, 'levy', 5, 0);`), true)).toContain('not a current day');
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${today}, 'emperor', 5, 0);`), true)).toContain('violates check');
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${today}, 'levy', 11, 0);`), true)).toContain('violates check');
+  expect(await sql(`set role anon; set request.jwt.claim.sub=''; select public.ib_horde_daily_submit(${today}, 'levy', 5, 0);`, true)).toMatch(/permission denied|sign-in required/);
+  // Fewer losses break the tie; the caller's row is marked, and ids never leave the server.
+  const board = await sql(daily(host, `select place || '|' || waves || '|' || lost || '|' || mine || '|' || (name ~ '^[A-Z][a-z]+ [A-Z][a-z]+ [A-Z][a-z]+$') from public.ib_horde_daily_board(${today});`));
+  expect(board.split('\n')).toEqual(['1|6|1|false|true', '2|6|3|true|true']);
+  expect(await sql(daily(host, `select count(*) from public.ib_horde_daily_board(${today}, 1);`))).toBe('2'); // Top one, plus the caller.
+  expect(await sql(daily(host, `select count(*) from public.ib_horde_daily;`))).toBe('0'); // Row-level security hides the table.
+  expect(await sql(daily(host, `select ib_private.ib_horde_name('${host}');`), true)).toContain('permission denied');
+  expect(await sql(`select ib_private.ib_horde_name('${host}') = ib_private.ib_horde_name('${host}');`)).toBe('t');
+  // Signed out, the board still reads, with no row marked; the limit is clamped to 1..100.
+  expect(await sql(`set role anon; set request.jwt.claim.sub=''; select string_agg(place || '|' || mine, ',') from public.ib_horde_daily_board(${today}, null);`)).toBe('1|false,2|false');
+  expect(await sql(`set role anon; select count(*) from public.ib_horde_daily_board(${today}, -5);`)).toBe('1');
+  // The migration can run again without losing rows.
+  await sql(`begin; ${await Bun.file('supabase/migrations/0006_horde_daily.sql').text()} commit;`);
+  expect(await sql(`select count(*) from public.ib_horde_daily;`)).toBe('3');
 });

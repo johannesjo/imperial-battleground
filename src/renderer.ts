@@ -99,7 +99,8 @@ export function render(
   plannedTarget: Position | null = null,
   computerRunning = false,
   movePreview: MoveForecast | null = null,
-  assaultCandidates: string[] = []
+  assaultCandidates: string[] = [],
+  endTurnReady = false
 ): void {
   const { ctx, width, height } = rc;
 
@@ -211,7 +212,7 @@ export function render(
     ctx.restore();
   }
 
-  renderButtons(rc, state, animation ? 'RESOLVING…' : computerRunning ? 'ENEMY TURN' : null);
+  renderButtons(rc, state, animation ? 'RESOLVING…' : computerRunning ? 'ENEMY TURN' : null, endTurnReady);
 }
 
 /** Pulsing gold outlines with a bobbing pointer on whatever the tutorial asks the player to tap. */
@@ -1063,7 +1064,7 @@ export function upperStrip(rc: RenderContext) {
   return { x, y: 0, width: Math.min(rc.width - 16, rc.cellSize * GRID_COLS), height: rc.gridOffsetY + rc.reserveHeight };
 }
 
-function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null): void {
+function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null, endTurnReady = false): void {
   const { ctx } = rc;
   const buttons = battleButtons(rc);
   ctx.save();
@@ -1073,8 +1074,21 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
   ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
   ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
+  const ready = endTurnReady && !locked && state.phase === 'playing';
+  if (ready) {
+    // Every order is given: the end-turn button glows to draw the eye.
+    ctx.save();
+    ctx.globalAlpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(animTime * 4));
+    ctx.fillStyle = '#fff6d8'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(animTime * 4);
+    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.strokeRect(buttons.x - 1, buttons.y - 1, buttons.endWidth + 2, buttons.height + 2);
+    ctx.restore();
+  }
   ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(locked ?? (state.phase === 'deployment' ? 'READY  →' : 'END TURN  →'), buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
+  const readyLabel = 'ORDERS GIVEN · END TURN  →';
+  const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
+    : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
+  ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
   ctx.globalAlpha = locked ? 0.55 : 1;
   if (buttons.quickWidth) {
     ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);

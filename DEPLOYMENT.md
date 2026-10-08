@@ -31,8 +31,14 @@ Local verification:
 bun install --frozen-lockfile
 bun run typecheck
 bun test
+bun run ranked:check
 bun run build
 ```
+
+`bun run ranked:check` fails when `supabase/functions/ib-ranked/referee.js` no longer
+matches the game code it bundles; regenerate it with `bun scripts/build-ranked-referee.ts`
+(using Bun 1.3.9, as CI does) and commit the result. `.github/workflows/ci.yml` runs
+these checks, and the SQL tests, on every pull request.
 
 ## Supabase backend
 
@@ -80,6 +86,11 @@ the same checks as the Pages build in a job without secrets, then, only for
 Matches carry their rules version in `initial_state`; clients and the referee
 refuse other versions with a clear message. See `docs/online-play.md` ("Rules
 versions").
+
+**Daily March leaderboard** (`0006_horde_daily.sql`) needs only its migration:
+no function, cron job or setting. A web client deployed before the migration
+shows the board as out of reach and records nothing, then works once it runs.
+See `docs/online-play.md` ("Daily March leaderboard").
 
 Each secret is given only to the step that uses it, and the deploy job installs
 no dependencies. The Pages workflow ships the web client independently, so
