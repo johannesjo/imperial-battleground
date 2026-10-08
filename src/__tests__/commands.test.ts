@@ -69,6 +69,7 @@ test.each([...SCENARIOS])('both clients reconstruct every order of $name identic
   expect(() => replayBattle({ ...replay, initial: { ...replay.initial, currentPlayer: '1' } })).toThrow();
   // Replays carry their rules version; other versions are refused with a clear reason.
   expect(replay).toMatchObject({ version: 2, rules: RULES_VERSION });
+  expect(() => replayBattle({ ...replay, rules: undefined })).toThrow('Invalid replay');
   expect(() => replayBattle({ ...replay, rules: RULES_VERSION - 1 })).toThrow('made with an older version of the game and can\'t be played back');
   // Version 1 files predate the field and were made under rules 1.
   if (RULES_VERSION === 1) expect(replayBattle({ ...replay, version: 1, rules: undefined })).toHaveLength(replay.commands.length + 1);

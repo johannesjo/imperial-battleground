@@ -12,7 +12,7 @@ import { RULES_VERSION, SCENARIOS } from '../types';
 import type { GameState, GridRow, Square, Unit, UnitType } from '../types';
 
 /** The recorded results, hashed, and the rules version they were recorded under. */
-const GOLDEN = { rules: 1, fingerprint: '201d8d1d-2019' };
+const GOLDEN = { rules: 1, fingerprint: '51af56b8-2019' };
 
 type Terrain = NonNullable<Square['terrain']>;
 const TARGET = { col: 1, row: 2 };
@@ -63,8 +63,12 @@ test('the rules grid ends as recorded; bump RULES_VERSION when rules change outc
       const moves = next.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === next.currentPlayer).map(u => getValidMoves(next, u, sq.position)));
       results.push([stateFingerprint(after), stateFingerprint(next), attackResult.damagePoints, moves]);
     }
-  // Starting armies too: unit ids come from a global counter, so leave them out.
-  for (const scenario of SCENARIOS) results.push(JSON.stringify(createDeploymentState(scenario), (key, value) => key === 'id' ? undefined : value));
+  // Starting armies too, by fingerprint (rules state only). Ids come from a global counter: renumber them.
+  const renumber = (list: Unit[]) => list.map((u, i) => ({ ...u, id: `${u.owner}-${i}` }));
+  for (const scenario of SCENARIOS) {
+    const start = createDeploymentState(scenario);
+    results.push(stateFingerprint({ ...start, p1Reserve: renumber(start.p1Reserve), p2Reserve: renumber(start.p2Reserve) }));
+  }
   for (const key of ['fallback', 'cornered', 'advance'] as const) expect(seen[key]).toBeGreaterThan(0);
   const data = JSON.stringify(results);
   let hash = 2166136261;

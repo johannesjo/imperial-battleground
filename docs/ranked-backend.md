@@ -53,7 +53,7 @@ Elo begins at 1200 and uses the standard expected-score formula. Each side's cha
 Ranked matches carry the referee's `RULES_VERSION` in `initial_state.rules` (absent: 1); see `docs/online-play.md`.
 
 - `create`, `join`, `commit`, `reveal` and `turn` from a client whose `rules` differ get 426 "…Reload or update the app…". The client stops retrying and shows it. Reads, profile actions and `resign` work on any version.
-- A match stamped with another version can never be finished by this referee. The first request from a participant (or a would-be joiner of the open invite) sets it `abandoned` with a direct service-role update: no result row, no rating change. The referee answers 409 "This battle was started on an older version of the game and can't be continued…"; `resign` on such a match also abandons it and succeeds. A reused unjoined room from older rules is abandoned and a fresh one created.
+- A match stamped with another version can never be finished by this referee. The first request from a participant (or a would-be joiner of the open invite) sets it `abandoned` with a direct service-role update: no result row, no rating change. The referee answers 409 "This battle was started on an older (or newer) version of the game and can't be continued…"; `resign` on such a match also abandons it and succeeds. A reused unjoined room from older rules is abandoned and a fresh one created.
 - Each bump's migration abandons every battle in play, so the only outdated matches left are ones created in the minutes between that migration and the new referee going live. If neither player opens such a match again, the idle sweep can still award a rated timeout after 14 days; this was judged acceptable.
 
 ## Verification

@@ -48,7 +48,7 @@ async function verifyProfile(code: unknown) {
 // Matches keep the RULES_VERSION they were set up under in initial_state.rules (absent: 1). Clients
 // send theirs; moves from another version would desync, so they must reload or update.
 const UPDATE_APP = 'This version of Imperial Battleground doesn\'t match the ranked server. Reload or update the app to keep playing ranked battles.';
-const VOIDED = 'This battle was started on an older version of the game and can\'t be continued. It was cancelled with no rating change.';
+const VOIDED = (m: { initial_state?: { rules?: number } }) => `This battle was started on ${rulesOf(m) > RULES_VERSION ? 'a newer' : 'an older'} version of the game and can't be continued. It was cancelled with no rating change.`;
 const rulesOf = (m: { initial_state?: { rules?: number } }) => m.initial_state?.rules ?? 1;
 /** A match on other rules can never be finished here: abandon it, with no rating change. */
 const voidMatch = (id: string) => checked(db.from('ib_matches').update({ status: 'abandoned' }).eq('id', id).eq('ranked', true)
@@ -122,8 +122,9 @@ Deno.serve(async req => {
     const seat = m.host_player === uid ? 1 : m.guest_player === uid ? 2 : null;
     if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && (seat || (body.action === 'join' && m.status === 'open'))) {
       const voided = await voidMatch(body.id);
-      if (body.action === 'resign') return response({ match: voided ?? m });
-      throw new RequestError(VOIDED, 409);
+      // Nothing updated: the match finished meanwhile, so report its actual state.
+      if (body.action === 'resign') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
+      throw new RequestError(VOIDED(m), 409);
     }
     let payload: Record<string, unknown> = {};
     if (body.action === 'commit') {
