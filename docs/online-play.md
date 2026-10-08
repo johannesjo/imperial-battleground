@@ -122,6 +122,55 @@ so the game can share the 7 seconds Supabase project.
 | `src/online.ts`          | Supabase client, anonymous auth, match links, retry helper           |
 | `src/online-match.ts`    | create/join, commit/reveal, submit turns, live snapshot feed (Realtime with a 15 s poll fallback) |
 | `src/main.ts`            | "Online · invite a friend" mode, invite dialog, input locking, replaying opponent turns |
+| `src/daily.ts`           | Daily March leaderboard: submit a run, read the board (helpers tested in `src/__tests__/daily.test.ts`) |
+
+## Daily March leaderboard
+
+The Horde's Daily March seeds the run with the UTC date (`dailyKey()`), so
+everyone gets the same offers that day. `supabase/migrations/0006_horde_daily.sql`
+adds its board, using the same anonymous session as casual play:
+
+- `ib_horde_daily` — one row per `(day, player)`: commander, waves cleared
+  (0–10), regiments lost (0–500), `created_at`. Row-level security denies
+  every client row and the API roles have no table grants; it is reached only
+  through the two functions below (security definer, `search_path` pinned).
+- `ib_horde_daily_submit(day, commander, waves, lost)` — signed-in callers only
+  (anonymous users have the `authenticated` role). The day must be today in UTC,
+  give or take one. The first run counts; later calls return `false` and change
+  nothing. The client also remembers the day in `localStorage`
+  (`ib-daily-submitted`) and labels later runs practice.
+- `ib_horde_daily_board(day, limit = 20)` — readable signed out too. It returns the
+  top `limit` runs (clamped to 1–100) by waves, then fewest losses, then
+  earliest, plus the caller's own row with its place. Rows carry a generated
+  name and a `mine` flag, never the player id.
+
+Names come from `ib_private.ib_horde_name(uuid)`: the MD5 of the player id picks a
+rank, an adjective and an animal ("Captain Iron Hawk"). They are stable and free
+of user text, but not unique (1,152 combinations). The function is not exposed
+through the API.
+
+**Scores are client-reported.** Nothing replays a daily run; the server only
+checks that an entry is well-formed and keeps one per player per day. Someone can
+send any result within the bounds, or make more anonymous accounts for more entries.
+That is accepted for a friendly board. A refereed board would need the run's
+choices sent and replayed, like ranked turns.
+
+The client never throws or hangs on the board: sign-in and each request time
+out, and offline the board shows "out of reach".
+
+The day's board run is the first one started that day. When it starts, the
+client stores a record in `localStorage` (`ib-daily-record`) and updates it
+after each cleared wave. It sends the record when the run ends. If that fails,
+or the page closes mid-run, it sends it the next time Daily March opens, as long
+as the server still accepts that day. So reloading a bad run records its
+progress so far rather than granting a fresh attempt. Daily battles always use
+the Hard AI, whatever the solo setting.
+
+Limits of this client-side bookkeeping: clearing site data, using another
+device, or setting the clock ahead (to practise tomorrow's seed, which the
+server accepts as today ± 1) all get around it. Because combat and the AI are
+deterministic, a replayed daily battle unfolds the same way each time. Like the
+scores themselves, this is fine for a friendly board.
 
 ## Deployment checklist
 
