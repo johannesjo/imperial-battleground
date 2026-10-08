@@ -1620,7 +1620,10 @@ function scheduleAutoEnd() {
   const waiting = state;
   autoEnd = { state: waiting, timer: setTimeout(() => {
     autoEnd = null;
-    if (state === waiting && !document.querySelector('dialog[open]') && endTurnSuggested()) { handleAction({ type: 'endTurn' }); draw(); }
+    if (state !== waiting) return;
+    // A dialog closing does not redraw, so wait it out here rather than dropping the countdown.
+    if (document.querySelector('dialog[open]')) { scheduleAutoEnd(); return; }
+    if (endTurnSuggested()) { handleAction({ type: 'endTurn' }); draw(); }
   }, AUTO_END_DELAY) };
 }
 

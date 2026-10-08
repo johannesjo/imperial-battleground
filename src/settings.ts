@@ -16,9 +16,10 @@ export const QUICK_BATTLE_SCALE = 0.55;
 /** Pause after the last order before an automatic end of turn, leaving room to undo. */
 export const AUTO_END_DELAY = 1200;
 
-export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): Settings {
+/** Reading `localStorage` itself can throw on storage-blocked origins, so it is resolved inside the guard. */
+export function loadSettings(storage?: Pick<Storage, 'getItem'>): Settings {
   try {
-    const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Settings> | null;
+    const saved = JSON.parse((storage ?? globalThis.localStorage)?.getItem(KEY) ?? 'null') as Partial<Settings> | null;
     return {
       quickBattles: saved?.quickBattles === true,
       autoEndTurn: saved?.autoEndTurn === true,
@@ -26,8 +27,8 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = glo
   } catch { return { ...DEFAULT_SETTINGS }; }
 }
 
-export function saveSettings(settings: Settings, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void {
-  try { storage?.setItem(KEY, JSON.stringify(settings)); } catch { /* kept for this session only */ }
+export function saveSettings(settings: Settings, storage?: Pick<Storage, 'setItem'>): void {
+  try { (storage ?? globalThis.localStorage)?.setItem(KEY, JSON.stringify(settings)); } catch { /* kept for this session only */ }
 }
 
 /** Assault length in milliseconds for the chosen pacing. */

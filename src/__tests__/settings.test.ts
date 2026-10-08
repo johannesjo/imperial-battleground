@@ -24,6 +24,18 @@ describe('pacing settings', () => {
     expect(() => saveSettings(DEFAULT_SETTINGS, { setItem: () => { throw new Error('full'); } })).not.toThrow();
   });
 
+  test('survive a localStorage getter that throws', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('SecurityError'); } });
+    try {
+      expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+      expect(() => saveSettings(DEFAULT_SETTINGS)).not.toThrow();
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  });
+
   test('quick battles shorten assaults only when enabled', () => {
     expect(attackDuration(2400, false)).toBe(2400);
     expect(attackDuration(2400, true)).toBe(Math.round(2400 * QUICK_BATTLE_SCALE));
