@@ -12,6 +12,7 @@ import type { Feedback } from './feedback';
 import { loadArt } from './art';
 import { enemyArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
+import { loadSettings, saveSettings, attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording, replayBattle, rulesMismatch, stateFingerprint } from './commands';
 import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { computerStep } from './ai';
@@ -87,6 +88,7 @@ let waveSettled = false;
 let bestHordeScore = 0;
 let computerRunning = false;
 let playbackSpeed = 1;
+const settings = loadSettings();
 let maneuverHistory: GameState[] = [];
 let openingState: GameState | null = null;
 let plannedTarget: Position | null = null;
@@ -527,6 +529,7 @@ undoButton.onclick = () => {
   clearSelection(); computeSquarePreviews(); draw();
 };
 window.addEventListener('keydown', event => {
+  if (!document.querySelector('dialog[open]') && [' ', 'Enter', 'Escape'].includes(event.key) && !event.repeat && skipAnimation()) { event.preventDefault(); return; }
   if (document.querySelector('dialog[open]') || activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   if (event.target instanceof HTMLButtonElement && ['Enter', ' '].includes(event.key)) return;
@@ -582,6 +585,17 @@ soundButton.onclick = async () => {
   soundButton.disabled = false;
   if (sound) battleSound.cue('ready');
 };
+function settingToggle(id: string, key: keyof typeof settings, label: string) {
+  const button = document.getElementById(id) as HTMLButtonElement;
+  const sync = () => {
+    button.textContent = `${label} ${settings[key] ? 'on' : 'off'}`;
+    button.setAttribute('aria-pressed', String(settings[key]));
+  };
+  button.onclick = () => { settings[key] = !settings[key]; saveSettings(settings); sync(); draw(); };
+  sync();
+}
+settingToggle('quick-battles', 'quickBattles', 'Quick battles');
+settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
 document.addEventListener('visibilitychange', () => { if (document.hidden) battleSound.stop(); else battleSound.resume(); });
 document.addEventListener('pointerdown', () => battleSound.resume());
 document.addEventListener('click', event => {
@@ -1162,7 +1176,7 @@ async function playOnlineTurns() {
         }
         beginAnimation(state, step.after, step.attack);
         draw();
-        await new Promise(resolve => setTimeout(resolve, activeAnimation!.duration + 60));
+        await animationEnd();
       }
       if (stateFingerprint(state) !== turn.fingerprint) throw new Error('Replayed turn diverged');
       session.applied++;
@@ -1213,7 +1227,7 @@ function beginAnimation(before: GameState, after: GameState, attack?: AttackResu
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
   state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
   lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`] };
-  activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? BATTLE_DURATION : MOVE_DURATION) / playbackSpeed };
+  activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? attackDuration(BATTLE_DURATION, settings.quickBattles) : MOVE_DURATION) / playbackSpeed };
   animationPhase = '';
   clearSelection();
   battleSound.battle(activeAnimation, isFlipped());
@@ -1233,7 +1247,7 @@ async function runComputer() {
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();
-      await new Promise(resolve => setTimeout(resolve, activeAnimation!.duration + 60));
+      await animationEnd();
     }
     if (state.phase === 'playing') {
       state = recordedHandoff(recordedEndTurn(state));
@@ -1280,6 +1294,7 @@ function handleAction(action: GameAction) {
   if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !hordeCamp.open) {
     resignOnline(online); return;
   }
+  if (action.type !== 'retreat' && skipAnimation()) return;
   if (inputLocked() || activeAnimation || hordeCamp.open) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
@@ -1569,6 +1584,49 @@ function launchQueuedCharge() {
   if (result.attackResult.attackerIds.length) beginAnimation(state, result.state, result.attackResult);
 }
 
+/** Resolves when the current animation finishes, early if it is skipped. */
+const animationWaiters: Array<() => void> = [];
+function animationEnd(): Promise<void> {
+  const animation = activeAnimation;
+  if (!animation) return Promise.resolve();
+  return new Promise(resolve => {
+    // The timer still settles the wait if the animation is cleared without finishing (e.g. leaving a battle).
+    const timer = setTimeout(done, animation.startedAt + animation.duration + 60 - performance.now());
+    function done() { clearTimeout(timer); resolve(); }
+    animationWaiters.push(done);
+  });
+}
+/** Quick battles: a tap or key jumps the running animation to its end. */
+function skipAnimation(): boolean {
+  if (!settings.quickBattles || !activeAnimation) return false;
+  activeAnimation.startedAt = performance.now() - activeAnimation.duration;
+  battleSound.stop();
+  // Stopping the sound also cancels a pending victory or defeat cue; the next draw announces it again.
+  announcedWinner = null;
+  return true;
+}
+/** The local player has spent every attack order, or no regiment can do anything more. */
+function endTurnSuggested(): boolean {
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || hordeCamp.open) return false;
+  return state.actionPoints <= 0 || !regimentEntries().some(entry => availableOrders(entry).length);
+}
+let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null = null;
+/** Auto end turn: once nothing is left to order, end the turn after a short pause; any new order or undo restarts it. */
+function scheduleAutoEnd() {
+  const idle = settings.autoEndTurn && endTurnSuggested() && !regimentEntries().some(entry => availableOrders(entry).length);
+  if (idle && autoEnd?.state === state) return;
+  if (autoEnd) { clearTimeout(autoEnd.timer); autoEnd = null; }
+  if (!idle) return;
+  const waiting = state;
+  autoEnd = { state: waiting, timer: setTimeout(() => {
+    autoEnd = null;
+    if (state !== waiting) return;
+    // A dialog closing does not redraw, so wait it out here rather than dropping the countdown.
+    if (document.querySelector('dialog[open]')) { scheduleAutoEnd(); return; }
+    if (endTurnSuggested()) { handleAction({ type: 'endTurn' }); draw(); }
+  }, AUTO_END_DELAY) };
+}
+
 function animationProgress(): number {
   return activeAnimation ? Math.min(1, (performance.now() - activeAnimation.startedAt) / activeAnimation.duration) : 0;
 }
@@ -1579,6 +1637,7 @@ let animLoopRunning = false;
 
 function needsAnimation(): boolean {
   if (activeAnimation) return true;
+  if (endTurnSuggested()) return true;
   if (selectedUnitIds.length > 0) return true;
   if (validMoves.length > 0 || validAttacks.length > 0) return true;
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') return true;
@@ -1603,6 +1662,7 @@ function animTick(timestamp: number): void {
 
   if (activeAnimation && animationProgress() >= 1) {
     activeAnimation = null;
+    for (const resolve of animationWaiters.splice(0)) resolve();
     launchQueuedCharge();
     computeSquarePreviews();
     draw();
@@ -1670,6 +1730,7 @@ function draw(syncControls = true) {
     } else undoButton.removeAttribute('style');
     speedButton.disabled = !!activeAnimation;
     undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || !maneuverHistory.length;
+    scheduleAutoEnd();
     commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
   }
   if (activeAnimation && state.phase !== 'deployment') {
@@ -1696,7 +1757,7 @@ function draw(syncControls = true) {
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
     return;
   }
-  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : []);
+  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : [], endTurnSuggested());
 }
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
