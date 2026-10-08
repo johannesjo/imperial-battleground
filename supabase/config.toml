@@ -1,5 +1,4 @@
 [functions.ib-ranked]
-# Matches the deployed gateway setting. The function also verifies auth.getUser().
-# This project's current ES256 signing key needs the legacy gateway removed;
-# that exact security-setting change is pending explicit user approval.
-verify_jwt = true
+# The handler validates every bearer token with auth.getUser() and requires a
+# permanent Google identity. The legacy-only gateway rejects ES256 sessions.
+verify_jwt = false

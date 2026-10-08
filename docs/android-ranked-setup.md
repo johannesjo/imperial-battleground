@@ -32,10 +32,9 @@ and [Credential Manager sign-in](https://developer.android.com/identity/sign-in/
 
 ## Android build configuration
 
-The public Play Games application ID is pinned in `android/gradle.properties`.
-Supply the web OAuth client ID as a Gradle project property once created, for
-example from the ignored user Gradle properties file or CI build arguments.
-Both public values can be overridden for another Google project:
+The public Play Games application ID and Web OAuth client ID are pinned in
+`android/gradle.properties`. Both can be overridden with Gradle project properties
+for another Google project:
 
 ```properties
 rankedGoogleWebClientId=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
@@ -103,6 +102,8 @@ successful live authentication requires the Console setup above.
 
 ## Live setup — October 7, 2026
 
+Historical snapshot; the October 8 update below supersedes the pending items.
+
 The dedicated Google Cloud project `imperial-battleground` has been created and
 linked to this app in Play Games Services. Its project/application ID is
 `609835599815`. The OAuth branding draft is prepared for Imperial Battleground
@@ -127,3 +128,46 @@ Android OAuth credentials must use package
 The Play signing fingerprint comes from the downloaded Play Console
 `deployment_cert.der`; the debug fingerprint was read from the local standard
 Android debug keystore. Debug fingerprints differ across development machines.
+
+## Setup progress — 8 October 2026
+
+Google OAuth clients are created and linked to Play Games Services:
+
+| Purpose | Client ID (suffix before `.apps.googleusercontent.com`) |
+| --- | --- |
+| Web / ranked server | `609835599815-uila5tfo1s7iap8d9v902jc2tc6jaam5` |
+| Google Play signing | `609835599815-v7c176jd9421co07v3qqaeeeuu5ug0o9` |
+| Local release signing | `609835599815-o7mloq39jqo7njc2k1jd8fvhce948d6l` |
+| Local debug signing | `609835599815-77vtbm76ku52q4nv8c95vfhvnvdnfov9` |
+
+The Web client public ID is configured in `android/gradle.properties`. Its secret
+is stored in Supabase Google Auth and Edge Function secrets, with a private local
+backup under `~/.config/imperial-battleground/` (mode 600); it is not in Git or the
+Android bundle. Google Auth is enabled with nonce checking retained, and casual
+anonymous authentication remains enabled.
+
+Play Games Services and Management APIs are enabled. The server and all three
+Android credentials are saved. The description, Strategy category, existing app
+icon and feature graphic are saved.
+OAuth branding includes the public game homepage, privacy policy and authorized
+`johannesjo.github.io` domain. With explicit user approval, Google OAuth was
+switched to production and the Play Games project was published. The console
+confirms `In Produktion` for OAuth and
+no remaining changes to publish for Play Games. The existing Play Games tester
+was also added to the separate OAuth tester list before publication. Google notes
+that Play Games publication can take a few hours to propagate.
+
+Signed version-code 4 APK and AAB builds succeeded, alongside the debug build,
+TypeScript validation and the full unit suite (247 passed, 3 Docker SQL tests
+skipped). Release artifacts are at
+`android/app/build/outputs/apk/release/app-release.apk` and
+`android/app/build/outputs/bundle/release/app-release.aab`. The AAB was published
+to Google Play's internal test track as `1.0.1 (4) — Ranked sign-in test`; the
+console confirms it is available to internal testers. The existing tester list
+remains selected. Eligible testers can opt in at
+https://play.google.com/apps/internaltest/4700723058773755997.
+Google says availability usually propagates within an hour, sometimes longer.
+The hosted GitHub Pages game was checked and already
+contains the ranked menu, native identity bridge and ranked endpoint integration.
+No Android device is connected; real Google/Play Games
+sign-in and a two-account ranked battle still require device verification.
