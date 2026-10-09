@@ -278,7 +278,7 @@ function candidatesFor(target: Position): string[] {
 function computeSquarePreviews(): void {
   squarePreviews = new Map();
   const waiting = onlineWaitFeedback();
-  if (waiting) { validMoves = []; validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null; setFeedback(waiting); return; }
+  if (waiting) { validMoves = []; validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null; setFeedback(waiting, 'pin'); return; }
   if (state.phase === 'deployment') {
     validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null;
     const selected = regimentEntries().find(e => selectedUnitIds.includes(e.unit.id));
@@ -294,12 +294,12 @@ function computeSquarePreviews(): void {
         : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
-      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup'] });
+      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup']  }, selected || placing ? null : 'brief');
     return;
   }
   if (state.phase === 'game-over' && state.winner && openingState) {
     setFeedback({ title: `${armyName(state.winner)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
-      reasons: [...battleReport(openingState, state), ...battleHighlights(state, onlineMode ? null : strongestAssault)], tags: ['Battle complete', 'Why / details: casualty report'] });
+      reasons: [...battleReport(openingState, state), ...battleHighlights(state, onlineMode ? null : strongestAssault)], tags: ['Battle complete', 'Why / details: casualty report'] }, 'pin');
     return;
   }
   for (const m of validMoves) squarePreviews.set(`${m.col},${m.row}`, { type: 'move', apCost: 0 });
@@ -312,7 +312,7 @@ function computeSquarePreviews(): void {
     const route = movePreview.route.map(coordinate).join(' → ');
     setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
       reasons: [...movePreview.notes, 'Tap the destination again or press Move here to confirm. No attack orders spent.'],
-      tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] });
+      tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] }, 'pin');
   } else if (plannedTarget) {
     const plan = planAssault(plannedTarget);
     const excluded = excludedFromAssault(plannedTarget, plan);
@@ -323,20 +323,22 @@ function computeSquarePreviews(): void {
           + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
           : 'No other ready regiment can reach this target.'),
         reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
-          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
+          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] }, 'pin');
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
       const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
       const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 attack order`,
         reasons: [`Cavalry ride one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
-      setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide);
+      setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide, 'pin');
     }
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
     setFeedback(selectionFeedback(state, units, positions, deployMode));
+  } else if (lastEvent) {
+    setFeedback(lastEvent, 'brief');
   } else {
-    setFeedback(lastEvent ?? { title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -358,7 +360,16 @@ const quickButton = document.getElementById('quick-formation') as HTMLButtonElem
 const reserveButton = document.getElementById('return-reserve') as HTMLButtonElement;
 const info = document.getElementById('battle-info') as HTMLDialogElement;
 let currentFeedback: Feedback = { title: 'Command the field', summary: 'Select a regiment or an enemy to see what works and why.', reasons: [], tags: [] };
-function setFeedback(feedback: Feedback) {
+// On phones the command bar is a single row of buttons. Feedback worth reading right away (forecasts,
+// refusals, results) pops up as a note below it; a tap dismisses it and results fade on their own.
+const battleNote = document.getElementById('battle-note')!;
+let noteKey = '', noteHidden = false, noteTimer = 0;
+function showNote(visible: boolean) {
+  noteHidden = !visible;
+  document.body.classList.toggle('has-note', !!noteKey && visible);
+}
+battleNote.onclick = () => showNote(false);
+function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = null) {
   currentFeedback = feedback;
   const plan = plannedTarget && !activeAnimation ? squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`) : undefined;
   const breakdown = document.getElementById('attack-breakdown')!;
@@ -372,6 +383,12 @@ function setFeedback(feedback: Feedback) {
   status.textContent = feedback.summary;
   if (horde && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
   if (horde && !hordeSaved) status.textContent += ' Autosave unavailable on this device; keep the game open.';
+  const key = note ? `${note}\n${commandTitle.textContent}\n${status.textContent}` : '';
+  if (key !== noteKey) {
+    noteKey = key; clearTimeout(noteTimer);
+    if (note === 'brief') noteTimer = window.setTimeout(() => showNote(false), 5000);
+    showNote(true);
+  } else showNote(!noteHidden);
   tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
   moveButton.hidden = !movePreview || !!activeAnimation;
   moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
@@ -1504,7 +1521,7 @@ async function sealFormation() {
   if (!session.match.guestPlayer) {
     setFeedback({ title: 'Waiting for your opponent', summary: session.match.matchmaking
       ? 'Nobody has been paired with you yet. Press Ready once your opponent arrives.'
-      : 'Nobody has joined yet. Send the invite link, then press Ready once they arrive.', reasons: [], tags: ['Online'] });
+      : 'Nobody has joined yet. Send the invite link, then press Ready once they arrive.', reasons: [], tags: ['Online'] }, 'pin');
     showInvite(); return;
   }
   battleSound.cue('ready');
@@ -1519,7 +1536,7 @@ async function sealFormation() {
   if (!sealed) {
     session.phase = 'deploying';
     computeSquarePreviews();
-    setFeedback({ title: 'Could not seal your formation', summary: problem, reasons: [], tags: ['Online'] });
+    setFeedback({ title: 'Could not seal your formation', summary: problem, reasons: [], tags: ['Online'] }, 'pin');
     draw();
   }
 }
@@ -1683,7 +1700,7 @@ async function runComputer() {
 function resignOnline(session: OnlineSession) {
   if (session.busy || activeAnimation) return;
   if (session.pending) {
-    setFeedback({ title: 'Orders still sending', summary: 'Concede once your last turn has been saved.', reasons: [], tags: ['Online'] });
+    setFeedback({ title: 'Orders still sending', summary: 'Concede once your last turn has been saved.', reasons: [], tags: ['Online'] }, 'pin');
     return;
   }
   if (!window.confirm(session.match.ranked ? 'Concede this ranked battle? This counts as a loss for Elo.' : 'Concede this battle?')) return;
@@ -1772,11 +1789,11 @@ function handleAction(action: GameAction) {
     if (action.type === 'endTurn') {
       if (!canReadyDeployment(state)) {
         battleSound.cue('invalid');
-        setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] });
+        setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] }, 'pin');
         draw(); return;
       }
       const hold = tutorialHold();
-      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold)); draw(); return; }
+      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold), 'pin'); draw(); return; }
       if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
@@ -1995,7 +2012,7 @@ function handleAction(action: GameAction) {
   if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack);
   else if (state.phase === 'playing') finishAction();
   if (!computerRunning && !activeAnimation) computeSquarePreviews();
-  if (feedbackOverride) { battleSound.cue('invalid'); setFeedback(feedbackOverride); }
+  if (feedbackOverride) { battleSound.cue('invalid'); setFeedback(feedbackOverride, 'pin'); }
   draw();
   if (needsAnimation()) startAnimLoop();
 }
@@ -2196,7 +2213,7 @@ function draw(syncControls = true) {
       animationPhase = phase;
       const attack = activeAnimation.attack;
       const preview = attack ? assaultFeedback(activeAnimation.before, attack.attackerSquares, attack.targetSquare, attack.attackerIds) : null;
-      setFeedback({ title: `${armyName(activeAnimation.before.currentPlayer)} · ${phase}`, summary: t >= IMPACT_TIME || !attack ? lastEvent!.summary : preview!.summary, reasons: lastEvent!.reasons, tags: [phase, 'Resolving…'] });
+      setFeedback({ title: `${armyName(activeAnimation.before.currentPlayer)} · ${phase}`, summary: t >= IMPACT_TIME || !attack ? lastEvent!.summary : preview!.summary, reasons: lastEvent!.reasons, tags: [phase, 'Resolving…'] }, 'pin');
     }
   }
   setAnimTime(performance.now() / 1000);
