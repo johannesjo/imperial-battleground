@@ -286,6 +286,7 @@
     #play-menu > * { animation: menu-rise .5s cubic-bezier(.2, .7, .2, 1) both; }
     #play-menu > :nth-child(2) { animation-delay: .05s; } #play-menu > :nth-child(3) { animation-delay: .1s; }
     #play-menu > :nth-child(4) { animation-delay: .15s; } #play-menu > :nth-child(5) { animation-delay: .2s; } #play-menu > :nth-child(6) { animation-delay: .25s; }
+    #play-menu > :nth-child(n + 7) { animation-delay: .3s; }
     @keyframes menu-rise { from { opacity: 0; transform: translateY(10px); } }
     .menu-hero { display: flex; justify-content: center; align-items: flex-end; gap: 4px; height: 150px; margin-bottom: 4px; }
     /* Cavalry officers cropped from the painted troop atlas (3×2 grid); radial masks blend its dark backdrop into the menu. */
@@ -294,7 +295,12 @@
     .hero-rider.blue { background-position: 50% 0; transform: scaleX(-1); }
     .hero-rider.red { background-position: 50% 100%; }
     .hero-crest { align-self: center; flex-shrink: 0; width: 28px; height: 28px; fill: none; stroke: var(--brass); stroke-width: 1.6; stroke-linecap: round; opacity: .85; filter: drop-shadow(0 0 8px #cfb37799); }
-    #play-menu h1 { font: 700 clamp(28px, 6vw, 44px) Cinzel, serif; color: #eed6a1; letter-spacing: .5px; text-shadow: 0 2px 24px #0009; margin-bottom: 8px; }
+    .menu-kicker { font: 700 11px "Fira Code", "Cascadia Code", Consolas, monospace; letter-spacing: 3px; text-transform: uppercase; color: #c8b786; margin-bottom: 10px; }
+    /* Engraved two-line logo: a towering IMPERIAL over a smaller brass BATTLEGROUND. */
+    .menu-logo { line-height: 1; text-shadow: 0 3px 0 #081311, 0 2px 24px #0009; margin-bottom: 14px; }
+    .menu-logo span { display: block; font: 700 clamp(46px, 13vw, 86px) Cinzel, serif; color: #f6e9c5; letter-spacing: 1px; }
+    .menu-logo span + span { font-size: clamp(22px, 6vw, 36px); color: #d8bd80; letter-spacing: 2px; margin-top: 4px; }
+    .menu-rule { width: min(440px, 80%); height: 1px; margin: 0 auto 14px; background: linear-gradient(90deg, transparent, #cfb377cc, transparent); }
     .menu-tagline { color: #aeb7a6; margin: 0 auto 26px; font-size: 13px; }
     .menu-tagline::before, .menu-tagline::after { content: '◆'; color: #cfb37766; font-size: 8px; vertical-align: middle; margin: 0 10px; }
     .mode-card { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; text-align: left; border-radius: 6px; }
@@ -347,6 +353,7 @@
     @media (max-height: 520px) {
       .menu-hero { display: none; }
       #play-menu { padding-top: 14px; }
+      .menu-logo span { font-size: 44px; } .menu-logo span + span { font-size: 22px; }
       .menu-tagline { margin-bottom: 14px; }
       .mode-card.featured { min-height: 64px; margin-bottom: 8px; }
       .mode-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -529,7 +536,9 @@
   </header>
   <section id="play-menu" aria-labelledby="menu-title">
     <div class="menu-hero" aria-hidden="true"><span class="hero-rider blue"></span><svg class="hero-crest" viewBox="0 0 24 24"><path d="M4 4l11 11M15 15l-2 2M15 15l2-2M16 16l4 4M20 4 9 15M9 15l2 2M9 15l-2-2M8 16l-4 4"/></svg><span class="hero-rider red"></span></div>
-    <h1 id="menu-title">Imperial Battleground</h1>
+    <p class="menu-kicker">A battle of wits &amp; will</p>
+    <h1 id="menu-title" class="menu-logo"><span>Imperial</span> <span>Battleground</span></h1>
+    <div class="menu-rule" aria-hidden="true"></div>
     <p class="menu-tagline">Muskets, sabres and field guns. Capture the enemy flag.</p>
     <button id="start-horde" class="mode-card featured">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 3.5L16 11H5"/></svg>
