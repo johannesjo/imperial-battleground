@@ -1099,6 +1099,7 @@ async function verifyFormation(formation, salt, commitHash) {
 }
 
 // src/ranked-referee.ts
+var RANKED_SCENARIO_COUNT = SCENARIOS.length;
 function rankedInitialState(scenario) {
   if (!Number.isInteger(scenario) || !SCENARIOS[scenario])
     throw new Error("Invalid scenario");
@@ -1116,5 +1117,6 @@ export {
   validateRankedReveal,
   refereeTurn,
   rankedInitialState,
-  RULES_VERSION
+  RULES_VERSION,
+  RANKED_SCENARIO_COUNT
 };
