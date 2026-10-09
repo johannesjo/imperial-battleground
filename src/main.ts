@@ -1,6 +1,7 @@
 // src/main.ts
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
+import type { PrimaryAction } from './renderer';
 import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
 import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
@@ -20,10 +21,10 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, isGuard, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
-import { battleButtons, upperStrip, setCoachFocus, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
+import { battleButtons, upperStrip, setCoachFocus, setPrimaryAction, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
-import { GRID_COLS, SCENARIOS } from './types';
+import { assaultVerb, GRID_COLS, SCENARIOS } from './types';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses } from './horde';
 import type { HordeCommanderId, HordePlan, HordeRun } from './horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from './horde-save';
@@ -320,7 +321,7 @@ function computeSquarePreviews(): void {
       const count = assaultCandidates.filter(id => !selectedUnitIds.includes(id)).length;
       setFeedback({ title: `Target ${coordinate(plannedTarget)} · ${selectedUnitIds.length ? 'selection cannot attack' : 'choose attackers'}`,
         summary: (selectedUnitIds.length ? 'None of the selected regiments can attack this target. ' : '')
-          + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or press Launch assault.`
+          + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or the attack button below.`
           : 'No other ready regiment can reach this target.'),
         reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
           'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] });
@@ -376,6 +377,7 @@ function setFeedback(feedback: Feedback) {
   moveButton.hidden = !movePreview || !!activeAnimation;
   moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
   launchButton.hidden = !plannedTarget || !!activeAnimation;
+  launchButton.textContent = plan?.pools?.length ? `${assaultVerb(plan.pools.map(p => p.type))} · ${plan.healthDamage ?? 0} damage` : 'Attack';
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget) || !!tutorialHold();
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
   squareButton.hidden = !squareOrderAt() || !!activeAnimation || !!tutorial;
@@ -536,7 +538,10 @@ speedButton.onclick = () => {
   playbackSpeed = playbackSpeed === 1 ? 2 : playbackSpeed === 2 ? 3 : 1;
   speedButton.textContent = `Speed ${playbackSpeed}×`;
 };
+const UNDO_ICON = undoButton.querySelector('path')!.getAttribute('d')!;
+const CANCEL_ICON = 'M7 7l10 10M17 7 7 17';
 undoButton.onclick = () => {
+  if (undoButton.dataset.mode === 'cancel') { cancelButton.click(); return; }
   if (activeAnimation || inputLocked() || state.phase !== 'playing') return;
   const previous = maneuverHistory.pop();
   if (!previous) return;
@@ -631,7 +636,7 @@ function showTutorialComplete() {
   document.getElementById('complete-art')!.replaceChildren(regimentArt({ regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '⚑' }));
   tutorialDoneDialog.showModal();
 }
-/** What a drill still needs before the player may commit (launch the assault, or Ready), if anything. */
+/** What a drill still needs before the player may commit (the attack, or Ready), if anything. */
 function tutorialHold(): string | undefined {
   if (!tutorial || activeAnimation || queuedCharge) return undefined;
   const guidance = coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
@@ -673,7 +678,7 @@ function updateCoach() {
     // A live region: rewriting the same words would make screen readers announce them again.
     if (coachTask.textContent !== guidance.text) coachTask.textContent = guidance.text;
   }
-  setCoachFocus(guidance && !guidance.done ? { tiles: guidance.tiles ?? [], units: guidance.units, reserve: guidance.reserve, endTurn: guidance.control === 'end', exitLabel: true } : { tiles: [], exitLabel: true });
+  setCoachFocus(guidance && !guidance.done ? { tiles: guidance.tiles ?? [], units: guidance.units, reserve: guidance.reserve, endTurn: ['end', 'launch', 'move'].includes(guidance.control ?? ''), exitLabel: true } : { tiles: [], exitLabel: true });
   setPulse(launchButton, guidance?.control === 'launch');
   setPulse(moveButton, guidance?.control === 'move');
   setPulse(undoButton, guidance?.control === 'undo');
@@ -1674,6 +1679,12 @@ async function resignRanked(session: OnlineSession) {
 }
 
 function handleAction(action: GameAction) {
+  if (action.type === 'primary') {
+    // The main button carries out whatever is lined up, exactly like tapping the tile again.
+    const at = plannedTarget ?? plannedMove;
+    if (at) handleAction({ type: 'selectGrid', ...at, unitIndex: -1 });
+    return;
+  }
   if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !hordeCamp.open) {
     resignOnline(online); return;
   }
@@ -2007,6 +2018,22 @@ function skipAnimation(): boolean {
   return true;
 }
 /** The local player has spent every attack order, or no regiment can do anything more. */
+/** What the main button does while an attack or move is lined up, if anything. */
+function primaryAction(): PrimaryAction | null {
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || hordeCamp.open) return null;
+  if (plannedTarget) {
+    const plan = squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`);
+    const verb = assaultVerb(plan?.pools?.map(p => p.type) ?? []);
+    if (state.actionPoints <= 0) return { label: 'NO ATTACK ORDERS LEFT', short: 'NO ORDERS', ready: false };
+    if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE ATTACKERS', ready: false };
+    return { label: `${verb} · ${plan.healthDamage ?? 0} DAMAGE`, short: verb, ready: true };
+  }
+  if (plannedMove && movePreview) {
+    const label = deployMode ? 'DEPLOY HERE' : 'MOVE HERE';
+    return { label: `${label}  →`, short: label, ready: true };
+  }
+  return null;
+}
 function endTurnSuggested(): boolean {
   if (state.phase !== 'playing' || activeAnimation || inputLocked() || hordeCamp.open) return false;
   return state.actionPoints <= 0 || !regimentEntries().some(entry => availableOrders(entry).length);
@@ -2141,6 +2168,17 @@ function draw(syncControls = true) {
     document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
     speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
     undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
+    const primary = primaryAction();
+    setPrimaryAction(primary);
+    document.body.classList.toggle('primary-action', !!primary);
+    // Beside the main button, the undo slot cancels whatever is lined up.
+    const cancelSlot = rc.mobile && !!primary;
+    if (undoButton.dataset.mode !== (cancelSlot ? 'cancel' : 'undo')) {
+      undoButton.dataset.mode = cancelSlot ? 'cancel' : 'undo';
+      undoButton.querySelector('path')!.setAttribute('d', cancelSlot ? CANCEL_ICON : UNDO_ICON);
+      undoButton.setAttribute('aria-label', cancelSlot ? 'Cancel' : 'Undo last maneuver');
+      undoButton.title = cancelSlot ? 'Cancel' : 'Undo last maneuver';
+    }
     const optionsParent = rc.mobile && state.phase !== 'scenario-select' ? document.getElementById('command-actions')! : document.querySelector('header')!;
     if (optionsToggle.parentElement !== optionsParent) optionsParent.append(optionsToggle);
     if (rc.mobile && !undoButton.hidden) {
@@ -2149,7 +2187,7 @@ function draw(syncControls = true) {
         width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
     } else undoButton.removeAttribute('style');
     speedButton.disabled = !!activeAnimation;
-    undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || !maneuverHistory.length;
+    undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || (!cancelSlot && !maneuverHistory.length);
     scheduleAutoEnd();
     commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
   }

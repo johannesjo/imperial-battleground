@@ -8,6 +8,7 @@ export type GameAction =
   | { type: 'selectReserve'; player: 1 | 2; unitIndex: number }
   | { type: 'quickFormation' }
   | { type: 'endTurn' }
+  | { type: 'primary' }
   | { type: 'retreat' }
   | { type: 'tap'; x: number; y: number };
 
@@ -53,6 +54,9 @@ export function setupInput(
         break;
       case 'endTurn':
         onAction({ type: 'endTurn' });
+        break;
+      case 'primary':
+        onAction({ type: 'primary' });
         break;
       case 'retreat':
         onAction({ type: 'retreat' });

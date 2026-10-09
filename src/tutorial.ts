@@ -1,5 +1,6 @@
 // src/tutorial.ts
 import type { AttackResult, GameState, GridRow, Player, Position, Square, Unit, UnitType } from './types';
+import { assaultVerb } from './types';
 import { createInitialState, createUnit, getSquare } from './game-state';
 import { confirmHandoff, endTurn } from './actions';
 import { getValidAttacks, getValidMoves } from './rules';
@@ -26,7 +27,7 @@ export interface Guidance {
   readonly reserve?: boolean;
   /** A control to draw attention to. */
   readonly control?: 'launch' | 'move' | 'end' | 'undo' | 'restart';
-  /** While set, committing early (Launch assault, Ready) is held back, and this says what is still missing. */
+  /** While set, committing early (the attack button, Ready) is held back, and this says what is still missing. */
   readonly hold?: string;
 }
 
@@ -113,7 +114,7 @@ function assaultSteps(view: TutorialView, target: Position, crew: Entry[], launc
     return { text: `Now tap ${describe(missing)} to join the assault${joined}.`, units: missing.map(e => e.unit.id),
       hold: `Bring ${describe(missing)} along first: this drill strikes with everyone at once.` };
   }
-  return { text: `${launchNote}Press LAUNCH ASSAULT, or tap ${name(target)} again.`, tiles: [target], control: 'launch' };
+  return { text: `${launchNote}Tap ${assaultVerb(crew.map(e => e.unit.type))} below, or tap ${name(target)} again.`, tiles: [target], control: 'launch' };
 }
 
 /** Walks the player through selecting one regiment and marching it to a tile; `verb` finishes "Tap B4 again … to …". */
@@ -121,7 +122,7 @@ function marchSteps(view: TutorialView, mover: Entry, to: Position, verb = 'marc
   if (!getValidMoves(view.state, mover.unit, mover.at).some(p => same(p, to))) return RESTART;
   if (!view.selected.includes(mover.unit.id)) return { text: `Tap your ${NAMES[mover.unit.type]} on ${name(mover.at)} to select them.`, units: [mover.unit.id] };
   if (!same(view.move, to)) return { text: `Now tap ${name(to)} to see where they'll go.`, tiles: [to] };
-  return { text: `Tap ${name(to)} again, or press MOVE HERE, to ${verb}.`, tiles: [to], control: 'move' };
+  return { text: `Tap MOVE HERE below, or tap ${name(to)} again, to ${verb}.`, tiles: [to], control: 'move' };
 }
 
 const A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');

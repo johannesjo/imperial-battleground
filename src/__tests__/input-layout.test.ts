@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
-import { screenToGrid, reserveUnitLayout, screenToScenario, renderScenarioSelect } from '../renderer';
+import { battleButtons, screenToGrid, reserveUnitLayout, screenToScenario, renderScenarioSelect, setPrimaryAction } from '../renderer';
 import type { RenderContext } from '../renderer';
 import { createInitialState, createUnit } from '../game-state';
 import { drawRegiment, regimentLayout } from '../art';
-import { SCENARIOS, type GridRow } from '../types';
+import { assaultVerb, SCENARIOS, type GridRow } from '../types';
 
 // Pointer geometry does not need a browser canvas.
 const rc = { width: 390, height: 728, cellSize: 120, groundScale: 0.84, gridOffsetX: 15,
@@ -23,6 +23,20 @@ function hit(count: number, x: number, y: number, flipped = false) {
 }
 
 describe('perspective formation input', () => {
+  test('the main button carries out a lined-up order, and ends the turn otherwise', () => {
+    const b = battleButtons(rc), state = { ...stateWithRegiments(1), phase: 'playing' as const };
+    const tap = () => screenToGrid(rc, b.x + 10, b.y + b.height / 2, false, undefined, state);
+    expect(tap()).toEqual({ type: 'endTurn' });
+    setPrimaryAction({ label: 'FIRE · 48 DAMAGE', short: 'FIRE', ready: true });
+    expect(tap()).toEqual({ type: 'primary' });
+    setPrimaryAction(null);
+    expect(tap()).toEqual({ type: 'endTurn' });
+  });
+  test('assaults are named for who carries them out', () => {
+    expect(assaultVerb(['infantry', 'artillery'])).toBe('FIRE');
+    expect(assaultVerb(['cavalry', 'cavalry'])).toBe('CHARGE');
+    expect(assaultVerb(['cavalry', 'infantry'])).toBe('ATTACK');
+  });
   test('the MOVE HERE strip counts as ground only on valid destinations', () => {
     const shallow = { ...rc, cellSize: 90, groundScale: 0.6 };
     const point = boardToScreen(shallow, 0.5, 3 + 0.52);

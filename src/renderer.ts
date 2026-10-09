@@ -9,7 +9,7 @@ import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { armyName, coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
-import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
+import { assaultVerb, FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
@@ -26,6 +26,10 @@ export function setAnimTime(t: number): void { animTime = t; }
 export interface CoachFocus { readonly tiles: readonly Position[]; readonly units?: readonly string[]; readonly reserve?: boolean; readonly endTurn?: boolean; readonly exitLabel?: boolean }
 let coachFocus: CoachFocus | null = null;
 export function setCoachFocus(focus: CoachFocus | null): void { coachFocus = focus; }
+/** While an attack or move is lined up, the main button under the thumb carries it out instead of ending the turn. */
+export interface PrimaryAction { readonly label: string; readonly short: string; readonly ready: boolean }
+let primaryAction: PrimaryAction | null = null;
+export function setPrimaryAction(action: PrimaryAction | null): void { primaryAction = action; }
 
 /** Pixel density for the canvas, capped at 2: sharper 3× screens cost more than twice the fill work for no visible gain. */
 export function pixelRatio(): number { return Math.min(2, window.devicePixelRatio || 1); }
@@ -376,7 +380,9 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const lines = planned ? [`${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`]
+    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`;
+    // Once attackers are chosen, the target itself says how to carry the assault out.
+    const lines = planned ? [...preview.pools?.length ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
       : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
         preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
@@ -1068,28 +1074,33 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   const { ctx } = rc;
   const buttons = battleButtons(rc);
   ctx.save();
-  if (locked || (state.phase === 'deployment' && !canReadyDeployment(state))) ctx.globalAlpha = 0.55;
-  const brass = ctx.createLinearGradient(0, buttons.y, 0, buttons.y + buttons.height);
-  brass.addColorStop(0, '#ead6a1'); brass.addColorStop(1, '#b49a62');
-  ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
-  ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
-  ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
-  const ready = endTurnReady && !locked && state.phase === 'playing';
-  if (ready) {
-    // Every order is given: the end-turn button glows to draw the eye.
-    ctx.save();
-    ctx.globalAlpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(animTime * 4));
-    ctx.fillStyle = '#fff6d8'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
-    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(animTime * 4);
-    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.strokeRect(buttons.x - 1, buttons.y - 1, buttons.endWidth + 2, buttons.height + 2);
-    ctx.restore();
+  const primary = !locked && state.phase === 'playing' ? primaryAction : null;
+  if (primary) renderPrimaryButton(rc, primary, buttons);
+  else {
+    if (locked || (state.phase === 'deployment' && !canReadyDeployment(state))) ctx.globalAlpha = 0.55;
+    const brass = ctx.createLinearGradient(0, buttons.y, 0, buttons.y + buttons.height);
+    brass.addColorStop(0, '#ead6a1'); brass.addColorStop(1, '#b49a62');
+    ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+    ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
+    ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
+    const ready = endTurnReady && !locked && state.phase === 'playing';
+    if (ready) {
+      // Every order is given: the end-turn button glows to draw the eye.
+      ctx.save();
+      ctx.globalAlpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(animTime * 4));
+      ctx.fillStyle = '#fff6d8'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(animTime * 4);
+      ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.strokeRect(buttons.x - 1, buttons.y - 1, buttons.endWidth + 2, buttons.height + 2);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const readyLabel = 'ORDERS GIVEN · END TURN  →';
+    const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
+      : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
+    ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
   }
-  ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const readyLabel = 'ORDERS GIVEN · END TURN  →';
-  const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
-    : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
-  ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
   ctx.globalAlpha = locked ? 0.55 : 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (buttons.quickWidth) {
     ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
     ctx.strokeStyle = '#b7bf8e80'; ctx.lineWidth = 1;
@@ -1101,6 +1112,29 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
   ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
   ctx.fillText(state.phase === 'deployment' ? 'RESET' : coachFocus?.exitLabel ? 'EXIT' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2);
+  ctx.restore();
+}
+
+/** The main button while an order is lined up: battle-red when it will fire, dimmed while attackers are still missing. */
+function renderPrimaryButton(rc: RenderContext, action: PrimaryAction, buttons: ReturnType<typeof battleButtons>): void {
+  const { ctx } = rc;
+  const { x, y, endWidth: w, height: h } = buttons;
+  ctx.save();
+  if (!action.ready) ctx.globalAlpha = 0.6;
+  const fill = ctx.createLinearGradient(0, y, 0, y + h);
+  fill.addColorStop(0, action.ready ? '#e2804f' : '#8a6a52'); fill.addColorStop(1, action.ready ? '#a8432a' : '#5d4637');
+  ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#ffd2a866'; ctx.fillRect(x, y, w, 2);
+  ctx.fillStyle = '#5a2216'; ctx.fillRect(x, y + h - 3, w, 3);
+  if (action.ready) {
+    ctx.save();
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(animTime * 5);
+    ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#fff4e2'; ctx.font = monoFont(14, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#0008'; ctx.shadowBlur = 3;
+  ctx.fillText(ctx.measureText(action.label).width + 20 <= w ? action.label : action.short, x + w / 2, y + h / 2);
   ctx.restore();
 }
 
@@ -1334,14 +1368,14 @@ export function screenToGrid(
   reserveCounts?: { p1: number; p2: number },
   state?: GameState,
   moveSquares: Position[] = []
-): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
+): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'primary' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
   const { cellSize, reserveHeight } = rc;
 
   const buttons = battleButtons(rc);
   if (screenY >= buttons.y && screenY <= buttons.y + buttons.height) {
     if (buttons.quickWidth && screenX >= buttons.quickX && screenX <= buttons.quickX + buttons.quickWidth) return { type: 'quickFormation' };
     if (screenX >= buttons.retreatX && screenX <= buttons.retreatX + 80) return { type: 'retreat' };
-    if (screenX >= buttons.x && screenX <= buttons.x + buttons.endWidth) return { type: 'endTurn' };
+    if (screenX >= buttons.x && screenX <= buttons.x + buttons.endWidth) return primaryAction && state?.phase === 'playing' ? { type: 'primary' } : { type: 'endTurn' };
     return null;
   }
 
