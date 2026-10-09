@@ -27,6 +27,8 @@ export interface Guidance {
   readonly reserve?: boolean;
   /** A control to draw attention to. */
   readonly control?: 'launch' | 'move' | 'end' | 'undo' | 'restart';
+  /** While set, committing early (Launch assault, Ready) is held back, and this says what is still missing. */
+  readonly hold?: string;
 }
 
 /** One drill of the guided tutorial: a small battlefield, what to do on it, and how to tell it is done. */
@@ -112,7 +114,8 @@ function assaultSteps(view: TutorialView, target: Position, crew: Entry[], launc
   const missing = crew.filter(e => !selected.includes(e.unit.id));
   if (missing.length) {
     const joined = crew.length > missing.length ? ' too' : '';
-    return { text: `Now tap ${describe(missing)} to add them to the assault${joined}.`, units: missing.map(e => e.unit.id) };
+    return { text: `Now tap ${describe(missing)} to add them to the assault${joined}.`, units: missing.map(e => e.unit.id),
+      hold: `Add ${describe(missing)} first: this drill strikes with all of them in one assault.` };
   }
   return { text: `${launchNote}The label on ${name(target)} shows the exact result. Press LAUNCH ASSAULT, or tap ${name(target)} again.`, tiles: [target], control: 'launch' };
 }
@@ -123,6 +126,18 @@ function marchSteps(view: TutorialView, mover: Entry, to: Position, verb = 'marc
   if (!view.selected.includes(mover.unit.id)) return { text: `Tap your ${NAMES[mover.unit.type]} on ${name(mover.at)} to select them.`, units: [mover.unit.id] };
   if (!same(view.move, to)) return { text: `Tap ${name(to)} to preview the ${verb}.`, tiles: [to] };
   return { text: `Tap ${name(to)} again, or press MOVE HERE, to ${verb}.`, tiles: [to], control: 'move' };
+}
+
+/** Walks the player through placing each reserve regiment on the home row, then Ready. */
+function deploySteps({ state, selected }: TutorialView): Guidance {
+  const open = [0, 1, 2].map(col => ({ col, row: 0 })).filter(p => (getSquare(state, p)?.units.length ?? 3) < 3);
+  if (selected.length) {
+    const guns = state.p1Reserve.concat(blue(state).map(e => e.unit)).some(u => u.type === 'artillery' && selected.includes(u.id));
+    return { text: guns ? 'Tap a highlighted home tile to place your guns. The hill on C1 adds +8 per gun.' : 'Tap a highlighted home tile to place this regiment.', tiles: open };
+  }
+  if (!state.p1Reserve.length) return { text: 'Formation set. Press READY to begin the battle.', control: 'end' };
+  const placed = blue(state).length;
+  return { text: placed ? 'Now place the rest of your reserve.' : 'Tap a regiment in your reserve, below the field.', reserve: true };
 }
 
 const A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');
@@ -193,13 +208,13 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     title: 'Flanking',
     text: 'Attack one target from several tiles at once to overwhelm it. From two tiles every shot deals +10 damage; from three tiles, +20. A coordinated assault still costs just one order, so gather your regiments before you strike. When an assault empties a tile, attackers next to it may advance into it.',
     task: 'Assault B3 from A3, B2 and C3 at once.',
-    success: 'Flanked! Two tiles add +10 per shot and three add +20, all for a single order.',
+    success: 'Surrounded! Three tiles gave +20 per shot, all for a single order.',
     picture: { regiments: [{ type: 'infantry' }, { type: 'infantry' }, { type: 'infantry' }], badge: '+20' },
     setup: () => drillField([
       ['infantry', 1, 2, 'A3'], ['infantry', 1, 2, 'B2'], ['infantry', 1, 2, 'C3'],
       ['infantry', 2, 3, 'B3'], ['artillery', 2, 1, 'C4'],
     ]),
-    done: view => view.attacks.some(a => a.bonuses.some(b => b.startsWith('flanking'))),
+    done: view => view.attacks.some(a => a.bonuses.includes('flanking-3')),
     guide: view => assaultSteps(view, B3, blue(view.state, 'infantry')),
   },
   {
@@ -225,16 +240,10 @@ export const TUTORIAL: readonly TutorialLesson[] = [
       reserve: [['infantry', 3], ['cavalry', 2], ['artillery', 2]],
       terrain: { C1: 'hill', A2: 'woods', A4: 'hill', C3: 'woods' },
     }),
-    done: view => view.state.phase !== 'deployment',
-    guide: ({ state, selected }) => {
-      const open = [0, 1, 2].map(col => ({ col, row: 0 })).filter(p => (getSquare(state, p)?.units.length ?? 3) < 3);
-      if (selected.length) {
-        const guns = state.p1Reserve.concat(blue(state).map(e => e.unit)).some(u => u.type === 'artillery' && selected.includes(u.id));
-        return { text: guns ? 'Tap a highlighted home tile to place your guns. The hill on C1 adds +8 per gun.' : 'Tap a highlighted home tile to place this regiment.', tiles: open };
-      }
-      if (!state.p1Reserve.length) return { text: 'Formation set. Press READY to begin the battle.', control: 'end' };
-      const placed = blue(state).length;
-      return { text: placed ? 'Now place the rest of your reserve.' : 'Tap a regiment in your reserve, below the field.', reserve: true };
+    done: view => view.state.phase !== 'deployment' && !view.state.p1Reserve.length,
+    guide: view => {
+      const step = deploySteps(view);
+      return view.state.p1Reserve.length ? { ...step, hold: 'Deploy all three regiments before pressing READY.' } : step;
     },
   },
   {

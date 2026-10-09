@@ -371,7 +371,7 @@ function setFeedback(feedback: Feedback) {
   moveButton.hidden = !movePreview || !!activeAnimation;
   moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
   launchButton.hidden = !plannedTarget || !!activeAnimation;
-  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget);
+  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget) || !!tutorialHold();
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
   squareButton.hidden = !squareOrderAt() || !!activeAnimation || !!tutorial;
   quickButton.hidden = state.phase !== 'deployment';
@@ -635,6 +635,13 @@ function showTutorialComplete() {
   document.getElementById('complete-art')!.replaceChildren(regimentArt({ regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '⚑' }));
   tutorialDoneDialog.showModal();
 }
+/** What a drill still needs before the player may commit (launch the assault, or Ready), if anything. */
+function tutorialHold(): string | undefined {
+  if (!tutorial || activeAnimation || queuedCharge) return undefined;
+  const guidance = coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
+  return guidance.done ? undefined : guidance.hold;
+}
+const heldBack = (summary: string): Feedback => ({ title: 'Not yet', summary, reasons: [summary], tags: ['Tutorial'] });
 function setPulse(element: Element, on: boolean) { element.classList.toggle('coach-pulse', on); }
 /** Keeps the coach in step with the battle: the next instruction, what it points at, and the payoff once done. */
 function updateCoach() {
@@ -677,7 +684,7 @@ function updateCoach() {
   document.getElementById('coach-step')!.textContent = `Drill ${tutorial.index + 1}/${TUTORIAL.length}`;
   document.getElementById('coach-title')!.textContent = lesson.title;
   progressDots(document.getElementById('coach-progress')!);
-  coachNext.textContent = last ? (tutorial.complete ? 'Finish' : 'Skip') : tutorial.complete ? 'Next drill →' : 'Skip →';
+  coachNext.textContent = last ? (tutorial.complete ? 'Finish' : 'Skip') : tutorial.complete ? 'Next →' : 'Skip →';
   (document.getElementById('coach-back') as HTMLButtonElement).disabled = tutorial.index === 0 || busy;
   (document.getElementById('coach-restart') as HTMLButtonElement).disabled = busy;
   // Wide, tall screens dock the coach atop the command panel; elsewhere it floats over the empty
@@ -1655,6 +1662,8 @@ function handleAction(action: GameAction) {
         setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] });
         draw(); return;
       }
+      const hold = tutorialHold();
+      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold)); draw(); return; }
       if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
@@ -1761,6 +1770,8 @@ function handleAction(action: GameAction) {
         }
         break;
       }
+      const hold = enemy && plannedTarget && samePos(plannedTarget, pos) ? tutorialHold() : undefined;
+      if (hold) { feedbackOverride = heldBack(hold); break; }
       const assault = enemy && plannedTarget && samePos(plannedTarget, pos) ? planAssault(pos) : null;
       if (enemy && plannedTarget && samePos(plannedTarget, pos) && !assault) {
         feedbackOverride = { title: 'Choose attackers first', summary: 'Tap marked regiments to add them to the assault, then tap the target again.', reasons: [], tags: [] };

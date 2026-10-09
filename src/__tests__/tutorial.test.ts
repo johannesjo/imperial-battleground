@@ -172,10 +172,23 @@ describe('tutorial drills', () => {
     expect(guide('Combined arms', view(guns.state, { attacks: [guns.attackResult] }))).toMatchObject({ done: false, control: 'restart' });
   });
 
-  test('a two-tile flank also completes the flanking drill', () => {
-    const { state, attackResult } = assault(lesson('Flanking').setup(), ['A3', 'B2'], 'B3');
+  test('the flanking drill holds the launch until all three tiles join, and a two-tile flank does not count', () => {
+    const start = lesson('Flanking').setup();
+    expect(guide('Flanking', view(start, { target: tile('B3'), selected: ids(start, 'A3', 'B2') })).hold).toContain('C3');
+    expect(guide('Flanking', view(start, { target: tile('B3'), selected: ids(start, 'A3', 'B2', 'C3') })).hold).toBeUndefined();
+    const { state, attackResult } = assault(start, ['A3', 'B2'], 'B3');
     expect(attackResult.bonuses).toContain('flanking-2');
-    expect(guide('Flanking', view(state, { attacks: [attackResult] })).done).toBe(true);
+    expect(guide('Flanking', view(state, { attacks: [attackResult] })).done).toBe(false);
+  });
+
+  test('the deployment drill holds Ready, and does not count, until the reserve is empty', () => {
+    let state = lesson('Deploy').setup();
+    const [first] = state.p1Reserve;
+    state = placeDeployment(state, first!.id, tile('B1'));
+    expect(guide('Deploy', view(state)).hold).toContain('all three');
+    const early = confirmHandoff(readyDeployment(state));
+    expect(early.phase).toBe('playing');
+    expect(guide('Deploy', view(early)).done).toBe(false);
   });
 
   test('when the flag guard falls back onto the flag, the final drill can still be won', () => {
