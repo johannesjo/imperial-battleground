@@ -6,6 +6,8 @@ import { RULES_VERSION, SCENARIOS } from './types';
 import type { GameState, Player } from './types';
 
 export { RULES_VERSION };
+/** Matchmaking draws the map for a new waiting battle from these. */
+export const RANKED_SCENARIO_COUNT = SCENARIOS.length;
 
 export function rankedInitialState(scenario: unknown): GameState {
   if (!Number.isInteger(scenario) || !SCENARIOS[scenario as number]) throw new Error('Invalid scenario');

@@ -1265,15 +1265,15 @@ function scenarioLayout(rc: RenderContext, count: number) {
   const wide = rc.width >= 900 && rc.height >= 600;
   if (wide) {
     const gap = 22, cardW = Math.min(300, (rc.width - 120 - gap * (count - 1)) / count);
-    return { wide, compact: false, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
-      startY: Math.max(280, rc.height * 0.46) };
+    return { wide, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
+      startY: Math.max(130, (rc.height - 252) / 2 + 10) };
   }
-  // Landscape phones leave little height: drop the title and fit the cards in view.
+  // Landscape phones leave little height: slimmer cards keep all of them in view.
   const compact = rc.height < 420;
-  const cardW = Math.min(440, rc.width - 36), cardH = compact ? 56 : rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = compact ? 10 : 12;
+  const cardW = Math.min(440, rc.width - 36), cardH = compact ? 52 : rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = compact ? 8 : 12;
   const totalH = count * cardH + (count - 1) * gap;
-  return { wide, compact, cardW, cardH, gap, x: (rc.width - cardW) / 2,
-    startY: compact ? Math.max(40, (rc.height - totalH) / 2 + 10) : rc.height < 520 ? 162 : Math.max(190, (rc.height - totalH) / 2 + 65) };
+  return { wide, cardW, cardH, gap, x: (rc.width - cardW) / 2,
+    startY: compact ? Math.max(54, (rc.height - totalH) / 2 + 16) : rc.height < 520 ? 84 : Math.max(104, (rc.height - totalH) / 2 + 20) };
 }
 
 export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[], hovered: number | null = null): void {
@@ -1283,29 +1283,14 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
   const shade = ctx.createRadialGradient(width / 2, height * 0.46, 20, width / 2, height * 0.46, Math.max(width, height) * 0.7);
   shade.addColorStop(0, '#142620a0'); shade.addColorStop(0.55, '#101c1bdf'); shade.addColorStop(1, '#070f12fa');
   ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
-  const { wide, compact, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
-  const titleY = Math.max(height < 520 ? 54 : 64, startY - 150);
-  // Fine cartographic rings and an engraved border frame the painted field.
-  ctx.strokeStyle = '#d5bd7d12'; ctx.lineWidth = 1;
-  for (const radius of [0.32, 0.43, 0.57]) {
-    ctx.beginPath(); ctx.arc(width / 2, height / 2, Math.min(width, height) * radius, 0, Math.PI * 2); ctx.stroke();
-  }
-  ctx.strokeStyle = '#d5bd7d30'; ctx.strokeRect(12.5, 12.5, width - 25, height - 25);
-  for (const [cx, cy, dx, dy] of [[22, 22, 1, 1], [width - 22, 22, -1, 1], [22, height - 22, 1, -1], [width - 22, height - 22, -1, -1]]) {
-    ctx.strokeStyle = '#d5bd7d90'; ctx.beginPath(); ctx.moveTo(cx!, cy! + dy! * 24); ctx.lineTo(cx!, cy!); ctx.lineTo(cx! + dx! * 24, cy!); ctx.stroke();
-  }
+  const { wide, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
+  // A section heading rather than a logo: the title screen owns the branding.
+  ctx.strokeStyle = '#d5bd7d30'; ctx.lineWidth = 1; ctx.strokeRect(12.5, 12.5, width - 25, height - 25);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (!compact) {
-    ctx.fillStyle = '#c8b786'; ctx.font = monoFont(wide ? 11 : 9, 'bold');
-    ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - (wide ? 65 : 39));
-    ctx.font = themeFont(Math.min(wide ? 86 : 64, width / 7.5), 'bold');
-    drawTextWithShadow(ctx, 'IMPERIAL', width / 2, titleY + 2, '#f6e9c5', '#081311', 3);
-    ctx.font = themeFont(Math.min(wide ? 36 : 30, width / 14), 'bold');
-    drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + (wide ? 55 : 43), '#d8bd80', '#081311', 2);
-    drawDecorativeLine(ctx, width / 2 - (wide ? 220 : cardW * 0.4), titleY + 83, wide ? 440 : cardW * 0.8);
-  }
-  ctx.font = monoFont(wide ? 10 : 9); ctx.fillStyle = '#d3c8a6';
-  ctx.fillText('CHOOSE YOUR BATTLE', width / 2, startY - 20);
+  const headingY = startY - (wide ? 44 : 38);
+  ctx.font = themeFont(wide ? 26 : width < 380 ? 18 : 21, 'bold');
+  drawTextWithShadow(ctx, 'Choose your battle', width / 2, headingY, '#eed6a1', '#081311', 2);
+  drawDecorativeLine(ctx, width / 2 - (wide ? 110 : 80), headingY + (wide ? 22 : 18), wide ? 220 : 160);
   scenarios.forEach((scenario, i) => {
     const x = originX + (wide ? i * (cardW + gap) : 0);
     const y = startY + (wide ? 0 : i * (cardH + gap));
