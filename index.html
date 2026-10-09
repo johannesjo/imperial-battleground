@@ -487,7 +487,7 @@
     .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .coach-actions button { padding: 7px 12px; font-size: 14px; border-radius: 4px; }
     #coach-next, #complete-battle { margin-left: auto; font-weight: 700; }
-    #coach-next.more::after { content: ' →'; }
+    #coach-next.more::after { content: ' →'; content: ' →' / ''; }
     #complete-battle { background: linear-gradient(#ead6a1, #c4a96c); color: #18221b; border-color: #edd6a0; }
     #complete-battle:hover { background: #f3e2b4; }
     .coach-pulse { animation: coach-pulse 1.4s ease-in-out infinite; }
@@ -513,25 +513,37 @@
     }
     /* Floating above the board the coach has a fixed height, so one header row holds the step, title and
        every button, the actionable line goes first, and text that runs past the box fades out to hint it scrolls. */
-    @media (max-width: 899px), (max-height: 599px) {
-      body > #tutorial-coach:not(.side) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 6px; row-gap: 5px; }
+    @media not all and (min-width: 900px) and (min-height: 600px) {
+      body > #tutorial-coach:not(.side) { container-type: inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 6px; row-gap: 5px; }
       body > #tutorial-coach:not(.side) > :is(.coach-head, .coach-actions) { display: contents; }
       body > #tutorial-coach:not(.side) #coach-step { grid-area: 1 / 1; }
       body > #tutorial-coach:not(.side) #coach-title { grid-area: 1 / 2; }
       body > #tutorial-coach:not(.side) #coach-progress { display: none; }
       body > #tutorial-coach:not(.side) #coach-restart { grid-area: 1 / 3; }
-      body > #tutorial-coach:not(.side) #coach-next { grid-area: 1 / 4; margin-left: 0; }
-      body > #tutorial-coach:not(.side) #coach-exit { grid-area: 1 / 5; margin-left: 0; }
+      body > #tutorial-coach:not(.side) #coach-next { grid-area: 1 / 4; margin-left: 0; white-space: nowrap; }
+      body > #tutorial-coach:not(.side) #coach-exit { grid-area: 1 / 5; margin-left: 0; width: 24px; height: 24px; }
+      body > #tutorial-coach:not(.side) .coach-actions button { padding: 4px 8px; font-size: 12px; }
       body > #tutorial-coach:not(.side) #coach-task { order: -1; }
       body > #tutorial-coach:not(.side) #coach-body { grid-area: 2 / 1 / 3 / -1; align-self: stretch; padding-bottom: 14px;
         -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
       body > #tutorial-coach:not(.side) #coach-body:focus-visible { -webkit-mask-image: none; mask-image: none; }
     }
-    @media (max-width: 360px) {
-      body > #tutorial-coach:not(.side) { column-gap: 4px; }
-      #coach-restart { font-size: 0; }
+    /* Landscape phones leave the floating coach little height, so it takes the phone text sizes too. */
+    @media (max-height: 500px) {
+      body > #tutorial-coach:not(.side) #coach-title { font-size: 15px; line-height: 19px; }
+      body > #tutorial-coach:not(.side) #coach-tip { font-size: 13px; line-height: 17px; }
+      body > #tutorial-coach:not(.side) #coach-task { font-size: 14px; line-height: 18px; }
+    }
+    /* The header row follows the coach's own width: a narrow box (small phones, landscape phones beside
+       a wide board, mid-width windows) shows Restart as an icon and drops the Skip arrow, and the
+       narrowest also drops the step count, so the title and the exit button keep their room. */
+    @container (max-width: 345px) {
+      #tutorial-coach #coach-restart { font-size: 0; }
       #coach-restart::before { content: '↺'; content: '↺' / ''; font-size: 16px; line-height: 1; }
       #coach-next.more::after { content: none; }
+    }
+    @container (max-width: 240px) {
+      #coach-step { display: none; }
     }
     @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }
     [hidden] { display: none !important; }
