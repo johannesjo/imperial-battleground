@@ -292,7 +292,7 @@ function computeSquarePreviews(): void {
       summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
         : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.`
         : marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
-        : 'Place troops on your home row, or use Quick formation. Keep any extras in reserve, then press Ready.',
+        : 'Place troops on your home row or use Quick formation, then press Ready. Extras can stay in reserve.',
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
       tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup']  }, selected || placing ? null : 'brief');
@@ -725,8 +725,13 @@ function updateCoach() {
     coach.classList.toggle('side', gutter >= 220);
     if (gutter >= 220) Object.assign(coach.style, { left: `${bounds.left + 8}px`, top: `${bounds.top + 8}px`,
       width: `${Math.min(gutter, 360)}px`, height: '', maxHeight: `${bounds.height - 16}px` });
-    else Object.assign(coach.style, { left: `${bounds.left + area.x}px`, top: `${bounds.top + area.y + 4}px`,
-      width: `${area.width}px`, height: `${area.height - 8}px`, maxHeight: '' });
+    else {
+      // A narrow board leaves empty space on both sides, so the coach may widen past it, centred above it.
+      const width = Math.max(area.width, Math.min(420, bounds.width - 16));
+      const left = width > area.width ? (bounds.width - width) / 2 : area.x;
+      Object.assign(coach.style, { left: `${bounds.left + left}px`, top: `${bounds.top + area.y + 4}px`,
+        width: `${width}px`, height: `${area.height - 8}px`, maxHeight: '' });
+    }
   } else {
     coach.classList.remove('side');
     if (coach.parentElement !== commandPanel) commandPanel.prepend(coach);
