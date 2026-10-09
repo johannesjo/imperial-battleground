@@ -1114,9 +1114,9 @@ function refereeTurn(initial, blue, red, turns, proposed) {
   return applyTurn(reconstructBattle(initial, blue, red, turns), proposed).state;
 }
 export {
-  RANKED_SCENARIO_COUNT,
-  RULES_VERSION,
-  rankedInitialState,
+  validateRankedReveal,
   refereeTurn,
-  validateRankedReveal
+  rankedInitialState,
+  RULES_VERSION,
+  RANKED_SCENARIO_COUNT
 };
