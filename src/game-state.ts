@@ -16,6 +16,14 @@ export function createUnit(type: UnitType, owner: Player, level: number): Unit {
   };
 }
 
+/** Restored Horde regiments keep their identities; new recruits must not reuse their ids. */
+export function reserveUnitIds(units: readonly Unit[]): void {
+  for (const unit of units) {
+    const suffix = Number(unit.id.split('-').at(-1));
+    if (Number.isSafeInteger(suffix) && suffix > nextId) nextId = suffix;
+  }
+}
+
 function createSquare(col: number, row: number): Square {
   return { position: { col, row }, units: [] };
 }

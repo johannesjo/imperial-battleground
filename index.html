@@ -53,7 +53,8 @@
       #command-panel { height: 100%; padding: 28px 20px; display: flex; flex-direction: column; gap: 18px; border-top: 0; border-left: 1px solid #c9b17a45; }
       #attack-breakdown[hidden] { display: none !important; }
       #attack-breakdown { flex-shrink: 0; max-height: 90px; font-size: 12px; line-height: 18px; padding: 10px; border-left: 2px solid #c8b07a; background: #25342b; }
-      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; }
+      #command-title { font-family: Cinzel, serif; font-size: 17px; line-height: 24px; white-space: normal; flex-shrink: 0; }
+      #army-overview { flex-shrink: 0; }
       #battle-hint { max-height: none; min-height: 48px; font-size: 13px; line-height: 20px; }
       #tactical-tags { height: auto; min-height: 22px; flex-wrap: wrap; white-space: normal; }
       #regiment-list { flex-direction: column; overflow-y: auto; min-height: 0; }
@@ -141,7 +142,7 @@
     #horde-cards .route-visuals { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
     #horde-cards .route-visuals .card-art { flex: 1; min-width: 0; margin: -6px 0 0; }
     #horde-cards .route-visuals .route-map { flex: none; margin: 0; }
-    #horde-report { color: #d8c68a; }
+    #horde-report { color: #d8c68a; white-space: pre-line; }
     #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
     #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
     #online-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -149,7 +150,7 @@
     #horde-result { text-align: center; padding: 20px 0; }
     #horde-score { display: block; font: bold 72px Cinzel, serif; color: #ffe1a0; line-height: 1.1; }
     #horde-result > span { display: block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; }
-    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin-top: 16px; }
+    #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin: 8px 0 14px; }
     #horde-camp[data-screen="route"] #horde-cards { grid-template-columns: repeat(2, 1fr); }
     #horde-camp[data-screen="route"] #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; }
     #horde-cards .route-map { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 84px; margin: 2px 0 8px; padding: 2px 0; border-top: 2px solid #c25a4e; border-bottom: 2px solid #5b8fd0; }
@@ -158,8 +159,40 @@
     .route-map i.hill { background: #a8935a; box-shadow: inset 0 -4px #7d6b3d; }
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
+    #horde-cards .marshal { color: #f4b0a4; }
+    #horde-cards dd.marshal { font-weight: bold; }
+    #horde-marshal { display: grid; gap: 2px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid #c25a4e80; border-left: 4px solid #d0645a; border-radius: 6px;
+      background: linear-gradient(100deg, #5a1c1ccc, #2a1414aa 70%); box-shadow: 0 0 22px #c25a4e26; }
+    #horde-marshal strong { font: bold 17px Cinzel, serif; color: #ffc9b8; }
+    #horde-marshal strong::before { content: '⚔ '; color: #f08a78; }
+    #horde-marshal span { font-size: 13px; line-height: 1.45; color: #f3dccf; }
+    #horde-board { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #bfa97440; border-radius: 6px; background: #0a120f40; font-size: 13px; }
+    #horde-board h3 { font: bold 15px Cinzel, serif; color: #ffe1a0; margin: 0 0 6px; }
+    #horde-board p { margin: 0 0 6px; }
+    #horde-board p:last-child { margin: 0; }
+    #horde-board .board-status { font-weight: bold; color: #f1dfb9; }
+    #horde-board .board-status[data-tone="recorded"] { color: #b9e3a0; }
+    #horde-board .board-status[data-tone="offline"] { color: #f0b48f; }
+    #horde-board ol { list-style: none; margin: 0 -4px; padding: 0; max-height: min(30vh, 260px); overflow-y: auto; position: relative; }
+    #horde-board li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border-left: 3px solid transparent; line-height: 1.3; }
+    #horde-board li:nth-child(odd) { background: #ffffff08; }
+    #horde-board li.gap { margin-top: 6px; border-top: 1px dashed #bfa97450; }
+    #horde-board li.mine { border-left-color: #e6c36a; background: #e6c36a1f; color: #ffe1a0; }
+    #horde-board .place { text-align: right; font-weight: bold; color: #eed6a1; font-variant-numeric: tabular-nums; }
+    #horde-board .who { min-width: 0; }
+    #horde-board .who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #horde-board li.mine .who span { font-weight: bold; }
+    #horde-board small { display: block; font-size: 11px; color: #aeb7a6; }
+    #horde-board .score { text-align: right; font-weight: bold; font-variant-numeric: tabular-nums; }
+    #horde-board .score small { font-weight: normal; }
+    #horde-camp[data-screen="commander"] #horde-result,
+    #horde-camp[data-screen="commander"] #horde-report,
+    #horde-camp:not([data-screen="final"], [data-screen="defeat"]) #horde-retry { display: none; }
+    #horde-camp:is([data-screen="commander"], [data-screen="final"]) #horde-camp-pause { display: none; }
+    #horde-camp[data-screen="final"] #horde-result { padding-bottom: 8px; }
+    @media (min-width: 561px) { #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; } }
     #horde-camp:is([data-screen="reward"], [data-screen="route"]) #horde-result,
-    #horde-camp[data-screen="final"] :is(#horde-report, #horde-choice, #horde-cards) { display: none; }
+    #horde-camp:is([data-screen="final"], [data-screen="defeat"]) :is(#horde-choice, #horde-cards) { display: none; }
     @media (max-width: 560px) {
       #horde-camp { padding: 16px; }
       #horde-camp h2 { font-size: 21px; }
@@ -171,6 +204,15 @@
       #horde-cards button:has(> .card-art) { display: grid; grid-template-columns: 96px 1fr; column-gap: 10px; align-items: center; }
       #horde-cards button > .card-art { grid-row: span 2; width: 96px; margin: 0; }
       #horde-cards .route-visuals .card-art { max-width: 140px; }
+      #horde-camp[data-screen="commander"] #horde-cards button { grid-template-columns: 116px 1fr; }
+      #horde-camp[data-screen="commander"] #horde-cards button > .card-art { width: 116px; }
+      #horde-camp[data-screen="commander"] #horde-cards span { font-size: 13px; line-height: 1.4; }
+      #horde-marshal { padding: 8px 12px; }
+      #horde-marshal strong { font-size: 15px; }
+      #horde-camp[data-screen="final"] #horde-result { padding: 4px 0 6px; }
+      #horde-camp[data-screen="final"] #horde-score { font-size: 56px; }
+      #horde-board { padding: 8px 10px; }
+      #horde-board ol { max-height: min(28vh, 220px); }
     }
     @media (max-height: 480px) and (min-width: 561px) {
       #horde-camp { padding: 12px 16px; }
@@ -254,6 +296,10 @@
     .mode-card.featured .mode-icon { width: 34px; height: 34px; color: #2a2c1f; }
     .mode-card.featured .mode-text strong { font-size: 22px; color: #20271e; }
     .mode-card.featured .mode-text span { color: #3a3a28; font-weight: 600; }
+    .mode-card.featured:has(+ .daily) { margin-bottom: 8px; }
+    .mode-card.daily { margin-bottom: 16px; border-color: #cfb37799; background: linear-gradient(135deg, #3d4630, #1f2b23 70%); box-shadow: inset 0 1px #ffe6a022, 0 2px 8px #0003; }
+    .mode-card.daily .mode-icon { color: #edd6a0; }
+    .mode-card.daily .mode-text strong { color: #f3dfae; }
     .mode-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; color: #f3dfae; background: #20271ecc; }
     .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
     @media (min-width: 561px) { .mode-grid:has(#play-ranked:not([hidden])) { grid-template-columns: repeat(2, 1fr); } }
@@ -296,36 +342,164 @@
       .menu-footer { margin-top: 12px; }
     }
     @media (prefers-reduced-motion: reduce) { #play-menu > * { animation: none; } .mode-card:hover:not(:disabled) { transform: none; } }
-    #ranked-dialog { width: min(440px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; }
-    #ranked-dialog button { margin: 4px 4px 4px 0; min-height: 40px; }
-    #ranked-dialog input { width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0; }
-    #ranked-dialog h3 { margin: 18px 0 8px; }
-    #ranked-rules summary { cursor: pointer; color: #eed6a1; padding: 12px 0; }
-    #ranked-details { margin-bottom: 14px; }
-    #ranked-status { color: #f3dab0; }
+    /* Ranked: fixed header and Back bar around a scrolling body. */
+    #ranked-dialog { width: min(460px, calc(100vw - 24px)); max-width: none; max-height: min(88dvh, 860px); padding: 0; overflow: hidden; }
+    #ranked-dialog[open] { display: flex; flex-direction: column; }
+    .ranked-head { display: flex; align-items: center; gap: 14px; padding: 20px 22px 16px; border-bottom: 1px solid var(--edge); background: linear-gradient(180deg, #c9b17a14, transparent); }
+    .ranked-head h2 { margin: 0; padding: 0; border: 0; font-size: 22px; line-height: 1.2; }
+    .ranked-head h2:focus { outline: none; }
+    .ranked-head p { margin: 2px 0 0; font-size: 12px; color: #aeb7a6; }
+    .ranked-crest { flex-shrink: 0; width: 44px; height: 44px; padding: 9px; border-radius: 50%; fill: none; stroke: #f0d79d; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+      background: radial-gradient(circle at 50% 35%, #5a5233, #262a1e); border: 1px solid #cfb37799; box-shadow: 0 0 18px #cfb37733, inset 0 1px #fff2; }
+    .ranked-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 18px; overscroll-behavior: contain; }
+    .ranked-foot { padding: 12px 22px 14px; border-top: 1px solid var(--edge); background: #121c19; }
+    #ranked-close { width: 100%; min-height: 42px; }
+    #ranked-status { margin: 0; color: #f3dab0; font-size: 13px; }
+    #ranked-status:not(:empty) { margin-bottom: 14px; padding: 10px 12px; border-radius: 6px; border: 1px solid #cfb37740; background: #cfb3770f; }
     #ranked-dialog a { color: #eed6a1; }
-    #ranked-battles, #ranked-history, #ranked-leaderboard { list-style: none; padding: 0; margin: 0; }
-    #ranked-account { display: grid; gap: 2px; overflow-wrap: anywhere; }
-    #ranked-account small, .ranked-row small { color: #eed6a1; font-size: 12px; }
+    #ranked-intro { list-style: none; display: grid; gap: 8px; margin-bottom: 16px; }
+    #ranked-intro li { position: relative; padding: 10px 12px 10px 38px; border-radius: 6px; border: 1px solid #b7bd9120; background: #080f0d40; }
+    #ranked-intro li::before { content: '◆' / ''; position: absolute; left: 14px; top: 11px; color: var(--brass); font-size: 11px; }
+    #ranked-intro strong { display: block; font: 700 14px Cinzel, serif; color: #f0deb2; }
+    #ranked-intro span { display: block; font-size: 12px; color: #aeb7a6; }
+    #ranked-dialog .ranked-primary { width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 15px; font-weight: 700; letter-spacing: .3px;
+      background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; text-shadow: 0 1px #fff3; }
+    #ranked-dialog .ranked-primary:hover:not(:disabled) { background: #eddaa9; color: #17221b; }
+    #ranked-join-row { display: flex; gap: 8px; margin-bottom: 4px; }
+    #ranked-invite { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--edge); background: #080f0d80; color: #f3dab0;
+      font: 14px ui-monospace, monospace; }
+    #ranked-invite::placeholder { color: #8e978a; font-family: system-ui, sans-serif; }
+    #ranked-invite:focus-visible { outline: 2px solid #eed08b; outline-offset: 1px; }
+    #ranked-join { min-width: 72px; font-size: 14px; }
+    /* Profile card: Elo medallion, record chips and progress to the next title. */
+    #ranked-account:not(:empty) { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; margin-bottom: 14px; padding: 14px; border-radius: 8px;
+      border: 1px solid #cfb37766; background: radial-gradient(ellipse at 0 0, #cfb37722, transparent 60%), #0b1311a0; box-shadow: inset 0 1px #e8d29b18; }
+    .ranked-medal { grid-row: span 2; display: grid; place-content: center; width: 72px; height: 72px; border-radius: 50%; text-align: center;
+      border: 2px solid #cfb377; background: radial-gradient(circle at 50% 30%, #4f4a2f, #1d231a 75%); box-shadow: 0 0 0 4px #cfb3771a, 0 4px 14px #0006; }
+    .ranked-medal b { font: 700 20px/1 Cinzel, serif; color: #ffe1a0; font-variant-numeric: tabular-nums; }
+    .ranked-medal small { font-size: 9px; letter-spacing: 2px; color: #c9b98e; margin-top: 3px; }
+    .ranked-who { min-width: 0; overflow-wrap: anywhere; }
+    .ranked-who strong { display: block; font-size: 17px; line-height: 1.25; }
+    .ranked-who span { display: block; font: 700 13px Cinzel, serif; color: var(--brass); letter-spacing: .5px; }
+    .ranked-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .ranked-chips span { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid #b5be9130; background: #bac99b10; color: #d7dcc8; font-variant-numeric: tabular-nums; }
+    .ranked-progress { grid-column: 1 / -1; margin-top: 8px; }
+    .ranked-progress div { height: 6px; border-radius: 3px; background: #ffffff12; overflow: hidden; }
+    .ranked-progress i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #9b8350, #f0d79d); box-shadow: 0 0 8px #f0d79d66; }
+    .ranked-progress small, .ranked-note { display: block; margin-top: 5px; font-size: 11px; color: #aeb7a6; }
+    .ranked-note { grid-column: 1 / -1; margin-top: 2px; }
+    /* Lists */
+    #ranked-dialog h3 { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; font: 700 12px Cinzel, serif; letter-spacing: 1.5px; text-transform: uppercase; color: #c9b98e; }
+    #ranked-dialog h3::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
+    #ranked-battles, #ranked-history, #ranked-leaderboard { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+    .ranked-row { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.35; }
+    li.ranked-row { padding: 9px 12px; border-radius: 6px; border: 1px solid #b7bd9118; background: #080f0d40; }
+    .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .ranked-main small { color: #aeb7a6; font-size: 12px; }
+    .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ranked-empty { color: #aeb7a6; font-size: 13px; padding: 12px; text-align: center; border: 1px dashed #b7bd9130; border-radius: 6px; }
+    #ranked-dialog button.ranked-row { width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; }
+    #ranked-dialog button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
+    #ranked-dialog button.ranked-row .ranked-side::after { content: ' ›'; font-size: 15px; }
+    #ranked-dialog button.ranked-your-turn { border-color: #e6c36a; background: linear-gradient(110deg, #5c4f2d, #26302299); box-shadow: inset 3px 0 0 #e6c36a, 0 0 16px #e6c36a1f; }
+    #ranked-dialog button.ranked-your-turn:hover:not(:disabled) { background: linear-gradient(110deg, #6b5c34, #2e3a2999); box-shadow: inset 3px 0 0 #f0d79d, 0 0 20px #e6c36a33; }
+    #ranked-dialog button.ranked-your-turn strong { color: #ffe1a0; }
+    #ranked-dialog button.ranked-your-turn .ranked-side { padding: 5px 12px; border-radius: 999px; background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; font-size: 13px; }
+    #ranked-dialog button.ranked-your-turn .ranked-side::after { content: none; }
+    .ranked-outcome { flex-shrink: 0; display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; font: 700 13px Cinzel, serif; }
+    .ranked-win .ranked-outcome { background: #8fc46f26; color: #b9e3a0; border: 1px solid #8fc46f80; }
+    .ranked-loss .ranked-outcome { background: #c9654f26; color: #f0a58f; border: 1px solid #c9654f80; }
+    #ranked-history .ranked-side { padding: 3px 9px; border-radius: 999px; font-size: 13px; }
+    .ranked-win .ranked-side { color: #b9e3a0; background: #8fc46f1a; }
+    .ranked-loss .ranked-side { color: #f0a58f; background: #c9654f1a; }
+    .ranked-place { flex-shrink: 0; display: grid; place-content: center; min-width: 30px; height: 30px; padding: 0 4px; border-radius: 50%; font-size: 12px; font-weight: 700;
+      color: #c9b98e; font-variant-numeric: tabular-nums; border: 1px solid #b7bd9130; }
+    #ranked-leaderboard li[data-place="1"] .ranked-place { color: #2a2410; background: linear-gradient(135deg, #ffe7a3, #c9a14a); border-color: #ffe7a3; }
+    #ranked-leaderboard li[data-place="2"] .ranked-place { color: #1d2224; background: linear-gradient(135deg, #eef2f4, #9aa4a8); border-color: #eef2f4; }
+    #ranked-leaderboard li[data-place="3"] .ranked-place { color: #2a1a10; background: linear-gradient(135deg, #f0b98a, #a2643a); border-color: #f0b98a; }
+    #ranked-leaderboard .ranked-side { color: #f0deb2; }
+    #ranked-leaderboard .ranked-side small { font-size: 10px; font-weight: 400; color: #8e978a; }
+    #ranked-leaderboard li.ranked-you { border-color: #e6c36a99; background: linear-gradient(110deg, #e6c36a24, #e6c36a08); box-shadow: inset 3px 0 0 #e6c36a; }
+    #ranked-leaderboard li.ranked-gap { padding: 0; border: 0; background: none; text-align: center; color: #8e978a; line-height: 1; }
+    #ranked-rules { margin-top: 18px; border-top: 1px solid var(--edge); }
+    #ranked-rules summary { cursor: pointer; padding: 12px 0; color: #eed6a1; font-size: 13px; list-style: none; display: flex; align-items: center; gap: 8px; }
+    #ranked-rules summary::-webkit-details-marker { display: none; }
+    #ranked-rules summary::before { content: '›' / ''; display: inline-block; width: 10px; font-size: 16px; transition: transform .16s; }
+    #ranked-rules[open] summary::before { transform: rotate(90deg); }
+    #ranked-rules summary:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; border-radius: 3px; }
+    #ranked-rules p { font-size: 12.5px; line-height: 1.55; color: #b9c0ad; }
+    #ranked-manage { display: flex; justify-content: center; gap: 18px; }
+    #ranked-manage:has(button:not([hidden])) { padding-top: 6px; }
+    #ranked-manage button { background: none; border: 0; box-shadow: none; padding: 8px 4px; font-size: 12px; color: #aeb7a6; text-decoration: underline; text-underline-offset: 3px; }
+    #ranked-manage button:hover:not(:disabled) { background: none; box-shadow: none; color: #eed6a1; }
+    #ranked-manage #ranked-delete { color: #d98d7a; }
+    #ranked-manage #ranked-delete:hover:not(:disabled) { color: #f0a58f; }
+    @media (max-width: 560px) {
+      #ranked-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); }
+      .ranked-head, .ranked-body, .ranked-foot { padding-left: 16px; padding-right: 16px; }
+      .ranked-medal { width: 64px; height: 64px; }
+      .ranked-medal b { font-size: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) { #ranked-rules summary::before { transition: none; } }
     #ranked-match-note { font-size: 12px; color: #eed6a1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     @media (min-width: 900px) and (min-height: 600px) { #ranked-match-note { white-space: normal; overflow-wrap: anywhere; } }
     #ranked-match-note.ranked-win { color: #b9e3a0; font-weight: bold; }
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
-    .ranked-row { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.35; }
-    li.ranked-row { padding: 6px 4px 6px 10px; border-left: 3px solid transparent; }
-    .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-    .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .ranked-place { min-width: 2.6em; color: #eed6a1; font-variant-numeric: tabular-nums; }
-    .ranked-empty { color: #eed6a1; font-size: 14px; padding: 4px 0; }
-    #ranked-dialog .ranked-row:is(button) { width: 100%; margin: 0 0 6px; padding: 8px 12px; text-align: left; }
-    #ranked-dialog button.ranked-your-turn { border-color: #e6c36a; box-shadow: inset 4px 0 0 #e6c36a; }
-    .ranked-your-turn .ranked-side { color: #e6c36a; }
-    #ranked-history li.ranked-win { border-left-color: #8fc46f; }
-    #ranked-history li.ranked-loss { border-left-color: #c9654f; }
-    .ranked-win .ranked-side { color: #b9e3a0; }
-    .ranked-loss .ranked-side { color: #f0a58f; }
-    #ranked-leaderboard li:nth-child(odd of .ranked-row) { background: rgba(255, 255, 255, 0.03); }
-    #ranked-leaderboard li.ranked-you { border-left-color: #e6c36a; color: #f3dab0; background: rgba(230, 195, 106, 0.1); }
+    #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; overflow: hidden;
+      background: linear-gradient(160deg, #2b3c2ff5, #142019f5); border: 1px solid #c9b17a; border-radius: 8px; box-shadow: 0 8px 30px #0009, inset 0 1px 0 #f3dfae22; }
+    #command-panel > #tutorial-coach { position: static; flex-shrink: 0; gap: 8px; padding: 12px; }
+    body.in-tutorial #regiment-list { min-height: 92px; }
+    /* The coach names these buttons, so they stay in view while the panel above them scrolls. */
+    body.in-tutorial #command-panel > #command-actions { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding: 10px 0 24px; background: #111c19; box-shadow: 0 -10px 16px #111c19; }
+    body.commands-open > #tutorial-coach { visibility: hidden; }
+    body.in-tutorial #command-panel > :is(#tutorial-coach, #command-title, #command-actions) { flex-shrink: 0; }
+    :is(#command-panel > #tutorial-coach, #tutorial-coach.side) .coach-head { flex-wrap: wrap; row-gap: 4px; }
+    #tutorial-coach.side #coach-title { order: 5; flex-basis: 100%; }
+    #command-panel > #tutorial-coach #coach-title { order: 5; flex-basis: 100%; white-space: normal; font-size: 18px; line-height: 24px; }
+    .coach-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    #coach-step, .briefing-label { flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #b6a274; }
+    #coach-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 14px/18px Cinzel, serif; color: #eed6a1; }
+    #coach-exit { margin-left: auto; flex-shrink: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; border-color: #827c5180; font-size: 12px; line-height: 1; color: #c9c3a8; }
+    .tutorial-progress { display: flex; gap: 4px; list-style: none; flex-shrink: 0; }
+    .tutorial-progress li { width: 7px; height: 7px; border-radius: 50%; border: 1px solid #c9b17a99; }
+    .tutorial-progress li.cleared { background: #c9b17a; border-color: #c9b17a; }
+    .tutorial-progress li.current { border-color: #ffe1a0; box-shadow: 0 0 0 2px #ffe1a033; }
+    #coach-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    #coach-tip { font-size: 12px; line-height: 16px; color: #d8c38f; }
+    #coach-task { font-size: 13px; line-height: 18px; font-weight: 600; color: #f1e8d0; }
+    #command-panel > #tutorial-coach #coach-tip { font-size: 13px; line-height: 19px; }
+    #command-panel > #tutorial-coach #coach-task { font-size: 14px; line-height: 21px; }
+    #tutorial-coach.done #coach-task { color: #cfeab8; }
+    #tutorial-coach.done #coach-task::before { content: '✓ '; font-weight: 700; color: #a9d68c; }
+    #tutorial-coach.celebrate { animation: coach-cheer .9s ease-out; }
+    @keyframes coach-cheer { 0% { box-shadow: 0 0 0 0 #ffd36eaa, 0 8px 30px #0009; border-color: #ffe1a0; } 100% { box-shadow: 0 0 0 18px #ffd36e00, 0 8px 30px #0009; } }
+    .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .coach-actions button { padding: 6px 10px; font-size: 12px; border-radius: 4px; }
+    #coach-next, #complete-battle { margin-left: auto; font-weight: 700; }
+    #complete-battle { background: linear-gradient(#ead6a1, #c4a96c); color: #18221b; border-color: #edd6a0; }
+    #complete-battle:hover { background: #f3e2b4; }
+    .coach-pulse { animation: coach-pulse 1.4s ease-in-out infinite; }
+    @keyframes coach-pulse { 0%, 100% { box-shadow: 0 0 0 0 #ffd36e00; } 50% { box-shadow: 0 0 0 4px #ffd36e66, 0 0 18px #ffd36e55; } }
+    #tutorial-complete { width: min(460px, calc(100vw - 24px)); max-width: none; }
+    .tutorial-art { display: flex; justify-content: center; margin: 2px 0 6px; }
+    .tutorial-art canvas { width: 200px; height: 84px; }
+    #tutorial-complete h2 { text-align: center; }
+    .briefing-label { margin-bottom: 6px !important; }
+    #complete-recap { margin: 0 0 16px 18px; font-size: 14px; color: #cbd0be; }
+    #complete-recap li { margin: 7px 0; }
+    .complete-note { margin: 12px 0 0 !important; font-size: 12px; color: #9da591; text-align: center; }
+    #help-tutorial { margin-left: 4px; padding: 4px 10px; border-color: #c9b17a; }
+    #tutorial-badge { position: absolute; top: -9px; right: 10px; font-size: 10px; padding: 3px 8px; border: 1px solid #edd6a0; }
+    #start-tutorial.suggested { border-color: #d9bd7c; box-shadow: 0 0 0 1px #d9bd7c55, 0 0 24px #e6c36a22; }
+    @media (max-width: 560px) {
+      #tutorial-coach { padding: 7px 10px; gap: 4px; }
+      #coach-tip { font-size: 11px; line-height: 14px; }
+      #coach-task { font-size: 12px; line-height: 16px; }
+      .coach-actions button { padding: 4px 8px; }
+      #coach-exit { width: 24px; height: 24px; }
+      .tutorial-progress li { width: 6px; height: 6px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -336,6 +510,8 @@
     <button id="sound">Sound off</button>
     <button id="export-replay" disabled>Save replay</button>
     <button id="speed" hidden>Speed 1×</button>
+    <button id="quick-battles" title="Shorter assault animations; tap or press Space to skip one">Quick battles off</button>
+    <button id="auto-end-turn" title="End your turn automatically once no regiment has an order left">Auto end turn off</button>
     </div>
     <button id="toggle-options" class="mobile-only" aria-label="Options" title="Options" aria-expanded="false" aria-controls="options-menu"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></svg></button>
     <button id="undo" aria-label="Undo last maneuver" title="Undo last maneuver" hidden disabled><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -2)"/></svg><span class="button-label">Undo</span></button>
@@ -349,7 +525,16 @@
       <span class="mode-text"><strong>Play Horde</strong><span>Survive 10 escalating waves · upgrade your army after every victory</span></span>
       <span id="horde-best-badge" class="mode-badge" hidden></span>
     </button>
+    <button id="start-daily" class="mode-card daily">
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M10 15l1.5 1.5L15 13"/></svg>
+      <span class="mode-text"><strong>Daily March</strong><span>Today's Horde run, the same for everyone · leaderboard</span></span>
+    </button>
     <div class="mode-grid" role="group" aria-label="Battle mode">
+      <button id="start-tutorial" class="mode-card">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg>
+        <span class="mode-text"><strong>Tutorial</strong><span>Learn the ropes in 4 quick drills</span></span>
+        <span id="tutorial-badge" class="mode-badge" hidden>New? Start here</span>
+      </button>
       <button data-mode="solo" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
         <span class="mode-text"><strong>Solo</strong><span>Battle the computer</span></span>
@@ -399,6 +584,8 @@
       <button id="next-ready" title="Select the next regiment that can move, attack, or deploy (N)">Next ready</button>
       <button id="inspect">Why / details</button>
       <button id="battle-log">Battle log</button>
+      <button id="horde-pause" hidden title="Continue from the start of this wave">Save &amp; exit</button>
+      <button id="horde-abort" hidden>Abandon run</button>
       <button id="toggle-commands" class="mobile-only" aria-label="Battle details" title="Battle details" aria-expanded="false" aria-controls="regiment-list"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.1"/></svg></button>
     </div>
   </section>
@@ -408,9 +595,14 @@
   </dialog>
   <dialog id="help">
     <h2>Command the field</h2>
-    <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat or concession ends the run. Runs last for this session; reloading starts over.</p>
-    <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost (musketeers if none fell), up to 24 regiments. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run.</p>
+    <p id="help-tutorial-row"><strong>New here?</strong> Four quick drills on practice fields show you the three troop types, flanking, combined arms and taking the flag. <button id="help-tutorial">Start tutorial</button></p>
+    <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat lets you retry the wave from its opening army. Runs autosave on this device. Continue restarts the current wave; upgrade and route choices are also saved. Save &amp; exit pauses a run; Abandon run, End run or concession deliberately ends it. Completing wave 10 also clears the save.</p>
+    <p><strong>Commanders:</strong> each run starts by choosing one of three commanders, each with their own starting army. The Drillmaster leads musketeers, cavalry and a field gun, with musketeers drilled to +3 damage. The Cavalry General brings two cavalry regiments with +3 damage and no guns; replacements are cavalry when nothing was lost. The Master Gunner brings two canister-firing guns and no cavalry; replacements are field guns when nothing was lost. Levée en Masse brings eight one-figure musketeer regiments and a gun, and gains a conscript after every victory. The Old Guard brings Elite Guard cuirassiers and Veterans, but never receives replacements.</p>
+    <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on his first turn, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings two Elite regiments. The route cards name the marshal before you choose.</p>
+    <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Hard opponent. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard, when the run ends, ranked by waves cleared and then by fewest regiments lost over the whole run; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
+    <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost, up to 24 regiments. If none fell it is musketeers, or cavalry for the Cavalry General and field guns for the Master Gunner; the Old Guard gets no replacements. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run (never for the Old Guard, who start with theirs).</p>
     <p><strong>Ranks:</strong> Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
+    <p><strong>Hold the line:</strong> waves 3, 6 and 9 offer a defensive route. Keep your flag at B1 safe through five complete enemy turns to win. Capturing the enemy flag or eliminating their army also wins; losing your flag or army loses the wave, which you may retry.</p>
     <p><strong>Choosing the next battle:</strong> pick one of two. Each card shows the enemy army (Line Regiments, Cavalry Screen, Gun Line or Massed Columns), a map of the ground with the enemy edge in red at the top, the enemy's size and everything you gain. Cavalry Screen adds a captured cavalry regiment, Gun Line a captured field gun, and Massed Columns +1 XP. An orange card is a forced march: up to two more enemy regiments, but +1 XP and a second replacement. Horde ground is not mirrored, except in the first wave.</p>
     <p><strong>Final wave:</strong> the tenth battle is the enemy's strongest army, always a forced march plus two more regiments, every one a Veteran. Break it to win the run.</p>
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home tile, or eliminate their army. Protect your own flag.</p>
@@ -433,36 +625,83 @@
     <p><a id="privacy-link" href="./privacy-policy.html" target="_blank" rel="noopener" style="color: #eed6a1">Privacy policy</a></p>
     <button id="close-help">Back to battle</button>
   </dialog>
+  <aside id="tutorial-coach" aria-label="Tutorial" hidden>
+    <div class="coach-head">
+      <span id="coach-step"></span><strong id="coach-title"></strong>
+      <ol id="coach-progress" class="tutorial-progress" aria-hidden="true"></ol>
+      <button id="coach-exit" aria-label="Exit tutorial" title="Exit tutorial">✕</button>
+    </div>
+    <div id="coach-body">
+      <p id="coach-tip"></p>
+      <p id="coach-task" role="status" aria-live="polite"></p>
+    </div>
+    <div class="coach-actions">
+      <button id="coach-restart">Restart</button>
+      <button id="coach-next">Skip →</button>
+    </div>
+  </aside>
+  <dialog id="tutorial-complete" aria-labelledby="complete-title">
+    <div id="complete-art" class="tutorial-art"></div>
+    <p class="briefing-label" style="text-align: center">Tutorial complete</p>
+    <h2 id="complete-title">Ready to command</h2>
+    <ul id="complete-recap">
+      <li><strong>Win</strong> by taking the enemy flag or destroying their army.</li>
+      <li><strong>Musketeers</strong> hold the line, <strong>cavalry</strong> charge one tile for +6, and <strong>guns</strong> hit hardest two tiles away.</li>
+      <li><strong>Flank</strong> from two or three tiles for +10 or +20 per shot.</li>
+      <li><strong>Combine arms</strong> for +6 with two troop types, +10 with all three.</li>
+      <li><strong>Deploy</strong> on your home row before each battle, or tap Quick formation.</li>
+      <li>There are no dice: the label on a target shows exactly what will happen.</li>
+    </ul>
+    <div class="coach-actions">
+      <button id="complete-menu">Main menu</button>
+      <button id="complete-battle" autofocus>Fight your first battle</button>
+    </div>
+    <p class="complete-note">Solo against an Easy opponent · one regiment of each kind. How to play has the full rules.</p>
+  </dialog>
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>
     <button id="close-privacy">Back to battle</button>
   </dialog>
   <dialog id="ranked-dialog" aria-labelledby="ranked-title">
-    <h2 id="ranked-title">Ranked battles</h2>
-    <details id="ranked-rules" open>
-      <summary>How ranked works</summary>
-      <p>Find random opponent pairs you with another player who is searching; if nobody is, your battle waits in the list until someone is paired into it. Ranked play uses your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
-      <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Conceding counts as a loss. Deleting your ranked profile concedes every battle you have joined.</p>
-      <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
-    </details>
-    <p id="ranked-status" role="status"></p>
-    <p id="ranked-account"></p>
-    <button id="ranked-sign-in">Sign in with Google</button>
-    <button id="ranked-matchmake" hidden>Find random opponent</button>
-    <button id="ranked-create" hidden>Invite ranked opponent</button>
-    <input id="ranked-invite" hidden aria-label="Ranked invite link or code" placeholder="Paste invite link or six-character code" autocomplete="off" spellcheck="false">
-    <button id="ranked-join" hidden>Join ranked battle</button>
-    <div id="ranked-details" hidden>
-    <h3>Your battles</h3>
-    <ul id="ranked-battles"></ul>
-    <h3 id="ranked-history-title">Recent results</h3>
-    <ul id="ranked-history"></ul>
-    <h3>Elo leaderboard</h3>
-    <ol id="ranked-leaderboard"></ol>
+    <div class="ranked-head">
+      <svg class="ranked-crest" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a4 4 0 0 0 4 4M16 6h4a4 4 0 0 1-4 4M12 13v4M8 21h8M9 17h6"/></svg>
+      <div><h2 id="ranked-title" tabindex="-1" autofocus>Ranked battles</h2><p>Climb the Elo ladder from Recruit to Marshal</p></div>
     </div>
-    <button id="ranked-sign-out" hidden>Sign out</button>
-    <button id="ranked-delete" hidden>Delete ranked profile</button>
-    <button id="ranked-close">Back</button>
+    <div class="ranked-body">
+      <p id="ranked-status" role="status"></p>
+      <ul id="ranked-intro" aria-label="About ranked">
+        <li><strong>Rated battles</strong><span>Beat stronger commanders for bigger Elo gains</span></li>
+        <li><strong>Nine ranks</strong><span>Everyone starts at 1200 as a Sergeant</span></li>
+        <li><strong>Take your time</strong><span>Random opponent or invite · up to 14 days per turn</span></li>
+      </ul>
+      <div id="ranked-account"></div>
+      <button id="ranked-sign-in" class="ranked-primary">Sign in with Google</button>
+      <button id="ranked-matchmake" class="ranked-primary" hidden>Find random opponent</button>
+      <button id="ranked-create" class="ranked-primary" hidden>Invite ranked opponent</button>
+      <div id="ranked-join-row" hidden>
+        <input id="ranked-invite" aria-label="Ranked invite link or code" placeholder="Invite link or 6-character code" autocomplete="off" spellcheck="false">
+        <button id="ranked-join" aria-label="Join ranked battle">Join</button>
+      </div>
+      <div id="ranked-details" hidden>
+        <h3>Your battles</h3>
+        <ul id="ranked-battles"></ul>
+        <h3 id="ranked-history-title">Recent results</h3>
+        <ul id="ranked-history"></ul>
+        <h3>Elo leaderboard</h3>
+        <ol id="ranked-leaderboard"></ol>
+      </div>
+      <details id="ranked-rules" open>
+        <summary>How ranked works</summary>
+        <p>Find random opponent pairs you with another player who is searching; if nobody is, your battle waits in the list until someone is paired into it. Ranked play uses your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
+        <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Conceding counts as a loss. Deleting your ranked profile concedes every battle you have joined.</p>
+        <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
+      </details>
+      <div id="ranked-manage">
+        <button id="ranked-sign-out" hidden>Sign out</button>
+        <button id="ranked-delete" hidden>Delete ranked profile</button>
+      </div>
+    </div>
+    <div class="ranked-foot"><button id="ranked-close">Back</button></div>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <h2 id="online-title" tabindex="-1"></h2>
@@ -479,12 +718,15 @@
     <p id="horde-summary"></p>
     <p id="horde-report"></p>
     <p id="horde-choice"></p>
-    <div id="horde-cards" aria-label="Choose one upgrade"></div>
+    <p id="horde-marshal" role="note" hidden></p>
+    <div id="horde-cards" aria-label="Choose one"></div>
     <div id="horde-result">
-      <strong id="horde-score"></strong><span>Waves cleared</span>
+      <strong id="horde-score"></strong><span id="horde-score-label">Waves cleared</span>
       <p id="horde-best"></p>
-      <button id="horde-retry">Rally again → New run</button>
     </div>
+    <section id="horde-board" aria-live="polite" hidden></section>
+    <button id="horde-retry">Rally again → New run</button>
+    <button id="horde-camp-pause">Save &amp; exit</button>
     <button id="horde-leave">End run</button>
   </dialog>
   <script type="module" src="src/main.ts"></script>

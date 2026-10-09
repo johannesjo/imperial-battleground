@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { battleStateLabel, formatDelta, getRankedClient, nextRank, profileSummary, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel, timeAgo } from '../ranked';
+import { battleStateLabel, formatDelta, getRankedClient, nextRank, profileSummary, rankProgress, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel, timeAgo } from '../ranked';
 import { commitDeployment, forgetFormation, storedFormation, submitTurn } from '../online-match';
 import { verifyFormation } from '../online-core';
 import { RULES_VERSION } from '../types';
@@ -93,6 +93,14 @@ test('rank progress names the next title, and Marshals have none', () => {
   expect(nextRank(1000)).toEqual({ title: 'Corporal', needed: 50 });
   expect(nextRank(1849)).toEqual({ title: 'Marshal', needed: 1 });
   expect(nextRank(1850)).toBeNull();
+});
+
+test('rank progress fills through the current title', () => {
+  expect(rankProgress(1150)).toBe(0);
+  expect(rankProgress(1200)).toBe(0.5);
+  expect(rankProgress(1000)).toBe(0.5);
+  expect(rankProgress(1850)).toBe(1);
+  expect(rankProgress(400)).toBe(0);
 });
 
 test('result times are relative for the first month', () => {

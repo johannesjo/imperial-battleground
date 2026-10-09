@@ -61,6 +61,13 @@ export function nextRank(rating: number): { title: string; needed: number } | nu
   const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
   return next ? { title: next[1], needed: next[0] - rating } : null;
 }
+/** How far through the current title the rating is, 0–1, for the profile's progress bar. Recruits count up from 950. */
+export function rankProgress(rating: number): number {
+  const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
+  if (!next) return 1;
+  const floor = RANK_TITLES.find(([min]) => rating >= min)?.[0] ?? next[0] - 100;
+  return Math.min(1, Math.max(0, (rating - floor) / (next[0] - floor)));
+}
 
 /** Compact relative time for result lists: "just now", "5 min ago", "3 h ago", "2 d ago", then a date. */
 export function timeAgo(iso: string, now = Date.now()): string {
