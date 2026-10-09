@@ -196,18 +196,18 @@ export function render(
     ctx.textBaseline = 'middle';
 
     // Background panel
-    const panelW = Math.min(260, width - 40);
-    const panelH = 56;
+    const panelW = Math.min(300, width - 40);
+    const panelH = 62;
     ctx.fillStyle = '#14231ef2';
     roundRect(ctx, gridCenterX - panelW / 2, gridCenterY - panelH / 2, panelW, panelH, 8);
     ctx.fill();
     ctx.strokeStyle = '#cbb27c80'; ctx.lineWidth = 1; ctx.stroke();
 
-    ctx.font = themeFont(14, 'bold');
-    drawTextWithShadow(ctx, 'Tap a regiment in your reserve', gridCenterX, gridCenterY - 10, COLORS.text);
-    ctx.font = themeFont(12);
+    ctx.font = themeFont(16, 'bold');
+    drawTextWithShadow(ctx, 'Tap a regiment in your reserve', gridCenterX, gridCenterY - 12, COLORS.text);
+    ctx.font = themeFont(14);
     ctx.fillStyle = COLORS.textMuted;
-    ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 12);
+    ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 14);
 
     ctx.restore();
   }
@@ -299,7 +299,7 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
   ctx.strokeStyle = '#c4ba8270'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
   const reserve = sortedReserve(state, player);
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
-  ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(8); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(10); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   ctx.fillText(hidden ? 'OPPONENT FORMATION HIDDEN' : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3);
   if (hidden) return;
   const remaining = after ? sortedReserve(after, player) : reserve;
@@ -385,7 +385,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
-    const fontSize = Math.max(7, Math.min(10, cellSize / 11));
+    const fontSize = Math.max(9, Math.min(11, cellSize / 10));
     const h = lines.length * (fontSize + 3) + 4;
     ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
     ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
