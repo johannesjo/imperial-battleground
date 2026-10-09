@@ -29,6 +29,7 @@
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
     #command-panel { display: grid; grid-template-rows: 18px 42px 19px 28px; gap: 3px; height: 132px; flex-shrink: 0; padding: 8px 14px; background: #101a17; border-top: 1px solid #c9b17a45; width: 100%; max-width: 1000px; margin: 0 auto; }
+    #battle-note { display: contents; }
     #command-title { color: #f3dab0; font-size: 13px; line-height: 18px; }
     #battle-hint { font-size: 11px; line-height: 15px; min-height: 0; max-height: 42px; overflow: auto; color: #d5cfb9; margin: 0; }
     #tactical-tags { display: flex; gap: 4px; overflow-x: auto; white-space: nowrap; height: 19px; }
@@ -70,20 +71,30 @@
     #options-menu { display: contents; }
     @media (max-width: 899px) {
       body { height: 100dvh; }
-      body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 96px; }
+      body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 44px; }
       #command-actions #quick-formation { display: none !important; }
       header { height: 40px; padding: 0 10px; justify-content: flex-end; gap: 6px; position: relative; z-index: 3; }
       header button { padding: 7px 10px; }
       .mobile-only { display: block; }
       #options-menu { display: none; position: fixed; right: calc(8px + var(--sar)); top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
-      #command-panel { position: fixed; top: var(--sat); left: var(--sal); right: var(--sar); width: auto; z-index: 2; height: 96px; max-width: none;
-        border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 5px 52px 5px 10px; grid-template-rows: 18px 30px 30px; gap: 3px; }
+      #command-panel { position: fixed; top: var(--sat); left: var(--sal); right: var(--sar); width: auto; z-index: 2; height: 44px; max-width: none;
+        border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 7px 88px 7px 10px; display: flex; align-items: center; }
+      /* Collapsed, the bar is one row of orders; the title and hint only pop up as a note below it. */
+      body:not(.commands-open) #command-panel > :not(#command-actions, #battle-note) { display: none !important; }
+      body:not(.commands-open) #battle-note { display: none; }
+      body.has-note:not(.commands-open) #battle-note { display: flex; flex-direction: column; gap: 2px; position: fixed; z-index: 2;
+        top: calc(var(--sat) + 50px); left: calc(var(--sal) + 8px); right: calc(var(--sar) + 8px); max-width: 560px; margin: 0 auto; padding: 8px 12px; cursor: pointer;
+        background: linear-gradient(160deg, #2b3c2ff2, #142019f2); border: 1px solid #c9b17a80; border-radius: 8px; box-shadow: 0 8px 24px #0008;
+        animation: note-in .18s ease-out; }
+      body.has-note:not(.commands-open) #battle-note #battle-hint { max-height: 60px; }
+      body.in-tutorial:not(.commands-open) #battle-note { display: none; }
+      @keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
       #command-panel #army-overview, #command-panel #tactical-tags, #command-panel #attack-breakdown, #command-panel #regiment-list,
       #command-panel #inspect, #command-panel #battle-log { display: none !important; }
       #command-title { font-size: 12px; }
       #battle-hint { max-height: 30px; }
-      #command-actions { min-height: 30px; }
+      #command-actions { min-height: 30px; flex: 1; min-width: 0; align-items: center; scrollbar-width: none; }
       #command-actions button { font-size: 11px; padding: 5px 10px; }
       #toggle-commands { margin-left: auto; }
       body:not(.commands-open) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
@@ -97,11 +108,11 @@
         position: absolute; right: 10px; height: 28px; width: 32px; min-width: 32px; padding: 4px 6px;
       }
       #command-actions #toggle-commands { top: 8px; }
-      #command-actions #toggle-options { top: 42px; }
+      #command-actions #toggle-options { top: 8px; right: 48px; }
       #command-actions #toggle-options .button-icon, #command-actions #toggle-commands .button-icon { width: 18px; height: 18px; }
       #toggle-commands[aria-expanded="true"] { background: #344334; border-color: #c9b17a; color: #ffe1a0; }
 
-      body.commands-open #command-panel { height: auto; max-height: min(70dvh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px #0008; }
+      body.commands-open #command-panel { height: auto; max-height: min(70dvh, 480px); overflow-y: auto; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 46px 10px 10px; box-shadow: 0 12px 40px #0008; }
       body.commands-open #command-panel #army-overview, body.commands-open #command-panel #tactical-tags,
       body.commands-open #command-panel #regiment-list, body.commands-open #command-panel #inspect,
       body.commands-open #command-panel #battle-log { display: flex !important; flex-shrink: 0; }
@@ -567,8 +578,10 @@
   <section id="command-panel" aria-label="Battle command panel">
     <p id="ranked-match-note" hidden>Ranked · Wins and losses affect Elo</p>
     <p id="army-overview"></p>
-    <strong id="command-title">Choose a battle</strong>
-    <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy flag.</p>
+    <div id="battle-note">
+      <strong id="command-title">Choose a battle</strong>
+      <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy flag.</p>
+    </div>
     <div id="tactical-tags"></div>
     <p id="attack-breakdown" hidden></p>
     <div id="regiment-list" aria-label="Your regiments"></div>
