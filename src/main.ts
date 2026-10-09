@@ -683,7 +683,7 @@ function updateCoach() {
   coachTip.textContent = lesson.tip;
   progressDots(document.getElementById('coach-progress')!);
   coachNext.hidden = tutorial.complete;
-  coachNext.textContent = last ? 'Skip' : 'Skip →';
+  coachNext.classList.toggle('more', !last); // The arrow is CSS so narrow phones can drop it.
   (document.getElementById('coach-restart') as HTMLButtonElement).disabled = busy;
   // Wide, tall screens dock the coach atop the command panel; elsewhere it floats over the empty
   // enemy reserve, or beside the board when there is room.

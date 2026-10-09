@@ -379,7 +379,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
     const lines = planned ? [`${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`]
-      : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
+      : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
         preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
@@ -387,12 +387,15 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
-    // Lines far too wide for the tile split at their separators; the rest shrink to 9px before fillText squeezes them.
+    // Lines far too wide for the tile split at their separators while the rows still fit its height;
+    // the rest shrink to 9px before fillText squeezes them.
     let fontSize = Math.max(9, Math.min(11, cellSize / 10));
     ctx.font = monoFont(fontSize, 'bold');
     const limit = cellSize - 10;
     const fits = (line: string) => ctx.measureText(line).width * 9 / fontSize <= limit * 1.15;
-    const rows = lines.flatMap((line, i) => (fits(line) ? [line] : line.split(' · ')).map(text => ({ text, headline: i === 0 })));
+    const whole = lines.map((text, i) => ({ text, headline: i === 0 }));
+    const split = lines.flatMap((line, i) => (fits(line) ? [line] : line.split(' · ')).map(text => ({ text, headline: i === 0 })));
+    const rows = split.length * 12 + 4 <= rowHeight - 4 ? split : whole;
     const widest = Math.max(...rows.map(row => ctx.measureText(row.text).width));
     if (widest > limit) fontSize = Math.max(9, fontSize * limit / widest);
     const h = rows.length * (fontSize + 3) + 4;
