@@ -53,7 +53,7 @@ export interface RenderContext {
 }
 
 /** Phones held sideways; matches the landscape layout in index.html. */
-export const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 540px)';
+export const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 599px)';
 /** Phones in either orientation; matches the phone layout in index.html. */
 export const PHONE_QUERY = `(max-width: 899px), ${LANDSCAPE_PHONE_QUERY}`;
 
@@ -312,7 +312,7 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
   const reserve = sortedReserve(state, player);
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
   ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(8); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.fillText(hidden ? 'OPPONENT FORMATION HIDDEN' : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3);
+  ctx.fillText(hidden ? (rc.cellSize * GRID_COLS < 200 ? 'FORMATION HIDDEN' : 'OPPONENT FORMATION HIDDEN') : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3, rc.cellSize * GRID_COLS - 8);
   if (hidden) return;
   const remaining = after ? sortedReserve(after, player) : reserve;
   const destinations = reserveUnitLayout(rc, remaining.length, top);
@@ -1265,13 +1265,15 @@ function scenarioLayout(rc: RenderContext, count: number) {
   const wide = rc.width >= 900 && rc.height >= 600;
   if (wide) {
     const gap = 22, cardW = Math.min(300, (rc.width - 120 - gap * (count - 1)) / count);
-    return { wide, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
+    return { wide, compact: false, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
       startY: Math.max(280, rc.height * 0.46) };
   }
-  const cardW = Math.min(440, rc.width - 36), cardH = rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = 12;
+  // Landscape phones leave little height: drop the title and fit the cards in view.
+  const compact = rc.height < 420;
+  const cardW = Math.min(440, rc.width - 36), cardH = compact ? 56 : rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = compact ? 10 : 12;
   const totalH = count * cardH + (count - 1) * gap;
-  return { wide, cardW, cardH, gap, x: (rc.width - cardW) / 2,
-    startY: rc.height < 520 ? 162 : Math.max(190, (rc.height - totalH) / 2 + 65) };
+  return { wide, compact, cardW, cardH, gap, x: (rc.width - cardW) / 2,
+    startY: compact ? Math.max(40, (rc.height - totalH) / 2 + 10) : rc.height < 520 ? 162 : Math.max(190, (rc.height - totalH) / 2 + 65) };
 }
 
 export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[], hovered: number | null = null): void {
@@ -1281,7 +1283,7 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
   const shade = ctx.createRadialGradient(width / 2, height * 0.46, 20, width / 2, height * 0.46, Math.max(width, height) * 0.7);
   shade.addColorStop(0, '#142620a0'); shade.addColorStop(0.55, '#101c1bdf'); shade.addColorStop(1, '#070f12fa');
   ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
-  const { wide, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
+  const { wide, compact, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
   const titleY = Math.max(height < 520 ? 54 : 64, startY - 150);
   // Fine cartographic rings and an engraved border frame the painted field.
   ctx.strokeStyle = '#d5bd7d12'; ctx.lineWidth = 1;
@@ -1293,13 +1295,15 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
     ctx.strokeStyle = '#d5bd7d90'; ctx.beginPath(); ctx.moveTo(cx!, cy! + dy! * 24); ctx.lineTo(cx!, cy!); ctx.lineTo(cx! + dx! * 24, cy!); ctx.stroke();
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#c8b786'; ctx.font = monoFont(wide ? 11 : 9, 'bold');
-  ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - (wide ? 65 : 39));
-  ctx.font = themeFont(Math.min(wide ? 86 : 64, width / 7.5), 'bold');
-  drawTextWithShadow(ctx, 'IMPERIAL', width / 2, titleY + 2, '#f6e9c5', '#081311', 3);
-  ctx.font = themeFont(Math.min(wide ? 36 : 30, width / 14), 'bold');
-  drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + (wide ? 55 : 43), '#d8bd80', '#081311', 2);
-  drawDecorativeLine(ctx, width / 2 - (wide ? 220 : cardW * 0.4), titleY + 83, wide ? 440 : cardW * 0.8);
+  if (!compact) {
+    ctx.fillStyle = '#c8b786'; ctx.font = monoFont(wide ? 11 : 9, 'bold');
+    ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - (wide ? 65 : 39));
+    ctx.font = themeFont(Math.min(wide ? 86 : 64, width / 7.5), 'bold');
+    drawTextWithShadow(ctx, 'IMPERIAL', width / 2, titleY + 2, '#f6e9c5', '#081311', 3);
+    ctx.font = themeFont(Math.min(wide ? 36 : 30, width / 14), 'bold');
+    drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + (wide ? 55 : 43), '#d8bd80', '#081311', 2);
+    drawDecorativeLine(ctx, width / 2 - (wide ? 220 : cardW * 0.4), titleY + 83, wide ? 440 : cardW * 0.8);
+  }
   ctx.font = monoFont(wide ? 10 : 9); ctx.fillStyle = '#d3c8a6';
   ctx.fillText('CHOOSE YOUR BATTLE', width / 2, startY - 20);
   scenarios.forEach((scenario, i) => {
@@ -1331,7 +1335,7 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
       ctx.fillStyle = active ? '#ffe2a5' : '#ceb984'; ctx.font = monoFont(10, 'bold');
       ctx.fillText('TAKE COMMAND  →', x + cardW / 2, y + 232);
     } else {
-      drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, 79);
+      drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, Math.min(79, cardH * 1.25));
       ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
       ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9, cardW - 128);
       ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
@@ -1340,9 +1344,11 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
     }
   });
   const footerY = startY + (wide ? cardH + 24 : scenarios.length * (cardH + gap)) + (height < 520 ? 6 : 18);
-  drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
-  ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
-  ctx.fillText('HOLD THE LINE. TAKE THEIR FLAG.', width / 2, footerY + 24);
+  if (footerY + 30 < height) {
+    drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
+    ctx.fillText('HOLD THE LINE. TAKE THEIR FLAG.', width / 2, footerY + 24);
+  }
   ctx.restore();
 }
 

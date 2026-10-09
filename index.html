@@ -69,7 +69,7 @@
     .mobile-only, .button-icon { display: none; }
     #options-menu { display: contents; }
     /* Phones: portrait, and landscape too (short screens up to ~930px wide). Keep in step with PHONE_QUERY in renderer.ts. */
-    @media (max-width: 899px), (orientation: landscape) and (max-height: 540px) {
+    @media (max-width: 899px), (orientation: landscape) and (max-height: 599px) {
       body { height: 100dvh; }
       body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 96px; }
       #command-actions #quick-formation { display: none !important; }
@@ -228,7 +228,9 @@
     @media (max-height: 540px) and (orientation: portrait) { #stage { min-height: 440px; } }
     /* Landscape phones: the battlefield fills the height on the left; coach and orders stack in a column on the right.
        Keep in step with LANDSCAPE_PHONE_QUERY in renderer.ts. */
-    @media (orientation: landscape) and (max-height: 540px) {
+    @media (orientation: landscape) and (max-height: 599px) {
+      /* The map choice fits the screen: no scrolling past the cards. */
+      html body.choosing #stage { min-height: 0; }
       body:not(.choosing) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 36vw, 310px); grid-template-rows: 0 minmax(0, 1fr); overflow: hidden; }
       body:not(.choosing) header { grid-column: 1 / -1; margin-bottom: 0; }
       body:not(.choosing) #stage { grid-row: 2; grid-column: 1; height: 100%; min-height: 0; max-width: none; }
