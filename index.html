@@ -579,6 +579,8 @@
         -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
       body > #tutorial-coach:not(.side) #coach-body:focus-visible { -webkit-mask-image: none; mask-image: none; }
     }
+    /* A container query cannot style the coach itself, so very narrow screens tighten its header gaps here. */
+    @media (max-width: 360px) { body > #tutorial-coach:not(.side) { column-gap: 4px; } }
     /* The header row follows the coach's own width: a narrow box (small phones, mid-width windows) shows
        Restart as an icon, and the narrowest also drops the step count, so the title and the exit button keep their room. */
     @container (max-width: 345px) {
