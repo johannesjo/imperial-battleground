@@ -713,7 +713,8 @@ function updateCoach() {
     coach.removeAttribute('style');
   }
 }
-const dockedPanel = window.matchMedia('(min-width: 900px) and (min-height: 600px)');
+// Desktop and landscape phones have a side column for the coach; portrait phones float it over the board.
+const dockedPanel = window.matchMedia('(min-width: 900px) and (min-height: 600px), (orientation: landscape) and (max-height: 540px)');
 function startTutorialFromMenu() {
   startLesson(tutorialSeen() ? 0 : tutorialProgress());
 }

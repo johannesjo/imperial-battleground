@@ -52,6 +52,9 @@ export interface RenderContext {
   buttonBarHeight: number;
 }
 
+/** Phones in either orientation; matches the phone layout in index.html. */
+export const PHONE_QUERY = '(max-width: 899px), (orientation: landscape) and (max-height: 540px)';
+
 export function createRenderContext(canvas: HTMLCanvasElement, deployment = false): RenderContext {
   const ctx = canvas.getContext('2d')!;
   const dpr = pixelRatio();
@@ -60,11 +63,14 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const w = canvas.width / dpr;
   const h = canvas.height / dpr;
 
-  const mobile = window.innerWidth < 900;
-  const statusBarHeight = mobile ? 28 : 36;
-  const buttonBarHeight = 48;
+  const mobile = window.matchMedia(PHONE_QUERY).matches;
+  // Landscape phones have little height: slimmer bars and reserve strips leave room for the battlefield.
+  const short = mobile && h < 560;
+  const statusBarHeight = short ? 22 : mobile ? 28 : 36;
+  const buttonBarHeight = short ? 46 : 48;
   // Taller reserve strips on phones keep two-row reserves from shrinking into specks.
-  const reserveHeight = mobile ? clamp(Math.round(h * 0.15), 92, 120) : 90;
+  const reserveHeight = short ? (deployment ? clamp(Math.round(h * 0.2), 60, 92) : clamp(Math.round(h * 0.13), 44, 92))
+    : mobile ? clamp(Math.round(h * 0.15), 92, 120) : 90;
   const unitScale = mobile ? 1.15 : 1;
 
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
@@ -272,18 +278,18 @@ function renderCoachFocus(rc: RenderContext, focus: CoachFocus, flipped: boolean
 function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y: number, _flipped: boolean): void {
   const { ctx, width } = rc;
   const current = state.currentPlayer === player;
-  const left = Math.max(14, rc.gridOffsetX);
-  const right = Math.min(width - 14, rc.gridOffsetX + rc.cellSize * GRID_COLS);
+  const span = barSpan(rc, 14);
+  const left = span.x, right = span.x + span.width;
   const bar = ctx.createLinearGradient(0, y, width, y);
   bar.addColorStop(0, '#101b19'); bar.addColorStop(0.5, current ? '#2d382a' : '#1d2822'); bar.addColorStop(1, '#101b19');
   ctx.fillStyle = bar; ctx.fillRect(0, y, width, rc.statusBarHeight);
   ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
-  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + 12, 5, 12);
+  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + rc.statusBarHeight / 2 - 6, 5, 12);
   ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + 18);
+  ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + rc.statusBarHeight / 2);
   ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
   ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + 18);
+  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + rc.statusBarHeight / 2);
 }
 
 // --- Reserve Panel ---
@@ -1054,9 +1060,15 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
 
 // --- Buttons ---
 
+/** The bars above and below the battlefield: as wide as the board, but never too narrow for their labels
+ *  (landscape phones shrink the board well below the canvas width). */
+function barSpan(rc: RenderContext, margin: number) {
+  const width = Math.min(rc.width - margin * 2, Math.max(rc.cellSize * GRID_COLS, 320));
+  return { x: Math.max(margin, Math.round(rc.gridOffsetX + (rc.cellSize * GRID_COLS - width) / 2)), width };
+}
+
 export function battleButtons(rc: RenderContext) {
-  const x = Math.max(12, rc.gridOffsetX);
-  const width = Math.min(rc.width - 24, rc.cellSize * GRID_COLS);
+  const { x, width } = barSpan(rc, 12);
   const y = rc.height - rc.buttonBarHeight + 5;
   const quickWidth = rc.mobile && rc.deployment ? Math.min(140, (width - 96) * 0.6) : 0;
   const undoWidth = rc.mobile && !rc.deployment ? 44 : 0;

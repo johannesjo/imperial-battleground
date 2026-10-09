@@ -68,7 +68,8 @@
     body.deploying #next-ready { display: none; }
     .mobile-only, .button-icon { display: none; }
     #options-menu { display: contents; }
-    @media (max-width: 899px) {
+    /* Phones: portrait, and landscape too (short screens up to ~930px wide). Keep in step with PHONE_QUERY in renderer.ts. */
+    @media (max-width: 899px), (orientation: landscape) and (max-height: 540px) {
       body { height: 100dvh; }
       body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 96px; }
       #command-actions #quick-formation { display: none !important; }
@@ -221,7 +222,31 @@
       #horde-result { padding: 0; }
       #horde-score { font-size: 42px; }
     }
-    @media (max-height: 540px) { html, body { overflow: auto; } #stage { min-height: 440px; } }
+    @media (max-height: 540px) { html, body { overflow: auto; } }
+    @media (max-height: 540px) and (orientation: portrait) { #stage { min-height: 440px; } }
+    /* Landscape phones: the battlefield fills the height on the left; coach and orders stack in a column on the right.
+       Keep in step with LANDSCAPE_PHONE_QUERY in main.ts. */
+    @media (orientation: landscape) and (max-height: 540px) {
+      body:not(.choosing) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 36vw, 310px); grid-template-rows: 0 minmax(0, 1fr); overflow: hidden; }
+      body:not(.choosing) header { grid-column: 1 / -1; margin-bottom: 0; }
+      body:not(.choosing) #stage { grid-row: 2; grid-column: 1; height: 100%; min-height: 0; max-width: none; }
+      body:not(.choosing) #command-panel { position: static; grid-row: 2; grid-column: 2; height: 100%; max-width: none; padding: 10px 12px;
+        display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-bottom: 0; border-left: 1px solid #c9b17a45; }
+      #command-panel > :is(#command-title, #battle-hint, #ranked-match-note) { flex-shrink: 0; }
+      #battle-hint { max-height: none; }
+      #command-actions { flex-wrap: wrap; flex-shrink: 0; margin-top: auto; padding-right: 0; }
+      #command-actions button { font-size: 12px; padding: 8px 10px; min-height: 36px; }
+      #command-actions #toggle-options, #command-actions #toggle-commands { position: static; height: 36px; width: 40px; }
+      #toggle-commands { margin-left: auto; }
+      body.commands-open #command-panel { max-height: none; box-shadow: none; }
+      #command-panel > #tutorial-coach { padding: 10px; gap: 6px; }
+      #command-panel > #tutorial-coach #coach-title { font-size: 15px; line-height: 20px; }
+      #command-panel > #tutorial-coach #coach-tip { font-size: 12px; line-height: 16px; }
+      #command-panel > #tutorial-coach #coach-task { font-size: 13px; line-height: 18px; }
+      /* Short columns: the next step comes first, the rule below it. */
+      #command-panel > #tutorial-coach #coach-task { order: -1; }
+      body.in-tutorial #command-panel > #command-actions { position: static; margin-bottom: 0; padding: 0; box-shadow: none; }
+    }
     /* Brass, ink and parchment: shared chrome for the campaign and battlefield. */
     :root { color-scheme: dark; --brass: #cfb377; --edge: #c9b17a38; }
     body { background: #0c1414; color: #eee5cf; }
