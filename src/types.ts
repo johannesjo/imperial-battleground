@@ -4,6 +4,13 @@ export type Player = 1 | 2;
 
 export type UnitType = 'infantry' | 'cavalry' | 'artillery';
 
+/** The order an assault is given with: cavalry alone charge, muskets and guns fire, mixed with cavalry they attack. */
+export function assaultVerb(types: readonly UnitType[]): 'FIRE' | 'CHARGE' | 'ATTACK' {
+  if (!types.length) return 'ATTACK';
+  if (types.every(t => t === 'cavalry')) return 'CHARGE';
+  return types.includes('cavalry') ? 'ATTACK' : 'FIRE';
+}
+
 export interface Unit {
   readonly id: string;
   readonly type: UnitType;
