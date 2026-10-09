@@ -29,6 +29,8 @@ describe('perspective formation input', () => {
     expect(tap()).toEqual({ type: 'endTurn' });
     setPrimaryAction({ label: 'FIRE · 48 DAMAGE', short: 'FIRE', ready: true });
     expect(tap()).toEqual({ type: 'primary' });
+    expect(screenToGrid(rc, b.x + 10, b.y + b.height / 2, false, undefined, { ...state, phase: 'deployment' })).toEqual({ type: 'endTurn' });
+    expect(screenToGrid(rc, b.x + 10, b.y + b.height / 2, false)).toEqual({ type: 'endTurn' });
     setPrimaryAction(null);
     expect(tap()).toEqual({ type: 'endTurn' });
   });

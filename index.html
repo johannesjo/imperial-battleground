@@ -86,8 +86,8 @@
       #command-actions { min-height: 30px; }
       #command-actions button { font-size: 11px; padding: 5px 10px; }
       #toggle-commands { margin-left: auto; }
-      body:not(.commands-open) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
-      body:not(.commands-open) #command-actions:has(#confirm-move:not([hidden])) #next-ready,
+      body:not(.commands-open):not(.primary-action) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
+      body:not(.commands-open):not(.primary-action) #command-actions:has(#confirm-move:not([hidden])) #next-ready,
       body:not(.commands-open) #command-actions:has(#form-square:not([hidden])) #next-ready { display: none; }
       #form-square .square-hint { display: none; }
       /* Phones carry out a lined-up attack or move with the big button under the thumb, and cancel it beside that. */

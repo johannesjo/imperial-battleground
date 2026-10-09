@@ -539,6 +539,7 @@ speedButton.onclick = () => {
   speedButton.textContent = `Speed ${playbackSpeed}×`;
 };
 const UNDO_ICON = undoButton.querySelector('path')!.getAttribute('d')!;
+const UNDO_SHIFT = undoButton.querySelector('path')!.getAttribute('transform')!;
 const CANCEL_ICON = 'M7 7l10 10M17 7 7 17';
 undoButton.onclick = () => {
   if (undoButton.dataset.mode === 'cancel') { cancelButton.click(); return; }
@@ -638,9 +639,12 @@ function showTutorialComplete() {
 }
 /** What a drill still needs before the player may commit (the attack, or Ready), if anything. */
 function tutorialHold(): string | undefined {
+  const guidance = tutorialGuidance();
+  return guidance?.done ? undefined : guidance?.hold;
+}
+function tutorialGuidance() {
   if (!tutorial || activeAnimation || queuedCharge) return undefined;
-  const guidance = coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
-  return guidance.done ? undefined : guidance.hold;
+  return coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
 }
 const heldBack = (summary: string): Feedback => ({ title: 'Hold your fire!', summary, reasons: [summary], tags: ['Tutorial'] });
 function setPulse(element: Element, on: boolean) { element.classList.toggle('coach-pulse', on); }
@@ -2021,16 +2025,17 @@ function skipAnimation(): boolean {
 /** What the main button does while an attack or move is lined up, if anything. */
 function primaryAction(): PrimaryAction | null {
   if (state.phase !== 'playing' || activeAnimation || inputLocked() || hordeCamp.open) return null;
-  if (plannedTarget) {
+  // A target nobody can reach leaves the button as END TURN: there is nothing to carry out.
+  if (plannedTarget && (assaultCandidates.length || selectedUnitIds.length)) {
     const plan = squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`);
     const verb = assaultVerb(plan?.pools?.map(p => p.type) ?? []);
     if (state.actionPoints <= 0) return { label: 'NO ATTACK ORDERS LEFT', short: 'NO ORDERS', ready: false };
-    if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE ATTACKERS', ready: false };
+    if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE', ready: false };
     return { label: `${verb} · ${plan.healthDamage ?? 0} DAMAGE`, short: verb, ready: true };
   }
   if (plannedMove && movePreview) {
     const label = deployMode ? 'DEPLOY HERE' : 'MOVE HERE';
-    return { label: `${label}  →`, short: label, ready: true };
+    return { label: `${label}  →`, short: deployMode ? 'DEPLOY' : 'MOVE', ready: true };
   }
   return null;
 }
@@ -2172,10 +2177,13 @@ function draw(syncControls = true) {
     setPrimaryAction(primary);
     document.body.classList.toggle('primary-action', !!primary);
     // Beside the main button, the undo slot cancels whatever is lined up.
-    const cancelSlot = rc.mobile && !!primary;
+    // Unless a drill is asking for Undo right now.
+    const cancelSlot = rc.mobile && !!primary && tutorialGuidance()?.control !== 'undo';
     if (undoButton.dataset.mode !== (cancelSlot ? 'cancel' : 'undo')) {
       undoButton.dataset.mode = cancelSlot ? 'cancel' : 'undo';
-      undoButton.querySelector('path')!.setAttribute('d', cancelSlot ? CANCEL_ICON : UNDO_ICON);
+      const icon = undoButton.querySelector('path')!;
+      icon.setAttribute('d', cancelSlot ? CANCEL_ICON : UNDO_ICON);
+      icon.setAttribute('transform', cancelSlot ? '' : UNDO_SHIFT);
       undoButton.setAttribute('aria-label', cancelSlot ? 'Cancel' : 'Undo last maneuver');
       undoButton.title = cancelSlot ? 'Cancel' : 'Undo last maneuver';
     }

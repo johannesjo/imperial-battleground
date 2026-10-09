@@ -382,7 +382,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   } else if (preview.type === 'attack') {
     const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`;
     // Once attackers are chosen, the target itself says how to carry the assault out.
-    const lines = planned ? [...preview.pools?.length ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
+    const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
       : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
         preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
@@ -1132,9 +1132,15 @@ function renderPrimaryButton(rc: RenderContext, action: PrimaryAction, buttons: 
     ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
     ctx.restore();
   }
-  ctx.fillStyle = '#fff4e2'; ctx.font = monoFont(14, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff4e2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.shadowColor = '#0008'; ctx.shadowBlur = 3;
-  ctx.fillText(ctx.measureText(action.label).width + 20 <= w ? action.label : action.short, x + w / 2, y + h / 2);
+  // Narrow landscape boards leave little room: prefer the full label, then the short one, shrinking before clipping.
+  const fits = (text: string, size: number) => { ctx.font = monoFont(size, 'bold'); return ctx.measureText(text).width + 12 <= w; };
+  const [text, size] = ([[action.label, 14], [action.label, 12], [action.short, 14], [action.short, 12], [action.short, 10]] as const)
+    .find(([t, s]) => fits(t, s)) ?? [action.short, 9];
+  ctx.font = monoFont(size, 'bold');
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillText(text, x + w / 2, y + h / 2);
   ctx.restore();
 }
 
