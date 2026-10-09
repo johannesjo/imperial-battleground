@@ -10,7 +10,7 @@ import type { BattleAnimation } from './battle-animation';
 import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { loadArt } from './art';
-import { enemyArt, upgradeArt } from './card-art';
+import { enemyArt, regimentArt, upgradeArt } from './card-art';
 import { BattleSound } from './sound';
 import { loadSettings, saveSettings, attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording, replayBattle, rulesMismatch, stateFingerprint } from './commands';
@@ -20,7 +20,7 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, isGuard, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport } from './battle-summary';
-import { battleButtons, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
+import { battleButtons, upperStrip, setCoachFocus, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
@@ -36,6 +36,7 @@ import type { MatchRecord, MatchSnapshot } from './online-match';
 import { setupRankedMenu } from './ranked-ui';
 import { rankedBattleNote, RankedError, rankedRequest } from './ranked';
 import type { RankedBattleView } from './ranked';
+import { coachGuidance, passEnemyTurn, TUTORIAL } from './tutorial';
 
 let hoveredScenario: number | null = null;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -85,6 +86,8 @@ let lastEvent: Feedback | null = null;
 let animationPhase = '';
 let solo = true;
 let horde: HordeRun | null = null;
+/** The guided tutorial: which drill is open and the assaults resolved in it so far. */
+let tutorial: { index: number; attacks: AttackResult[]; complete: boolean } | null = null;
 let waveSettled = false;
 let bestHordeScore = 0;
 /** The UTC day of the daily run in progress, or null for an ordinary run. */
@@ -368,9 +371,9 @@ function setFeedback(feedback: Feedback) {
   moveButton.hidden = !movePreview || !!activeAnimation;
   moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
   launchButton.hidden = !plannedTarget || !!activeAnimation;
-  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget);
+  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget) || !!tutorialHold();
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
-  squareButton.hidden = !squareOrderAt() || !!activeAnimation;
+  squareButton.hidden = !squareOrderAt() || !!activeAnimation || !!tutorial;
   quickButton.hidden = state.phase !== 'deployment';
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();
   quickButton.hidden ||= inputLocked();
@@ -569,6 +572,176 @@ document.getElementById('back-to-modes')!.onclick = () => {
 };
 const help = document.getElementById('help') as HTMLDialogElement;
 for (const id of ['rules', 'menu-rules']) document.getElementById(id)!.onclick = () => help.showModal();
+
+const TUTORIAL_KEY = 'tutorial-complete';
+const TUTORIAL_PROGRESS_KEY = 'tutorial-progress';
+const coach = document.getElementById('tutorial-coach')!;
+const briefing = document.getElementById('tutorial-briefing') as HTMLDialogElement;
+const tutorialDoneDialog = document.getElementById('tutorial-complete') as HTMLDialogElement;
+const coachTask = document.getElementById('coach-task')!;
+const coachNext = document.getElementById('coach-next') as HTMLButtonElement;
+function stored(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function store(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* remembered for this session only */ }
+}
+const tutorialSeen = () => stored(TUTORIAL_KEY) === '1';
+/** The first drill not yet completed, for resuming from the menu. */
+const tutorialProgress = () => Math.min(TUTORIAL.length - 1, Math.max(0, Number(stored(TUTORIAL_PROGRESS_KEY)) || 0));
+function startLesson(index: number) {
+  leaveOnline();
+  tutorial = { index, attacks: [], complete: false };
+  horde = null; dailyDay = null; boardRun = false; solo = true; onlineMode = false; rankedMode = false; choosingMap = false;
+  // Drills are not real battles: nothing to record or save as a replay.
+  recording.reset(); recordingFailed = true; queuedCharge = null; announcedWinner = null;
+  battleSound.cue('ready');
+  state = TUTORIAL[index]!.setup();
+  openingState = state; maneuverHistory = []; lastEvent = null; activeAnimation = null;
+  clearSelection(); computeSquarePreviews(); draw(); startAnimLoop();
+  showBriefing();
+}
+function progressDots(list: HTMLElement) {
+  const key = `${tutorial?.index}:${tutorial?.complete}`;
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...TUTORIAL.map((_, i) => {
+    const dot = document.createElement('li');
+    dot.className = i < (tutorial?.index ?? 0) || (i === tutorial?.index && tutorial.complete) ? 'cleared' : i === tutorial?.index ? 'current' : '';
+    return dot;
+  }));
+}
+function showBriefing() {
+  if (!tutorial) return;
+  const lesson = TUTORIAL[tutorial.index]!;
+  document.getElementById('briefing-step')!.textContent = `Drill ${tutorial.index + 1} of ${TUTORIAL.length}`;
+  document.getElementById('briefing-title')!.textContent = lesson.title;
+  document.getElementById('briefing-text')!.textContent = lesson.text;
+  document.getElementById('briefing-task')!.textContent = lesson.task;
+  document.getElementById('briefing-art')!.replaceChildren(regimentArt(lesson.picture));
+  progressDots(document.getElementById('briefing-progress')!);
+  if (!briefing.open) briefing.showModal();
+}
+function exitTutorial(finished = false) {
+  if (finished) store(TUTORIAL_KEY, '1');
+  tutorial = null;
+  briefing.close(); tutorialDoneDialog.close();
+  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null;
+  clearSelection(); draw();
+  document.getElementById('start-tutorial')!.focus();
+}
+function showTutorialComplete() {
+  if (tutorialDoneDialog.open) return;
+  document.getElementById('complete-art')!.replaceChildren(regimentArt({ regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '⚑' }));
+  tutorialDoneDialog.showModal();
+}
+/** What a drill still needs before the player may commit (launch the assault, or Ready), if anything. */
+function tutorialHold(): string | undefined {
+  if (!tutorial || activeAnimation || queuedCharge) return undefined;
+  const guidance = coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
+  return guidance.done ? undefined : guidance.hold;
+}
+const heldBack = (summary: string): Feedback => ({ title: 'Not yet', summary, reasons: [summary], tags: ['Tutorial'] });
+function setPulse(element: Element, on: boolean) { element.classList.toggle('coach-pulse', on); }
+/** Keeps the coach in step with the battle: the next instruction, what it points at, and the payoff once done. */
+function updateCoach() {
+  coach.hidden = !tutorial || state.phase === 'scenario-select';
+  document.body.classList.toggle('in-tutorial', !coach.hidden);
+  if (!tutorial || coach.hidden) {
+    setCoachFocus(null);
+    for (const el of [launchButton, moveButton, undoButton]) setPulse(el, false);
+    return;
+  }
+  const lesson = TUTORIAL[tutorial.index]!;
+  const last = tutorial.index === TUTORIAL.length - 1;
+  // Combat plays out before the coach moves on, so the payoff lands with the result.
+  const busy = !!activeAnimation || !!queuedCharge;
+  const guidance = busy ? null : coachGuidance(lesson, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
+  if (guidance?.done && !tutorial.complete) {
+    tutorial.complete = true;
+    store(TUTORIAL_PROGRESS_KEY, String(Math.max(tutorialProgress(), Math.min(tutorial.index + 1, TUTORIAL.length - 1))));
+    if (state.phase !== 'game-over') battleSound.cue('ready');
+    // Restart the flourish even when the class was already set by an earlier drill.
+    coach.classList.remove('celebrate'); void coach.offsetWidth; coach.classList.add('celebrate');
+    coach.addEventListener('animationend', () => coach.classList.remove('celebrate'), { once: true });
+    if (last) {
+      store(TUTORIAL_KEY, '1');
+      const session = tutorial;
+      setTimeout(() => { if (tutorial === session) showTutorialComplete(); }, 1400);
+    }
+  }
+  if (guidance) {
+    coach.classList.toggle('done', guidance.done);
+    // A live region: rewriting the same words would make screen readers announce them again.
+    if (coachTask.textContent !== guidance.text) coachTask.textContent = guidance.text;
+  }
+  setCoachFocus(guidance && !guidance.done ? { tiles: guidance.tiles ?? [], units: guidance.units, reserve: guidance.reserve, endTurn: guidance.control === 'end', exitLabel: true } : { tiles: [], exitLabel: true });
+  setPulse(launchButton, guidance?.control === 'launch');
+  setPulse(moveButton, guidance?.control === 'move');
+  setPulse(undoButton, guidance?.control === 'undo');
+  setPulse(coachNext, !!guidance?.done);
+  setPulse(document.getElementById('coach-restart')!, guidance?.control === 'restart');
+  document.getElementById('coach-step')!.textContent = `Drill ${tutorial.index + 1}/${TUTORIAL.length}`;
+  document.getElementById('coach-title')!.textContent = lesson.title;
+  progressDots(document.getElementById('coach-progress')!);
+  coachNext.textContent = last ? (tutorial.complete ? 'Finish' : 'Skip') : tutorial.complete ? 'Next →' : 'Skip →';
+  (document.getElementById('coach-back') as HTMLButtonElement).disabled = tutorial.index === 0 || busy;
+  (document.getElementById('coach-restart') as HTMLButtonElement).disabled = busy;
+  // Wide, tall screens dock the coach atop the command panel; elsewhere it floats over the empty
+  // enemy reserve, or beside the board when there is room.
+  if (!dockedPanel.matches) {
+    if (coach.parentElement !== document.body) document.body.append(coach);
+    const area = upperStrip(rc), bounds = canvas.getBoundingClientRect(), gutter = area.x - 16;
+    // Landscape phones have room beside the narrow board; portrait ones use the strip above it.
+    coach.classList.toggle('side', gutter >= 220);
+    if (gutter >= 220) Object.assign(coach.style, { left: `${bounds.left + 8}px`, top: `${bounds.top + 8}px`,
+      width: `${Math.min(gutter, 360)}px`, height: '', maxHeight: `${bounds.height - 16}px` });
+    else Object.assign(coach.style, { left: `${bounds.left + area.x}px`, top: `${bounds.top + area.y + 4}px`,
+      width: `${area.width}px`, height: `${area.height - 8}px`, maxHeight: '' });
+  } else {
+    coach.classList.remove('side');
+    if (coach.parentElement !== commandPanel) commandPanel.prepend(coach);
+    coach.removeAttribute('style');
+  }
+}
+const dockedPanel = window.matchMedia('(min-width: 900px) and (min-height: 600px)');
+function startTutorialFromMenu() {
+  startLesson(tutorialSeen() ? 0 : tutorialProgress());
+}
+document.getElementById('start-tutorial')!.onclick = startTutorialFromMenu;
+// Short landscape screens scroll the page; the floating coach follows the board.
+window.addEventListener('scroll', () => { if (tutorial && !dockedPanel.matches) updateCoach(); });
+document.getElementById('help-tutorial')!.onclick = () => {
+  if (state.phase !== 'scenario-select' && !tutorial) return;
+  help.close(); startLesson(0);
+};
+document.getElementById('briefing-start')!.onclick = () => briefing.close();
+// Hand the keyboard back to the battlefield: Enter there confirms orders rather than pressing Next.
+briefing.addEventListener('close', () => { (document.activeElement as HTMLElement | null)?.blur(); draw(); startAnimLoop(); });
+document.getElementById('briefing-exit')!.onclick = () => exitTutorial();
+document.getElementById('coach-briefing')!.onclick = showBriefing;
+document.getElementById('coach-restart')!.onclick = () => { if (tutorial && !activeAnimation) startLesson(tutorial.index); };
+document.getElementById('coach-back')!.onclick = () => { if (tutorial && tutorial.index > 0 && !activeAnimation) startLesson(tutorial.index - 1); };
+document.getElementById('coach-exit')!.onclick = () => exitTutorial(tutorial?.index === TUTORIAL.length - 1 && tutorial.complete);
+coachNext.onclick = () => {
+  if (!tutorial || activeAnimation) return;
+  if (tutorial.index < TUTORIAL.length - 1) startLesson(tutorial.index + 1);
+  else if (tutorial.complete) showTutorialComplete();
+  else exitTutorial(true);
+};
+document.getElementById('complete-menu')!.onclick = () => exitTutorial(true);
+document.getElementById('complete-battle')!.onclick = () => {
+  store(TUTORIAL_KEY, '1');
+  tutorial = null;
+  tutorialDoneDialog.close();
+  leaveOnline();
+  horde = null; solo = true; onlineMode = false; rankedMode = false;
+  (document.getElementById('difficulty') as HTMLSelectElement).value = 'recruit';
+  // The smallest battle against the gentler opponent: one regiment of each kind.
+  startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })));
+  draw();
+};
+tutorialDoneDialog.addEventListener('close', () => { if (tutorial) exitTutorial(true); });
 document.getElementById('close-help')!.onclick = () => help.close();
 const privacy = document.getElementById('privacy') as HTMLDialogElement;
 const privacyFrame = document.getElementById('privacy-frame') as HTMLIFrameElement;
@@ -719,7 +892,7 @@ hordeButton.onclick = () => showHordeCommanders(false);
 document.getElementById('start-daily')!.onclick = () => showHordeCommanders(true);
 document.getElementById('horde-retry')!.onclick = () => showHordeCommanders(!!dailyDay);
 function startBattle(next: GameState) {
-  choosingMap = false;
+  choosingMap = false; tutorial = null;
   recording.reset(); recordingFailed = false; queuedCharge = null;
   announcedWinner = null; waveSettled = false;
   battleSound.cue('ready');
@@ -1354,6 +1527,7 @@ function beginAnimation(before: GameState, after: GameState, attack?: AttackResu
   const remote = online ? before.currentPlayer !== online.seat : solo && before.currentPlayer === 2;
   if (attack || remote) maneuverHistory = [];
   else maneuverHistory.push(before);
+  if (tutorial && attack) tutorial.attacks.push(attack);
   const event = battleEvent(before, after, attack);
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
   state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
@@ -1370,9 +1544,10 @@ function beginAnimation(before: GameState, after: GameState, attack?: AttackResu
 async function runComputer() {
   computerRunning = true;
   try {
-    for (let i = 0; i < 40 && state.phase === 'playing' && state.currentPlayer === 2; i++) {
+    for (let i = 0; i < 40 && !tutorial && state.phase === 'playing' && state.currentPlayer === 2; i++) {
       setFeedback({ title: 'Red army · planning', summary: 'The enemy commander is choosing an action.', reasons: [], tags: [] });
       await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
+      if (tutorial) break;
       const before = state;
       // Daily runs share one board, so they always face the Hard opponent.
       const next = computerStep(state, dailyDay ? 'veteran' : (document.getElementById('difficulty') as HTMLSelectElement).value as AIDifficulty);
@@ -1381,7 +1556,7 @@ async function runComputer() {
       draw();
       await animationEnd();
     }
-    if (state.phase === 'playing') {
+    if (state.phase === 'playing' && !tutorial) {
       state = recordedHandoff(recordedEndTurn(state));
       battleSound.cue('turn');
       clearSelection();
@@ -1452,6 +1627,11 @@ function handleAction(action: GameAction) {
     // Once sending has failed, let the player go if they insist: a reload resumes from the log.
     if (online?.pending && (!online.error || !window.confirm('Your last orders have not reached the server yet. Leave anyway?'))) { draw(); return; }
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
+      if (tutorial) {
+        if (tutorial.index === TUTORIAL.length - 1) exitTutorial(state.winner === 1);
+        else startLesson(tutorial.complete ? tutorial.index + 1 : tutorial.index);
+        return;
+      }
       horde = null;
       leaveOnline();
       state = createInitialState();
@@ -1482,6 +1662,8 @@ function handleAction(action: GameAction) {
         setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] });
         draw(); return;
       }
+      const hold = tutorialHold();
+      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold)); draw(); return; }
       if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
@@ -1588,6 +1770,8 @@ function handleAction(action: GameAction) {
         }
         break;
       }
+      const hold = enemy && plannedTarget && samePos(plannedTarget, pos) ? tutorialHold() : undefined;
+      if (hold) { feedbackOverride = heldBack(hold); break; }
       const assault = enemy && plannedTarget && samePos(plannedTarget, pos) ? planAssault(pos) : null;
       if (enemy && plannedTarget && samePos(plannedTarget, pos) && !assault) {
         feedbackOverride = { title: 'Choose attackers first', summary: 'Tap marked regiments to add them to the assault, then tap the target again.', reasons: [], tags: [] };
@@ -1666,6 +1850,12 @@ function handleAction(action: GameAction) {
     case 'endTurn': {
       battleSound.cue('turn');
       maneuverHistory = [];
+      if (tutorial) {
+        // Red holds still in drills, so the turn comes straight back with fresh orders.
+        state = passEnemyTurn(state);
+        clearSelection(); computeSquarePreviews(); draw();
+        return;
+      }
       state = recordedEndTurn(state);
       clearSelection();
       if (online) { state = recordedHandoff(state); sendOnlineTurn(); }
@@ -1674,6 +1864,7 @@ function handleAction(action: GameAction) {
     }
 
     case 'retreat': {
+      if (tutorial) { exitTutorial(); return; }
       if (!window.confirm('Concede this battle?')) break;
       const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
       state = { ...state, phase: 'game-over', winner };
@@ -1745,7 +1936,8 @@ function endTurnSuggested(): boolean {
 let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null = null;
 /** Auto end turn: once nothing is left to order, end the turn after a short pause; any new order or undo restarts it. */
 function scheduleAutoEnd() {
-  const idle = settings.autoEndTurn && endTurnSuggested() && !regimentEntries().some(entry => availableOrders(entry).length);
+  // Drills teach ending the turn by hand, so auto end turn waits for real battles.
+  const idle = settings.autoEndTurn && !tutorial && endTurnSuggested() && !regimentEntries().some(entry => availableOrders(entry).length);
   if (idle && autoEnd?.state === state) return;
   if (autoEnd) { clearTimeout(autoEnd.timer); autoEnd = null; }
   if (!idle) return;
@@ -1774,6 +1966,7 @@ function needsAnimation(): boolean {
   if (validMoves.length > 0 || validAttacks.length > 0) return true;
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') return true;
   if (state.phase === 'game-over') return true;
+  if (tutorial) return true; // The coach's markers pulse.
   return false;
 }
 
@@ -1849,7 +2042,14 @@ function draw(syncControls = true) {
       rankedNote.title = note.text;
       rankedNote.className = note.tone ? `ranked-${note.tone}` : '';
     }
-    (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay;
+    (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay || !!tutorial;
+    const badge = document.getElementById('tutorial-badge')!, progress = tutorialProgress();
+    badge.hidden = tutorialSeen();
+    badge.textContent = progress ? `Continue · drill ${progress + 1}` : 'New? Start here';
+    document.getElementById('start-tutorial')!.classList.toggle('suggested', !tutorialSeen());
+    // Mid-battle the tutorial would abandon the battle, so How to play only offers it from the menu.
+    document.getElementById('help-tutorial-row')!.hidden = state.phase !== 'scenario-select' && !tutorial;
+    updateCoach();
     document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
     speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
     undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
@@ -1900,7 +2100,7 @@ draw();
 // Canvas text does not wait for web fonts, so repaint once they arrive.
 void document.fonts?.ready.then(() => draw());
 
-void loadArt().then(() => draw());
+void loadArt().then(() => { draw(); if (briefing.open) showBriefing(); });
 void rankedMenu.check();
 // Coming back to the app is when an opponent's move is most likely to be waiting.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) void rankedMenu.check(); });
