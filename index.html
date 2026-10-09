@@ -41,7 +41,7 @@
     #regiment-list button[aria-pressed="true"] { border: 2px solid #78f3ff; background: #14404b; color: #fff; }
     #army-overview { font-size: 12px; line-height: 18px; color: #bfccb8; white-space: nowrap; overflow-x: auto; }
     #command-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #command-panel { height: 218px; grid-template-rows: 16px 18px 30px 19px 30px 30px 28px; }
+    #command-panel { height: 220px; grid-template-rows: 18px 18px 30px 19px 30px 30px 28px; }
     #attack-breakdown { font: 11px/15px ui-monospace, monospace; color: #f0d79d; overflow-y: auto; }
     #attack-breakdown[hidden] { display: block !important; visibility: hidden; }
     body.choosing #command-panel { display: none; }
@@ -82,7 +82,7 @@
       #command-panel #army-overview, #command-panel #tactical-tags, #command-panel #attack-breakdown, #command-panel #regiment-list,
       #command-panel #inspect, #command-panel #battle-log { display: none !important; }
       #command-title { font-size: 12px; }
-      #battle-hint { max-height: 30px; }
+      #battle-hint { max-height: 30px; font-size: 12px; line-height: 15px; }
       #command-actions { min-height: 30px; }
       #command-actions button { font-size: 13px; padding: 5px 10px; }
       #toggle-commands { margin-left: auto; }
@@ -495,9 +495,10 @@
       #tutorial-coach { padding: 7px 10px; gap: 4px; }
       #coach-title { font-size: 15px; line-height: 19px; }
       #coach-tip { font-size: 13px; line-height: 17px; }
-      #coach-task { font-size: 14px; line-height: 18px; }
-      .coach-actions button { padding: 4px 9px; font-size: 13px; }
-      #coach-exit { width: 28px; height: 28px; }
+      /* The coach box has a fixed height here, so the actionable line goes first and the tip scrolls under it. */
+      #coach-task { order: -1; font-size: 14px; line-height: 18px; }
+      .coach-actions button { padding: 4px 8px; font-size: 12px; }
+      #coach-exit { width: 24px; height: 24px; }
       .tutorial-progress li { width: 6px; height: 6px; }
     }
     @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }

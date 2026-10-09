@@ -203,11 +203,13 @@ export function render(
     ctx.fill();
     ctx.strokeStyle = '#cbb27c80'; ctx.lineWidth = 1; ctx.stroke();
 
-    ctx.font = themeFont(16, 'bold');
+    // Scale with the panel so narrow screens keep a margin around the text.
+    const hintSize = Math.min(16, panelW / 18.5);
+    ctx.font = themeFont(hintSize, 'bold');
     drawTextWithShadow(ctx, 'Tap a regiment in your reserve', gridCenterX, gridCenterY - 12, COLORS.text);
-    ctx.font = themeFont(14);
+    ctx.font = themeFont(hintSize - 2);
     ctx.fillStyle = COLORS.textMuted;
-    ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 14);
+    ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 14, panelW - 16);
 
     ctx.restore();
   }
@@ -385,7 +387,11 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
-    const fontSize = Math.max(9, Math.min(11, cellSize / 10));
+    // Shrink to 9px before letting fillText squeeze a long line.
+    let fontSize = Math.max(9, Math.min(11, cellSize / 10));
+    ctx.font = monoFont(fontSize, 'bold');
+    const widest = Math.max(...lines.map(line => ctx.measureText(line).width));
+    if (widest > cellSize - 10) fontSize = Math.max(9, fontSize * (cellSize - 10) / widest);
     const h = lines.length * (fontSize + 3) + 4;
     ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
     ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
