@@ -171,10 +171,12 @@ export interface HordePlan {
   readonly army: HordeArmyId;
   readonly terrain: TerrainMap;
   readonly forced?: boolean;
+  readonly objective?: 'hold';
 }
 
 /** The run ends in victory once this wave is cleared. */
 export const HORDE_FINAL_WAVE = 10;
+export const HORDE_HOLD_TURNS = 5;
 export const isFinalWave = (run: HordeRun) => run.wave >= HORDE_FINAL_WAVE;
 
 /** The final wave brings extra regiments, all of them Veterans. */
@@ -286,7 +288,8 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
   const second = armies[Math.floor(random() * armies.length)]!;
   const march = (forced: boolean) => forced && forcedMarchRegiments(run.wave) ? { forced: true } : {};
   return [
-    { army: first, terrain: randomTerrain({ symmetric: false }, random), ...march(isFinalWave(run)) },
+    { army: first, terrain: randomTerrain({ symmetric: false }, random), ...march(isFinalWave(run)),
+      ...([3, 6, 9].includes(run.wave) ? { objective: 'hold' as const } : {}) },
     { army: second, terrain: randomTerrain({ symmetric: false }, random), ...march(random() < 0.5 || isFinalWave(run)) },
   ];
 }
@@ -312,6 +315,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...marshal === 'hammer' ? { 2: OPENING_BARRAGE_ORDERS } : {} };
   const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' ? [2 as const] : []];
   return { ...state, p1Reserve: run.army.map(rested),
+    ...(plan.objective === 'hold' ? { holdTurns: HORDE_HOLD_TURNS } : {}),
     // Blue opens the battle, so its first turn already carries the extra orders.
     ...(Object.keys(extraOrders).length ? { extraOrders } : {}),
     ...(Object.keys(openingOrders).length ? { openingOrders } : {}),

@@ -38,3 +38,20 @@ test('victory reason distinguishes capture, elimination and surrender', () => {
   expect(victoryReason({ ...field([[0, 0, own]]), winner: 1 })).toContain('eliminated');
   expect(victoryReason({ ...field([[0, 0, own], [0, 3, enemy]]), winner: 1 })).toContain('conceded');
 });
+
+test('assault highlights count actual health removed, not overkill, and include surviving reserve veterans', async () => {
+  const { assaultHighlight, battleHighlights } = await import('../battle-summary');
+  const { attackSquare } = await import('../actions');
+  const attacker = createUnit('infantry', 1, 5), defender = { ...createUnit('infantry', 2, 1), wounds: 30 };
+  const before = field([[1, 1, attacker], [1, 2, defender]]);
+  const result = attackSquare(before, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+  const highlight = assaultHighlight(before, result.attackResult);
+  expect(highlight.damage).toBe(10);
+  expect(highlight.casualties).toBe(1);
+  expect(highlight.target).toBe('B3');
+  const final = { ...result.state, p1Reserve: [{ ...createUnit('cavalry', 1, 2), experience: 2 }] };
+  expect(battleHighlights(final, highlight)).toEqual([
+    'Strongest assault: Blue army, turn 1, B3 — 10 damage, 1 figure lost.',
+    'Blue veterans survived: 1 Veteran.',
+  ]);
+});

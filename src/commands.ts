@@ -57,7 +57,7 @@ export function stateFingerprint(state: GameState): string {
   const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
   const canister = state.canister?.length ? [['canister', ...[...state.canister].sort()]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
-    ...opening, ...canister,
+    ...opening, ...canister, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -125,6 +125,7 @@ function validOrders(value: Record<string, unknown>): boolean {
 
 function validSnapshot(value: unknown): value is GameState {
   if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
+      || (value.holdTurns !== undefined && !integer(value.holdTurns, 1, 100))
       || !validOrders(value) || value.phase !== 'playing' || value.winner !== null
       || !Array.isArray(value.grid) || value.grid.length !== 4 || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
   const seen = new Set<string>();

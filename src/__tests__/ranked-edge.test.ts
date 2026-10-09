@@ -5,7 +5,7 @@ import { RULES_VERSION } from '../types';
 
 let handle: (req: Request) => Promise<Response>;
 const user = { id: '11111111-1111-1111-1111-111111111111', is_anonymous: false, identities: [{ provider: 'google' }] };
-const match = { id: 'ranked', host_player: user.id, guest_player: 'guest', ranked: true, status: 'active', turn_count: 1, last_move_at: new Date().toISOString() };
+const match = { initial_state: { rules: RULES_VERSION }, id: 'ranked', host_player: user.id, guest_player: 'guest', ranked: true, status: 'active', turn_count: 1, last_move_at: new Date().toISOString() };
 const calls: Array<Record<string, unknown>> = [];
 let fixtures: Record<string, { data: unknown; error: { code: string; message: string } | null }>;
 const db = {
@@ -172,7 +172,7 @@ test('Edge tells clients on another rules version to update; reads work on any v
   }
   expect(calls).toHaveLength(0);
   // Clients from before versioning send no version and played rules 1.
-  expect((await request({ ...turn, action: 'commit', seat: 2, commitHash: 'a'.repeat(64), rules: undefined })).status).toBe(RULES_VERSION === 1 ? 200 : 426);
+  expect((await request({ ...turn, action: 'commit', seat: 2, commitHash: 'a'.repeat(64), rules: undefined })).status).toBe(Number(RULES_VERSION) === 1 ? 200 : 426);
   fixtures['rpc:ib_ranked_leaderboard'] = { data: { players: [], you: null }, error: null };
   expect((await request({ action: 'leaderboard', rules: undefined })).status).toBe(200);
 });

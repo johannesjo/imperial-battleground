@@ -370,8 +370,7 @@ test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, chec
   // Already on the new rules (2): kept.
   await sql(`insert into public.ib_matches(id,host_player,scenario,initial_state) values('bumpee','${one}',0,'{"rules":2}');`);
   // What each rules bump ships (see DEPLOYMENT.md). Run as the migration runner: no API role at all.
-  await sql(`begin; select set_config('ib.ranked_write','on',true);
-    update public.ib_matches set status='abandoned' where status in ('open','active') and initial_state->'rules' is distinct from '2'::jsonb; commit;`);
+  await sql(`begin; ${await Bun.file('supabase/migrations/0007_hold_objective_rules.sql').text()} commit;`);
   expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id like 'bump%';`)).toBe('bumpaa:abandoned,bumpbb:abandoned,bumpcc:abandoned,bumpee:open,bumpff:abandoned');
   expect(await sql(`select count(*) from public.ib_ranked_results where match_id like 'bump%';`)).toBe('0');
   // Without the setting, the ranked write guard would refuse the migration.

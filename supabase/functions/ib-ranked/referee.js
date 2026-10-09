@@ -41,7 +41,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 1;
+var RULES_VERSION = 2;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -661,18 +661,21 @@ function endTurn(state) {
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
+  const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
+  const winner = held ? state.winner ?? checkWinCondition(state) ?? 1 : state.winner;
   return {
     ...newState,
+    winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
     maxActionPoints: orders,
     selectedSquare: null,
-    phase: "handoff",
+    phase: winner ? "game-over" : "handoff",
     turnNumber: nextTurn
   };
 }
 function confirmHandoff(state) {
-  return { ...state, phase: "playing" };
+  return state.phase === "game-over" ? state : { ...state, phase: "playing" };
 }
 function emptyResult(fromSquares, target) {
   return {
@@ -957,6 +960,7 @@ function stateFingerprint(state) {
     ...extra,
     ...opening,
     ...canister,
+    ...state.holdTurns !== undefined ? [["hold", state.holdTurns]] : [],
     state.grid.map((row) => row.map((sq) => [sq.position.col, sq.position.row, sq.terrain ?? "plain", sq.units.map(unit)])),
     state.p1Reserve.map(unit),
     state.p2Reserve.map(unit)

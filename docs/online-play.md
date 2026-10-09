@@ -160,10 +160,13 @@ out, and offline the board shows "out of reach".
 
 The day's board run is the first one started that day. When it starts, the
 client stores a record in `localStorage` (`ib-daily-record`) and updates it
-after each cleared wave. It sends the record when the run ends. If that fails,
-or the page closes mid-run, it sends it the next time Daily March opens, as long
-as the server still accepts that day. So reloading a bad run records its
-progress so far rather than granting a fresh attempt. Daily battles always use
+after each cleared wave. A separate wave checkpoint (`ib-daily-save`) preserves
+the army, seed, pending reward/route and board eligibility. Reloading resumes
+the same attempt from the start of its current wave; defeat also keeps this
+checkpoint for retry. Neither event submits or creates another attempt. The record is sent when the run ends. Failed submissions
+are retried when Daily March next opens, while the server still accepts that day.
+Old saved runs remain playable after that submission window closes. Ordinary
+Horde uses its own checkpoint (`ib-horde-save`); neither mode overwrites the other. Daily battles always use
 the Hard AI, whatever the solo setting.
 
 Limits of this client-side bookkeeping: clearing site data, using another

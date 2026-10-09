@@ -1,4 +1,4 @@
-// Daily Horde: one seeded run per UTC day for everyone, with a leaderboard of first finished runs.
+// Daily Horde: one seeded run per UTC day for everyone, with a leaderboard of first attempts.
 // See supabase/migrations/0006_horde_daily.sql and docs/online-play.md, "Daily March leaderboard".
 import { ensureAuth, getSupabaseClient, withRetry } from './online';
 import type { HordeCommanderId } from './horde';
@@ -49,7 +49,7 @@ export function parseDailyBoard(data: unknown): DailyEntry[] | null {
     .filter(entry => Number.isInteger(entry.place) && entry.place > 0 && !!entry.name);
 }
 
-export type DailyOutcome = 'recorded' | 'already' | 'offline';
+export type DailyOutcome = 'recorded' | 'already' | 'offline' | 'expired';
 
 /** Records the run unless one is already on the board for that day: 'already' when the server kept an
  *  earlier run, 'offline' when it could not be reached or refused it. Never throws. */
@@ -70,8 +70,8 @@ export async function submitDaily(day: string, commander: HordeCommanderId, wave
   }
 }
 
-/** The run that counts for a day's board, kept on the device from its first order until the server has it,
- *  so closing the page mid-run still records the waves cleared so far instead of granting a fresh attempt. */
+/** The board attempt's progress. Wave checkpoints resume it after a reload or defeat;
+ *  this record is submitted only at completion or deliberate abandonment. */
 interface DailyRecord { readonly day: string; readonly commander: HordeCommanderId; readonly waves: number; readonly lost: number }
 const RECORD_KEY = 'ib-daily-record';
 
@@ -105,7 +105,7 @@ export async function flushDailyRecord(today = dailyKey()): Promise<DailyOutcome
   const record = readRecord();
   if (!record) return null;
   const age = (Date.parse(today) - Date.parse(record.day)) / 86400000;
-  if (!(age <= 1)) { writeRecord(null); return null; }
+  if (!(age >= -1 && age <= 1)) { writeRecord(null); return 'expired'; }
   const outcome = await submitDaily(record.day, record.commander, record.waves, record.lost);
   if (outcome !== 'offline' && readRecord()?.day === record.day) writeRecord(null);
   return outcome;

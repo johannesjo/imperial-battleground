@@ -182,20 +182,23 @@ export function endTurn(state: GameState): GameState {
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
 
+  const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
+  const winner = held ? (state.winner ?? checkWinCondition(state) ?? 1) : state.winner;
   return {
     ...newState,
+    winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
     maxActionPoints: orders,
     selectedSquare: null,
-    phase: 'handoff',
+    phase: winner ? 'game-over' : 'handoff',
     turnNumber: nextTurn,
   };
 }
 
 /** Confirm the handoff screen and resume play. */
 export function confirmHandoff(state: GameState): GameState {
-  return { ...state, phase: 'playing' };
+  return state.phase === 'game-over' ? state : { ...state, phase: 'playing' };
 }
 
 function emptyResult(fromSquares: Position[], target: Position): AttackResult {
