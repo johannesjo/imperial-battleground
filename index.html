@@ -78,6 +78,8 @@
       .mobile-only { display: block; }
       #options-menu { display: none; position: fixed; right: calc(8px + var(--sar)); top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
+      /* The open menu sits above the floating tutorial coach. */
+      header.options-open { z-index: 4; }
       #command-panel { position: fixed; top: var(--sat); left: var(--sal); right: var(--sar); width: auto; z-index: 2; height: 96px; max-width: none;
         border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 5px 52px 5px 10px; grid-template-rows: 18px 30px 30px; gap: 3px; }
       #command-panel #army-overview, #command-panel #tactical-tags, #command-panel #attack-breakdown, #command-panel #regiment-list,
@@ -225,12 +227,12 @@
     @media (max-height: 540px) { html, body { overflow: auto; } }
     @media (max-height: 540px) and (orientation: portrait) { #stage { min-height: 440px; } }
     /* Landscape phones: the battlefield fills the height on the left; coach and orders stack in a column on the right.
-       Keep in step with LANDSCAPE_PHONE_QUERY in main.ts. */
+       Keep in step with LANDSCAPE_PHONE_QUERY in renderer.ts. */
     @media (orientation: landscape) and (max-height: 540px) {
       body:not(.choosing) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 36vw, 310px); grid-template-rows: 0 minmax(0, 1fr); overflow: hidden; }
       body:not(.choosing) header { grid-column: 1 / -1; margin-bottom: 0; }
       body:not(.choosing) #stage { grid-row: 2; grid-column: 1; height: 100%; min-height: 0; max-width: none; }
-      body:not(.choosing) #command-panel { position: static; grid-row: 2; grid-column: 2; height: 100%; max-width: none; padding: 10px 12px;
+      body:not(.choosing) #command-panel { position: static; grid-row: 2; grid-column: 2; height: 100%; width: 100%; min-width: 0; max-width: none; margin: 0; padding: 10px 12px;
         display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-bottom: 0; border-left: 1px solid #c9b17a45; }
       #command-panel > :is(#command-title, #battle-hint, #ranked-match-note) { flex-shrink: 0; }
       #battle-hint { max-height: none; }
@@ -239,6 +241,10 @@
       #command-actions #toggle-options, #command-actions #toggle-commands { position: static; height: 36px; width: 40px; }
       #toggle-commands { margin-left: auto; }
       body.commands-open #command-panel { max-height: none; box-shadow: none; }
+      #command-panel > * { min-width: 0; }
+      /* Handoff screens hide the orders: give their column back to the battlefield. */
+      body.panel-hidden:not(.choosing) { grid-template-columns: minmax(0, 1fr) 0; }
+      body.panel-hidden #command-panel { display: none; }
       #command-panel > #tutorial-coach { padding: 10px; gap: 6px; }
       #command-panel > #tutorial-coach #coach-title { font-size: 15px; line-height: 20px; }
       #command-panel > #tutorial-coach #coach-tip { font-size: 12px; line-height: 16px; }

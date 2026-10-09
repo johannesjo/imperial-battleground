@@ -21,7 +21,7 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, isGuard, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
-import { battleButtons, upperStrip, setCoachFocus, setPrimaryAction, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
+import { LANDSCAPE_PHONE_QUERY, battleButtons, upperStrip, setCoachFocus, setPrimaryAction, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { assaultVerb, GRID_COLS, SCENARIOS } from './types';
@@ -516,7 +516,10 @@ const optionsToggle = document.getElementById('toggle-options')!;
 optionsToggle.onclick = () => {
   const open = document.querySelector('header')!.classList.toggle('options-open');
   optionsToggle.setAttribute('aria-expanded', String(open));
-  if (rc.mobile) document.getElementById('options-menu')!.style.top = `${optionsToggle.getBoundingClientRect().bottom + 6}px`;
+  const menu = document.getElementById('options-menu')!, toggle = optionsToggle.getBoundingClientRect();
+  // Landscape phones keep the toggle at the foot of the side column: open upwards from there.
+  if (rc.mobile && landscapePhone.matches) Object.assign(menu.style, { top: 'auto', bottom: `${window.innerHeight - toggle.top + 6}px` });
+  else if (rc.mobile) Object.assign(menu.style, { top: `${toggle.bottom + 6}px`, bottom: '' });
 };
 
 document.addEventListener('pointerdown', event => {
@@ -714,7 +717,8 @@ function updateCoach() {
   }
 }
 // Desktop and landscape phones have a side column for the coach; portrait phones float it over the board.
-const dockedPanel = window.matchMedia('(min-width: 900px) and (min-height: 600px), (orientation: landscape) and (max-height: 540px)');
+const dockedPanel = window.matchMedia(`(min-width: 900px) and (min-height: 600px), ${LANDSCAPE_PHONE_QUERY}`);
+const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY);
 function startTutorialFromMenu() {
   startLesson(tutorialSeen() ? 0 : tutorialProgress());
 }
@@ -2199,6 +2203,7 @@ function draw(syncControls = true) {
     undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || (!cancelSlot && !maneuverHistory.length);
     scheduleAutoEnd();
     commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
+    document.body.classList.toggle('panel-hidden', commandPanel.style.visibility === 'hidden');
   }
   if (activeAnimation && state.phase !== 'deployment') {
     const t = animationProgress();

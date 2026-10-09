@@ -52,8 +52,10 @@ export interface RenderContext {
   buttonBarHeight: number;
 }
 
+/** Phones held sideways; matches the landscape layout in index.html. */
+export const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 540px)';
 /** Phones in either orientation; matches the phone layout in index.html. */
-export const PHONE_QUERY = '(max-width: 899px), (orientation: landscape) and (max-height: 540px)';
+export const PHONE_QUERY = `(max-width: 899px), ${LANDSCAPE_PHONE_QUERY}`;
 
 export function createRenderContext(canvas: HTMLCanvasElement, deployment = false): RenderContext {
   const ctx = canvas.getContext('2d')!;
@@ -65,7 +67,7 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
 
   const mobile = window.matchMedia(PHONE_QUERY).matches;
   // Landscape phones have little height: slimmer bars and reserve strips leave room for the battlefield.
-  const short = mobile && h < 560;
+  const short = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
   const statusBarHeight = short ? 22 : mobile ? 28 : 36;
   const buttonBarHeight = short ? 46 : 48;
   // Taller reserve strips on phones keep two-row reserves from shrinking into specks.
