@@ -169,6 +169,8 @@ export function render(
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
+  // The tutorial outline goes under the forecast labels so it never hides their numbers.
+  if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
   for (const [key, preview] of squarePreviews) {
     const [col, row] = key.split(',').map(Number);
     if (plannedTarget && (col !== plannedTarget.col || row !== plannedTarget.row)) continue;
@@ -180,7 +182,6 @@ export function render(
 
 
   if (animation?.attack) renderBattleEffects(rc, animation, animationProgress, gridTop, flipped, poses);
-  if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
 
   // Deployment hint when board is empty and current player has reserve units
   const currentReserve = state.currentPlayer === 1 ? state.p1Reserve : state.p2Reserve;
@@ -1100,19 +1101,20 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
   const readyLabel = 'ORDERS GIVEN · END TURN  →';
   const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
     : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
-  ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
+  // The max widths squeeze a label slightly on the narrowest phones instead of letting it run past its button.
+  ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2, buttons.endWidth - 12);
   ctx.globalAlpha = locked ? 0.55 : 1;
   if (buttons.quickWidth) {
     ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
     ctx.strokeStyle = '#b7bf8e80'; ctx.lineWidth = 1;
     ctx.strokeRect(buttons.quickX + 0.5, buttons.y + 0.5, buttons.quickWidth - 1, buttons.height - 1);
     ctx.fillStyle = '#e9dfc6'; ctx.font = monoFont(10);
-    ctx.fillText('Quick formation', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2);
+    ctx.fillText('Quick formation', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2, buttons.quickWidth - 10);
   }
   ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
   ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? 'RESET' : coachFocus?.exitLabel ? 'EXIT' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2);
+  ctx.fillText(state.phase === 'deployment' ? 'RESET' : coachFocus?.exitLabel ? 'EXIT' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2, 70);
   ctx.restore();
 }
 
