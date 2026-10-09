@@ -499,7 +499,22 @@
       #coach-task { order: -1; font-size: 14px; line-height: 18px; }
       .coach-actions button { padding: 4px 8px; font-size: 12px; }
       #coach-exit { width: 24px; height: 24px; }
-      .tutorial-progress li { width: 6px; height: 6px; }
+      /* One header row holds the step, title and every button, leaving the fixed-height box's room to the text. */
+      #tutorial-coach { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 6px; row-gap: 5px; }
+      #tutorial-coach > :is(.coach-head, .coach-actions) { display: contents; }
+      #coach-step { grid-area: 1 / 1; }
+      #coach-title { grid-area: 1 / 2; }
+      #coach-progress { display: none; }
+      #coach-restart { grid-area: 1 / 3; }
+      #coach-next { grid-area: 1 / 4; margin-left: 0; }
+      #coach-exit { grid-area: 1 / 5; margin-left: 0; }
+      /* Text that runs past the box fades out, hinting that it scrolls. */
+      #coach-body { grid-area: 2 / 1 / 3 / -1; align-self: stretch; padding-bottom: 8px;
+        -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
+    }
+    @media (max-width: 360px) {
+      #coach-restart { font-size: 0; }
+      #coach-restart::before { content: '↺' / ''; font-size: 16px; line-height: 1; }
     }
     @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }
     [hidden] { display: none !important; }

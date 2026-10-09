@@ -387,17 +387,20 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
-    // Shrink to 9px before letting fillText squeeze a long line.
+    // Lines far too wide for the tile split at their separators; the rest shrink to 9px before fillText squeezes them.
     let fontSize = Math.max(9, Math.min(11, cellSize / 10));
     ctx.font = monoFont(fontSize, 'bold');
-    const widest = Math.max(...lines.map(line => ctx.measureText(line).width));
-    if (widest > cellSize - 10) fontSize = Math.max(9, fontSize * (cellSize - 10) / widest);
-    const h = lines.length * (fontSize + 3) + 4;
+    const limit = cellSize - 10;
+    const fits = (line: string) => ctx.measureText(line).width * 9 / fontSize <= limit * 1.15;
+    const rows = lines.flatMap((line, i) => (fits(line) ? [line] : line.split(' · ')).map(text => ({ text, headline: i === 0 })));
+    const widest = Math.max(...rows.map(row => ctx.measureText(row.text).width));
+    if (widest > limit) fontSize = Math.max(9, fontSize * limit / widest);
+    const h = rows.length * (fontSize + 3) + 4;
     ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
     ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    lines.forEach((line, i) => {
-      ctx.fillStyle = i === 0 ? '#fff1ca' : '#ddc898';
-      ctx.fillText(line, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), cellSize - 10);
+    rows.forEach((row, i) => {
+      ctx.fillStyle = row.headline ? '#fff1ca' : '#ddc898';
+      ctx.fillText(row.text, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), limit);
     });
   } else if (preview.type === 'selected') {
     const lineShots = preview.lineShots ?? 0;
