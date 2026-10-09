@@ -69,7 +69,8 @@
     body.deploying #next-ready { display: none; }
     .mobile-only, .button-icon { display: none; }
     #options-menu { display: contents; }
-    @media (max-width: 899px) {
+    /* Phones: portrait, and landscape too (short screens up to ~930px wide). Keep in step with PHONE_QUERY in renderer.ts. */
+    @media (max-width: 899px), (orientation: landscape) and (max-height: 599px) {
       body { height: 100dvh; }
       body:not(.choosing) header { height: 0; padding: 0; border: 0; margin-bottom: 44px; }
       #command-actions #quick-formation { display: none !important; }
@@ -78,6 +79,8 @@
       .mobile-only { display: block; }
       #options-menu { display: none; position: fixed; right: calc(8px + var(--sar)); top: 42px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; padding: 8px; gap: 6px; background: #101a17; border: 1px solid #827c5180; box-shadow: 0 6px 20px #0008; }
       header.options-open #options-menu { display: flex; }
+      /* The open menu sits above the floating tutorial coach. */
+      header.options-open { z-index: 4; }
       #command-panel { position: fixed; top: var(--sat); left: var(--sal); right: var(--sar); width: auto; z-index: 2; height: 44px; max-width: none;
         border-top: 0; border-bottom: 1px solid #c9b17a45; padding: 7px 88px 7px 10px; display: flex; align-items: center; }
       /* Collapsed, the bar is one row of orders; the title and hint only pop up as a note below it. */
@@ -97,10 +100,12 @@
       #command-actions { min-height: 30px; flex: 1; min-width: 0; align-items: center; scrollbar-width: none; }
       #command-actions button { font-size: 11px; padding: 5px 10px; }
       #toggle-commands { margin-left: auto; }
-      body:not(.commands-open) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
-      body:not(.commands-open) #command-actions:has(#confirm-move:not([hidden])) #next-ready,
+      body:not(.commands-open):not(.primary-action) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
+      body:not(.commands-open):not(.primary-action) #command-actions:has(#confirm-move:not([hidden])) #next-ready,
       body:not(.commands-open) #command-actions:has(#form-square:not([hidden])) #next-ready { display: none; }
       #form-square .square-hint { display: none; }
+      /* Phones carry out a lined-up attack or move with the big button under the thumb, and cancel it beside that. */
+      body.primary-action :is(#launch-attack, #confirm-move, #cancel-selection) { display: none !important; }
       #undo { position: fixed; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 0; background: #203329; border-color: #9ea77980; }
       #undo .button-label { display: none; }
       .button-icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -230,7 +235,44 @@
       #horde-result { padding: 0; }
       #horde-score { font-size: 42px; }
     }
-    @media (max-height: 540px) { html, body { overflow: auto; } #stage { min-height: 440px; } }
+    @media (max-height: 540px) { html, body { overflow: auto; } }
+    @media (max-height: 540px) and (orientation: portrait) { #stage { min-height: 440px; } }
+    /* Landscape phones: the battlefield fills the height on the left; coach and orders stack in a column on the right.
+       Keep in step with LANDSCAPE_PHONE_QUERY in renderer.ts. */
+    @media (orientation: landscape) and (max-height: 599px) {
+      /* The map choice fits the screen: no scrolling past the cards. */
+      html body.choosing #stage { min-height: 0; }
+      body:not(.choosing) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 36vw, 310px); grid-template-rows: 0 minmax(0, 1fr); overflow: hidden; }
+      body:not(.choosing) header { grid-column: 1 / -1; margin-bottom: 0; }
+      body:not(.choosing) #stage { grid-row: 2; grid-column: 1; height: 100%; min-height: 0; max-width: none; }
+      body:not(.choosing) #command-panel { position: static; grid-row: 2; grid-column: 2; height: 100%; width: 100%; min-width: 0; max-width: none; margin: 0; padding: 10px 12px;
+        display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-bottom: 0; border-left: 1px solid #c9b17a45; }
+      #command-panel > :is(#command-title, #battle-hint, #ranked-match-note) { flex-shrink: 0; }
+      #battle-hint { max-height: none; }
+      #command-actions { flex-wrap: wrap; flex-shrink: 0; margin-top: auto; padding-right: 0; }
+      #command-actions button { font-size: 12px; padding: 8px 10px; min-height: 36px; }
+      #command-actions #toggle-options, #command-actions #toggle-commands { position: static; height: 36px; width: 40px; }
+      #toggle-commands { margin-left: auto; }
+      body.commands-open #command-panel { max-height: none; box-shadow: none; }
+      #command-panel > * { min-width: 0; }
+      /* Handoff screens hide the orders: give their column back to the battlefield. */
+      body.panel-hidden:not(.choosing) { grid-template-columns: minmax(0, 1fr) 0; }
+      body.panel-hidden #command-panel { display: none; }
+      /* The one-row phone bar and its pop-up note don't apply here: the column has room for both, in place. */
+      body:not(.choosing) #command-panel { align-items: stretch; }
+      #command-actions { flex: 0 0 auto; }
+      html body:not(.commands-open) #command-panel > #tutorial-coach:not([hidden]) { display: flex !important; }
+      html body:not(.commands-open):not(.choosing) #battle-note { display: flex; flex-direction: column; gap: 4px; position: static; flex-shrink: 0;
+        margin: 0; padding: 0; max-width: none; background: none; border: 0; box-shadow: none; animation: none; cursor: default; }
+      html body.in-tutorial:not(.commands-open):not(.choosing) #battle-note { display: none; }
+      #command-panel > #tutorial-coach { padding: 10px; gap: 6px; }
+      #command-panel > #tutorial-coach #coach-title { font-size: 15px; line-height: 20px; }
+      #command-panel > #tutorial-coach #coach-tip { font-size: 13px; line-height: 18px; }
+      #command-panel > #tutorial-coach #coach-task { font-size: 14px; line-height: 19px; }
+      /* Short columns: the next step comes first, the rule below it. */
+      #command-panel > #tutorial-coach #coach-task { order: -1; }
+      body.in-tutorial #command-panel > #command-actions { position: static; margin-bottom: 0; padding: 0; box-shadow: none; }
+    }
     /* Brass, ink and parchment: shared chrome for the campaign and battlefield. */
     :root { color-scheme: dark; --brass: #cfb377; --edge: #c9b17a38; }
     body { background: #0c1414; color: #eee5cf; }
@@ -286,6 +328,7 @@
     #play-menu > * { animation: menu-rise .5s cubic-bezier(.2, .7, .2, 1) both; }
     #play-menu > :nth-child(2) { animation-delay: .05s; } #play-menu > :nth-child(3) { animation-delay: .1s; }
     #play-menu > :nth-child(4) { animation-delay: .15s; } #play-menu > :nth-child(5) { animation-delay: .2s; } #play-menu > :nth-child(6) { animation-delay: .25s; }
+    #play-menu > :nth-child(n + 7) { animation-delay: .3s; }
     @keyframes menu-rise { from { opacity: 0; transform: translateY(10px); } }
     .menu-hero { display: flex; justify-content: center; align-items: flex-end; gap: 4px; height: 150px; margin-bottom: 4px; }
     /* Cavalry officers cropped from the painted troop atlas (3×2 grid); radial masks blend its dark backdrop into the menu. */
@@ -294,9 +337,12 @@
     .hero-rider.blue { background-position: 50% 0; transform: scaleX(-1); }
     .hero-rider.red { background-position: 50% 100%; }
     .hero-crest { align-self: center; flex-shrink: 0; width: 28px; height: 28px; fill: none; stroke: var(--brass); stroke-width: 1.6; stroke-linecap: round; opacity: .85; filter: drop-shadow(0 0 8px #cfb37799); }
-    #play-menu h1 { font: 700 clamp(28px, 6vw, 44px) Cinzel, serif; color: #eed6a1; letter-spacing: .5px; text-shadow: 0 2px 24px #0009; margin-bottom: 8px; }
-    .menu-tagline { color: #aeb7a6; margin: 0 auto 26px; font-size: 13px; }
-    .menu-tagline::before, .menu-tagline::after { content: '◆'; color: #cfb37766; font-size: 8px; vertical-align: middle; margin: 0 10px; }
+    .menu-kicker { font: 700 11px "Fira Code", "Cascadia Code", Consolas, monospace; letter-spacing: 3px; text-transform: uppercase; color: #c8b786; margin-bottom: 10px; }
+    /* Engraved two-line logo: a towering IMPERIAL over a smaller brass BATTLEGROUND. */
+    .menu-logo { line-height: 1; text-shadow: 0 3px 0 #081311, 0 2px 24px #0009; margin-bottom: 14px; }
+    .menu-logo span { display: block; font: 700 clamp(46px, 13vw, 86px) Cinzel, serif; color: #f6e9c5; letter-spacing: 1px; }
+    .menu-logo span + span { font-size: clamp(22px, 6vw, 36px); color: #d8bd80; letter-spacing: 2px; margin-top: 4px; }
+    .menu-rule { width: min(440px, 80%); height: 1px; margin: 0 auto 26px; background: linear-gradient(90deg, transparent, #cfb377cc, transparent); }
     .mode-card { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; text-align: left; border-radius: 6px; }
     .mode-icon { flex-shrink: 0; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: #d9c28c; }
     .mode-text { min-width: 0; flex: 1; }
@@ -335,8 +381,7 @@
       #play-menu { padding: 16px 16px 20px; }
       .menu-hero { height: 110px; }
       .hero-rider { width: 124px; height: 110px; }
-      .menu-tagline { margin-bottom: 20px; }
-      .menu-tagline::before, .menu-tagline::after { display: none; }
+      .menu-rule { margin-bottom: 20px; }
       .mode-card.featured { padding: 14px 16px; }
       .mode-card.featured .mode-text strong { font-size: 19px; }
       .mode-badge { position: absolute; top: -9px; right: 10px; font-size: 10px; padding: 3px 8px; border: 1px solid #edd6a0; }
@@ -347,7 +392,8 @@
     @media (max-height: 520px) {
       .menu-hero { display: none; }
       #play-menu { padding-top: 14px; }
-      .menu-tagline { margin-bottom: 14px; }
+      .menu-logo span { font-size: 44px; } .menu-logo span + span { font-size: 22px; }
+      .menu-rule { margin-bottom: 14px; }
       .mode-card.featured { min-height: 64px; margin-bottom: 8px; }
       .mode-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
       .menu-footer { margin-top: 12px; }
@@ -458,7 +504,7 @@
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
     #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; overflow: hidden;
       background: linear-gradient(160deg, #2b3c2ff5, #142019f5); border: 1px solid #c9b17a; border-radius: 8px; box-shadow: 0 8px 30px #0009, inset 0 1px 0 #f3dfae22; }
-    #command-panel > #tutorial-coach { position: static; flex-shrink: 0; gap: 8px; padding: 12px; }
+    #command-panel > #tutorial-coach { position: relative; flex-shrink: 0; gap: 8px; padding: 12px; }
     body.in-tutorial #regiment-list { min-height: 92px; }
     /* The coach names these buttons, so they stay in view while the panel above them scrolls. */
     body.in-tutorial #command-panel > #command-actions { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding: 10px 0 24px; background: #111c19; box-shadow: 0 -10px 16px #111c19; }
@@ -478,16 +524,21 @@
     #coach-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
     #coach-tip { font-size: 15px; line-height: 21px; color: #d8c38f; }
     #coach-task { font-size: 16px; line-height: 22px; font-weight: 600; color: #f1e8d0; }
+    /* Floating over the board the coach has little height: the next step comes first, the rule may scroll. */
+    body > #tutorial-coach #coach-task { order: -1; }
     #command-panel > #tutorial-coach #coach-tip { font-size: 15px; line-height: 22px; }
     #command-panel > #tutorial-coach #coach-task { font-size: 16px; line-height: 23px; }
     #tutorial-coach.done #coach-task { color: #cfeab8; }
-    #tutorial-coach.done #coach-task::before { content: '✓ '; font-weight: 700; color: #a9d68c; }
+    #tutorial-coach.done #coach-task::before { content: '★ '; font-weight: 700; color: #ffd36e; }
     #tutorial-coach.celebrate { animation: coach-cheer .9s ease-out; }
+    /* A glint of light sweeps across the coach when a drill is won. */
+    #tutorial-coach.celebrate::after { content: ''; position: absolute; inset: 0; pointer-events: none; transform: translateX(-100%);
+      background: linear-gradient(105deg, transparent 35%, #ffe9b54d 50%, transparent 65%); animation: coach-glint .9s ease-out; }
+    @keyframes coach-glint { to { transform: translateX(100%); } }
     @keyframes coach-cheer { 0% { box-shadow: 0 0 0 0 #ffd36eaa, 0 8px 30px #0009; border-color: #ffe1a0; } 100% { box-shadow: 0 0 0 18px #ffd36e00, 0 8px 30px #0009; } }
     .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .coach-actions button { padding: 7px 12px; font-size: 14px; border-radius: 4px; }
     #coach-next, #complete-battle { margin-left: auto; font-weight: 700; }
-    #coach-next.more::after { content: ' →'; content: ' →' / ''; }
     #complete-battle { background: linear-gradient(#ead6a1, #c4a96c); color: #18221b; border-color: #edd6a0; }
     #complete-battle:hover { background: #f3e2b4; }
     .coach-pulse { animation: coach-pulse 1.4s ease-in-out infinite; }
@@ -528,24 +579,16 @@
         -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
       body > #tutorial-coach:not(.side) #coach-body:focus-visible { -webkit-mask-image: none; mask-image: none; }
     }
-    /* Landscape phones leave the floating coach little height, so it takes the phone text sizes too. */
-    @media (max-height: 500px) {
-      body > #tutorial-coach:not(.side) #coach-title { font-size: 15px; line-height: 19px; }
-      body > #tutorial-coach:not(.side) #coach-tip { font-size: 13px; line-height: 17px; }
-      body > #tutorial-coach:not(.side) #coach-task { font-size: 14px; line-height: 18px; }
-    }
-    /* The header row follows the coach's own width: a narrow box (small phones, landscape phones beside
-       a wide board, mid-width windows) shows Restart as an icon and drops the Skip arrow, and the
-       narrowest also drops the step count, so the title and the exit button keep their room. */
+    /* The header row follows the coach's own width: a narrow box (small phones, mid-width windows) shows
+       Restart as an icon, and the narrowest also drops the step count, so the title and the exit button keep their room. */
     @container (max-width: 345px) {
       #tutorial-coach #coach-restart { font-size: 0; }
       #coach-restart::before { content: '↺'; content: '↺' / ''; font-size: 16px; line-height: 1; }
-      #coach-next.more::after { content: none; }
     }
     @container (max-width: 240px) {
       #coach-step { display: none; }
     }
-    @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } #tutorial-coach.celebrate::after { display: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -564,8 +607,9 @@
   </header>
   <section id="play-menu" aria-labelledby="menu-title">
     <div class="menu-hero" aria-hidden="true"><span class="hero-rider blue"></span><svg class="hero-crest" viewBox="0 0 24 24"><path d="M4 4l11 11M15 15l-2 2M15 15l2-2M16 16l4 4M20 4 9 15M9 15l2 2M9 15l-2-2M8 16l-4 4"/></svg><span class="hero-rider red"></span></div>
-    <h1 id="menu-title">Imperial Battleground</h1>
-    <p class="menu-tagline">Muskets, sabres and field guns. Capture the enemy flag.</p>
+    <p class="menu-kicker">A battle of wits &amp; will</p>
+    <h1 id="menu-title" class="menu-logo"><span>Imperial</span> <span>Battleground</span></h1>
+    <div class="menu-rule" aria-hidden="true"></div>
     <button id="start-horde" class="mode-card featured">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 3.5L16 11H5"/></svg>
       <span class="mode-text"><strong>Play Horde</strong><span>Survive 10 escalating waves · upgrade your army after every victory</span></span>
@@ -578,7 +622,7 @@
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button id="start-tutorial" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg>
-        <span class="mode-text"><strong>Tutorial</strong><span>Learn the ropes in 4 quick drills</span></span>
+        <span class="mode-text"><strong>Tutorial</strong><span>Four quick drills · about two minutes</span></span>
         <span id="tutorial-badge" class="mode-badge" hidden>New? Start here</span>
       </button>
       <button data-mode="solo" class="mode-card">
@@ -624,7 +668,7 @@
       <button id="quick-formation" hidden>Quick formation</button>
       <button id="return-reserve" hidden>To reserve</button>
       <button id="confirm-move" hidden>Move here</button>
-      <button id="launch-attack" hidden>LAUNCH ASSAULT</button>
+      <button id="launch-attack" hidden>Attack</button>
       <button id="form-square" hidden title="Uses 1 attack order. Cavalry deal 12 less damage per rider; guns deal 10 more damage per gun. Marching off breaks it.">Form square<span class="square-hint"> · cavalry −12 per rider, guns +10 per gun</span></button>
       <button id="cancel-selection" hidden>Cancel</button>
       <button id="online-invite" hidden>Invite link</button>
@@ -643,7 +687,7 @@
   </dialog>
   <dialog id="help">
     <h2>Command the field</h2>
-    <p id="help-tutorial-row"><strong>New here?</strong> Four quick drills on practice fields show you the three troop types, flanking, combined arms and taking the flag. <button id="help-tutorial">Start tutorial</button></p>
+    <p id="help-tutorial-row"><strong>New here?</strong> Four quick drills, about two minutes in all, show you the three troop types, how to gang up on a target and how to take the flag. <button id="help-tutorial">Start tutorial</button></p>
     <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat lets you retry the wave from its opening army. Runs autosave on this device. Continue restarts the current wave; upgrade and route choices are also saved. Save &amp; exit pauses a run; Abandon run, End run or concession deliberately ends it. Completing wave 10 also clears the save.</p>
     <p><strong>Commanders:</strong> each run starts by choosing one of three commanders, each with their own starting army. The Drillmaster leads musketeers, cavalry and a field gun, with musketeers drilled to +3 damage. The Cavalry General brings two cavalry regiments with +3 damage and no guns; replacements are cavalry when nothing was lost. The Master Gunner brings two canister-firing guns and no cavalry; replacements are field guns when nothing was lost. Levée en Masse brings eight one-figure musketeer regiments and a gun, and gains a conscript after every victory. The Old Guard brings Elite Guard cuirassiers and Veterans, but never receives replacements.</p>
     <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on his first turn, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings two Elite regiments. The route cards name the marshal before you choose.</p>
@@ -662,8 +706,8 @@
     <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers, deployments and squares formed until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone. Concede ends the battle as a loss; in Horde it ends the run.</p>
     <p><strong>Musketeers hold ground:</strong> move one tile or fire at an adjacent tile. <strong>Form square</strong> (1 attack order, musketeers that have not acted this turn): the musketeers face outward with bayonets. Cavalry deal 12 less damage per rider against a square formation, from any direction, but its packed ranks take +10 damage per gun. A square can still fire on later turns; marching off, advancing or breaking ends it. <strong>Cavalry exploit openings:</strong> move one tile and charge, or move two tiles without attacking. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end, or a farmhouse target, prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range 2 deals 20 damage per gun, range 1 or 3 deals 6. <strong>Bombardment:</strong> when guns deal 40 or more damage in one assault, survivors fall back after losing just one figure.</p>
     <p><strong>Hold the line:</strong> musketeers and cavalry control adjacent tiles. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
-    <p><strong>Assault:</strong> tap an enemy to target it. Regiments able to join are marked, but none are selected for you; tap the ones you want, then press Launch assault or tap the target again to commit. Cavalry one ride away can join: they ride one tile, then attack together with the rest. Your selection is never changed for you: selected regiments that cannot take part sit out, and Why / details says why. Why / details explains the exact outcome and restrictions. Mixed arms and attacking from several tiles increase damage. Alternatively, select your regiments first.</p>
-    <p><strong>Move:</strong> select a regiment, then tap green ground to preview its route, remaining attack options, and flag safety. Tap the destination again or press Move here to confirm. To move into a tile your troops already hold, tap MOVE HERE or the open ground below its regiments, then tap anywhere in that tile to confirm. Tapping a regiment there selects it instead. Select several regiments on one tile to move them together.</p>
+    <p><strong>Assault:</strong> tap an enemy to target it. Regiments able to join are marked, but none are selected for you; tap the ones you want, then press the Fire, Charge or Attack button below the board, or tap the target again, to commit. Cavalry one ride away can join: they ride one tile, then attack together with the rest. Your selection is never changed for you: selected regiments that cannot take part sit out, and Why / details says why. Why / details explains the exact outcome and restrictions. Mixed arms and attacking from several tiles increase damage. Alternatively, select your regiments first.</p>
+    <p><strong>Move:</strong> select a regiment, then tap green ground to preview its route, remaining attack options, and flag safety. Tap the destination again or press Move here below the board to confirm. To move into a tile your troops already hold, tap MOVE HERE or the open ground below its regiments, then tap anywhere in that tile to confirm. Tapping a regiment there selects it instead. Select several regiments on one tile to move them together.</p>
     <p><strong>Figures and morale:</strong> each visible musketeer, rider, or cannon with its crew is one figure, and each figure fires one shot. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two figures (one under bombardment) breaks: it falls back one tile and is shaken, unable to attack during its army's next turn (it may still move). A broken regiment with no room behind it (board edge, a full tile, the enemy, or a farmhouse its type cannot enter) is cornered: it loses one more figure instead and is shaken where it stands. Elites and musketeers garrisoning a farmhouse never break. Breaking also ends a square formation. <strong>Advance:</strong> when an assault empties the target tile, the attacking musketeers and cavalry next to it may still advance into it that turn, even after attacking (only musketeers into a farmhouse); the advance lapses at the end of your turn. Screen your artillery: unescorted guns take +4 damage per attacking musketeer or cavalry figure.</p>
     <p><strong>Deterministic combat:</strong> each figure has 40 health. Musketeers and cavalry deal 16 damage per figure. Combined arms adds +6/+10 and attacks from two/three tiles add +10/+20; a charge adds +6 to charging riders on open ground. Line damage caps at 36 before cover. Guns deal 6 / 20 / 6 damage each at ranges 1 / 2 / 3. Every attack deals its shown damage—there are no dice rolls.</p>
     <p><strong>Defence order:</strong> musketeers take damage first, then cavalry, then guns. Within a type, arrival order on the tile breaks ties. Damage spills into the next regiment only when the front regiment is destroyed. The picker marks the front regiment. Wounds persist between attacks and turns; the small wounded-figure label shows that figure's remaining health (out of 40; Horde Veterans 45, Elites 60).</p>
@@ -685,26 +729,25 @@
     </div>
     <div class="coach-actions">
       <button id="coach-restart">Restart</button>
-      <button id="coach-next" class="more">Skip</button>
+      <button id="coach-next">Skip →</button>
     </div>
   </aside>
   <dialog id="tutorial-complete" aria-labelledby="complete-title">
     <div id="complete-art" class="tutorial-art"></div>
     <p class="briefing-label" style="text-align: center">Tutorial complete</p>
-    <h2 id="complete-title">Ready to command</h2>
+    <h2 id="complete-title">Well fought, Commander!</h2>
     <ul id="complete-recap">
-      <li><strong>Win</strong> by taking the enemy flag or destroying their army.</li>
-      <li><strong>Musketeers</strong> hold the line, <strong>cavalry</strong> charge one tile for +6, and <strong>guns</strong> hit hardest two tiles away.</li>
-      <li><strong>Flank</strong> from two or three tiles for +10 or +20 per shot.</li>
-      <li><strong>Combine arms</strong> for +6 with two troop types, +10 with all three.</li>
-      <li><strong>Deploy</strong> on your home row before each battle, or tap Quick formation.</li>
-      <li>There are no dice: the label on a target shows exactly what will happen.</li>
+      <li><strong>Win</strong> by taking the enemy flag, or by wiping out their army.</li>
+      <li><strong>Musketeers</strong> fire next door, <strong>cavalry</strong> charge, <strong>guns</strong> hit hardest two tiles out.</li>
+      <li><strong>Gang up:</strong> more tiles and more troop types mean bigger bonuses.</li>
+      <li><strong>No dice:</strong> the label on a target shows exactly what will happen.</li>
+      <li><strong>Before battle</strong>, place troops on your home row, or just tap Quick formation.</li>
     </ul>
     <div class="coach-actions">
       <button id="complete-menu">Main menu</button>
-      <button id="complete-battle" autofocus>Fight your first battle</button>
+      <button id="complete-battle" autofocus>Fight your first battle →</button>
     </div>
-    <p class="complete-note">Solo against an Easy opponent · one regiment of each kind. How to play has the full rules.</p>
+    <p class="complete-note">A gentle warm-up: one regiment of each kind against an Easy opponent. How to play has the full rules.</p>
   </dialog>
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>

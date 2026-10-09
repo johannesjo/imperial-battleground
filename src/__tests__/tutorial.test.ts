@@ -34,49 +34,49 @@ describe('tutorial drills', () => {
   });
 
   test('a finished drill stays finished', () => {
-    const state = lesson('Fire').setup();
-    expect(coachGuidance(lesson('Fire'), view(state), true)).toMatchObject({ done: true, text: lesson('Fire').success });
+    const state = lesson('First volley').setup();
+    expect(coachGuidance(lesson('First volley'), view(state), true)).toMatchObject({ done: true, text: lesson('First volley').success });
   });
 
   test('the musket drill walks through target, attackers and launch', () => {
-    const state = lesson('Fire').setup();
+    const state = lesson('First volley').setup();
     const id = ids(state, 'B2')[0]!;
-    expect(guide('Fire', view(state)).tiles).toEqual([tile('B3')]);
-    expect(guide('Fire', view(state, { target: tile('B3') })).units).toEqual([id]);
-    expect(guide('Fire', view(state, { target: tile('B3'), selected: [id] })).control).toBe('launch');
+    expect(guide('First volley', view(state)).tiles).toEqual([tile('B3')]);
+    expect(guide('First volley', view(state, { target: tile('B3') })).units).toEqual([id]);
+    expect(guide('First volley', view(state, { target: tile('B3'), selected: [id] })).control).toBe('launch');
     const { state: after, attackResult } = assault(state, ['B2'], 'B3');
     expect(attackResult.damagePoints).toBe(48);
-    expect(guide('Fire', view(after, { attacks: [attackResult] })).done).toBe(true);
+    expect(guide('First volley', view(after, { attacks: [attackResult] })).done).toBe(true);
     expect(checkWinCondition(after)).toBeNull();
   });
 
   test('the musket drill offers undo when the musketeers march away', () => {
-    const state = lesson('Fire').setup();
+    const state = lesson('First volley').setup();
     const moved = moveUnit(state, ids(state, 'B2')[0]!, tile('B2'), tile('A2'));
-    expect(guide('Fire', view(moved))).toMatchObject({ control: 'undo' });
+    expect(guide('First volley', view(moved))).toMatchObject({ control: 'undo' });
   });
 
   test('the cavalry drill completes with a ride and charge, and catches a two-tile ride', () => {
-    const start = lesson('Cavalry charge').setup();
+    const start = lesson('Charge!').setup();
     const plan = planRides(start, [{ ids: ids(start, 'A1'), from: tile('A1') }], tile('A3'))!;
     const { attackResult } = attackSquare(plan.moved, plan.squares, tile('A3'), plan.ids);
     expect(attackResult.bonuses).toContain('cavalry-charge');
-    expect(guide('Cavalry charge', view(plan.moved, { attacks: [attackResult] })).done).toBe(true);
+    expect(guide('Charge!', view(plan.moved, { attacks: [attackResult] })).done).toBe(true);
     const galloped = moveUnit(start, ids(start, 'A1')[0]!, tile('A1'), tile('C1'));
-    expect(guide('Cavalry charge', view(galloped))).toMatchObject({ control: 'undo' });
+    expect(guide('Charge!', view(galloped))).toMatchObject({ control: 'undo' });
   });
 
   test('the gun drill bombards at range two and the target falls back', () => {
-    const { state, attackResult } = assault(lesson('Field guns').setup(), ['B1'], 'B3');
+    const { state, attackResult } = assault(lesson('Big guns').setup(), ['B1'], 'B3');
     expect(attackResult.damagePoints).toBe(40);
     expect(attackResult.retreats?.length).toBe(1);
-    expect(guide('Field guns', view(state, { attacks: [attackResult] })).done).toBe(true);
+    expect(guide('Big guns', view(state, { attacks: [attackResult] })).done).toBe(true);
     const wrongRange: AttackResult = { ...attackResult, targetSquare: tile('B4') };
-    expect(guide('Field guns', view(state, { attacks: [wrongRange] })).done).toBe(false);
+    expect(guide('Big guns', view(state, { attacks: [wrongRange] })).done).toBe(false);
   });
 
   test('the final drill guides the break, the advance, the turn and the capture', () => {
-    const title = 'Take the flag';
+    const title = 'Seize the flag';
     const start = lesson(title).setup();
     expect(guide(title, view(start)).tiles).toEqual([tile('B3')]);
     const plan = planRides(start, [{ ids: ids(start, 'C2'), from: tile('C2') }], tile('B3'),
@@ -93,22 +93,24 @@ describe('tutorial drills', () => {
     const next = passEnemyTurn(advanced);
     expect(next).toMatchObject({ currentPlayer: 1, phase: 'playing', actionPoints: 2 });
     expect(guide(title, view(next, { selected: [advancer] })).tiles).toEqual([tile('B4')]);
+    expect(guide(title, view(next, { selected: [advancer] })).text).toBe("Now tap B4 to see where they'll go.");
+    expect(guide(title, view(next, { selected: [advancer], move: tile('B4') })).text).toContain('to take the flag');
     const won = moveUnit(next, advancer, tile('B3'), tile('B4'));
     expect(checkWinCondition(won)).toBe(1);
     expect(guide(title, view({ ...won, winner: 1 })).done).toBe(true);
   });
 
   test('a regiment moved out of range and past Undo is sent to Restart', () => {
-    const state = lesson('Field guns').setup();
+    const state = lesson('Big guns').setup();
     const next = passEnemyTurn(moveUnit(state, ids(state, 'B1')[0]!, tile('B1'), tile('A1')));
-    expect(guide('Field guns', view(next, { target: tile('B3') }))).toMatchObject({ control: 'restart' });
+    expect(guide('Big guns', view(next, { target: tile('B3') }))).toMatchObject({ control: 'restart' });
   });
 
   test('a target that fell back is never chased on an empty tile', () => {
     const start = drillField([['artillery', 1, 2, 'B1'], ['infantry', 1, 2, 'B2'], ['infantry', 2, 3, 'B3'], ['infantry', 2, 2, 'B4']]);
     const guns = assault(start, ['B1'], 'B3');
     expect(getSquare(guns.state, tile('B3'))!.units).toHaveLength(0);
-    expect(guide('Fire', view(guns.state, { attacks: [] }))).toMatchObject({ done: false, control: 'restart' });
+    expect(guide('First volley', view(guns.state, { attacks: [] }))).toMatchObject({ done: false, control: 'restart' });
   });
 
   test('every drill gives a one-line rule and a short payoff', () => {
@@ -120,7 +122,7 @@ describe('tutorial drills', () => {
   });
 
   test('when the flag guard falls back onto the flag, the final drill can still be won', () => {
-    const title = 'Take the flag';
+    const title = 'Seize the flag';
     const start = lesson(title).setup();
     const guns = assault(start, ['B1'], 'B3');
     expect(getSquare(guns.state, tile('B4'))!.units.some(u => u.owner === 2)).toBe(true);
@@ -143,12 +145,12 @@ describe('tutorial drills', () => {
   });
 
   test('running out of orders points at End turn', () => {
-    const state = { ...lesson('Take the flag').setup(), actionPoints: 0 };
-    expect(guide('Take the flag', view(state))).toMatchObject({ control: 'end' });
+    const state = { ...lesson('Seize the flag').setup(), actionPoints: 0 };
+    expect(guide('Seize the flag', view(state))).toMatchObject({ control: 'end' });
   });
 
   test('Red never acts when the turn passes in a drill', () => {
-    const start = lesson('Fire').setup();
+    const start = lesson('First volley').setup();
     const next = passEnemyTurn(start);
     expect(next.grid).toEqual(start.grid);
     expect(next.turnNumber).toBe(start.turnNumber + 1);
