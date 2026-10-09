@@ -399,6 +399,14 @@ test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, chec
   // B retrying after a lost response gets the same battle, not a new one.
   expect(await sql(service(search(b, 'mmbbbc')))).toBe('mmaaaa:active:true');
   expect(await sql(`select count(*) from public.ib_matches where id in ('mmbbbb','mmbbbc');`)).toBe('0');
+  // A's own first response was lost and B joined before A retried: A gets the battle back as host.
+  expect(await sql(service(search(a, 'mmaaac')))).toBe('mmaaaa:active:true');
+  // Once each has deployed, or the pairing is no longer recent, searching again starts afresh.
+  for (const [who, seat] of [[a, 1], [b, 2]] as const) await sql(service(mutate('commit', who, 'mmaaaa', `{"seat":${seat},"commitHash":"${'a'.repeat(64)}"}`)));
+  expect(await sql(service(search(a, 'mmaaad')))).toBe('mmaaad:open:true');
+  expect(await sql(service(search(b, 'mmbbbd')))).toBe('mmaaad:active:true');
+  await sql(service(`update public.ib_matches set last_move_at=now()-interval '3 minutes' where id='mmaaad';`));
+  expect(await sql(service(search(a, 'mmaaae')))).toBe('mmaaae:open:true');
   // The battle list marks a waiting matchmaking battle.
   expect(await sql(`select b->>'state' || ',' || (b->>'matchmaking') from jsonb_array_elements(public.ib_ranked_overview('${c}')->'matches') b where b->>'id'='mmcccc';`)).toBe('invite,true');
   // Matchmaking is fixed once set, and the ten-battle cap applies.

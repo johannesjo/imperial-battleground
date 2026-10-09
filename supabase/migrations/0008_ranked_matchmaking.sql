@@ -114,10 +114,11 @@ begin
     and last_move_at >= now()-abandon_after and coalesce(initial_state->'rules', '1'::jsonb) = to_jsonb(rules)
     order by created_at desc limit 1 for update;
   if found then return m; end if;
-  -- Paired moments ago and nothing played yet: the same retry, after this player took a seat.
-  select * into m from public.ib_matches mm where ranked and matchmaking and guest_player=actor and status='active'
-    and turn_count=0 and last_move_at >= now()-interval '2 minutes'
-    and not exists (select 1 from public.ib_deployments where match_id=mm.id and seat=2)
+  -- Paired moments ago (joining sets last_move_at) and this player has not deployed: the same retry,
+  -- after they took a seat or after someone joined the battle they opened before the retry arrived.
+  select * into m from public.ib_matches mm where ranked and matchmaking and actor in (host_player,guest_player) and status='active'
+    and turn_count=0 and last_move_at >= now()-interval '2 minutes' and coalesce(initial_state->'rules', '1'::jsonb) = to_jsonb(rules)
+    and not exists (select 1 from public.ib_deployments where match_id=mm.id and player=actor)
     order by last_move_at desc limit 1 for update;
   if found then return m; end if;
   if (select count(*) from public.ib_matches where ranked and status in ('open','active') and actor in (host_player,guest_player)) >= 10 then raise exception 'Finish an existing ranked match first'; end if;

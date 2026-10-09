@@ -120,7 +120,7 @@ Deno.serve(async req => {
       }
       throw new Error(body.action === 'create' ? 'Invite creation failed; retry' : 'Matchmaking failed; retry');
     }
-    if (!['join', 'commit', 'reveal', 'turn', 'resign'].includes(body.action)) throw new Error('Unknown action');
+    if (!['join', 'commit', 'reveal', 'turn', 'resign', 'cancel'].includes(body.action)) throw new Error('Unknown action');
     if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
     const m = await checked(db.from('ib_matches').select('*').eq('id', body.id).eq('ranked', true).maybeSingle());
     if (!m) throw new Error('Ranked match not found');
@@ -128,8 +128,16 @@ Deno.serve(async req => {
     if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && (seat || (body.action === 'join' && m.status === 'open'))) {
       const voided = await voidMatch(body.id);
       // Nothing updated: the match finished meanwhile, so report its actual state.
-      if (body.action === 'resign') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
+      if (body.action === 'resign' || body.action === 'cancel') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
       throw new RequestError(VOIDED(m), 409);
+    }
+    if (body.action === 'cancel') {
+      if (seat !== 1) throw new Error('Not your match');
+      // Withdraw the host's unjoined battle, but never one an opponent joined meanwhile: resigning
+      // that would cost Elo. Unchanged, the current row tells the client it was joined.
+      const cancelled = await checked(db.from('ib_matches').update({ status: 'abandoned' }).eq('id', body.id).eq('ranked', true)
+        .eq('host_player', uid).eq('status', 'open').is('guest_player', null).select().maybeSingle());
+      return response({ match: cancelled ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
     }
     let payload: Record<string, unknown> = {};
     if (body.action === 'commit') {

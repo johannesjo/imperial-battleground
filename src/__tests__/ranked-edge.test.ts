@@ -13,7 +13,7 @@ const db = {
   from: (table: string) => {
     const query = Object.assign(Promise.resolve(fixtures[table]), {
       select: () => query, eq: () => query, maybeSingle: () => query, single: () => query,
-      order: () => query, or: () => query, limit: () => query, gt: () => query,
+      order: () => query, or: () => query, limit: () => query, gt: () => query, is: () => query,
       update: (values: Record<string, unknown>) => { calls.push({ update: table, values }); return query; }, in: () => query,
     });
     return query;
@@ -224,4 +224,15 @@ test('Edge matchmaking draws a map and states the rules version for pairing', as
   expect([0, 1, 2]).toContain(args.payload.scenario);
   expect(args.payload.initial.rules ?? 1).toBe(RULES_VERSION);
   expect((await request({ action: 'matchmake', rules: RULES_VERSION + 1 })).status).toBe(426);
+});
+
+test('Edge cancel withdraws only the host\'s own room, never through a rated resignation', async () => {
+  fixtures.ib_matches = { data: { ...match, status: 'open', guest_player: null }, error: null };
+  const res = await request({ action: 'cancel', id: 'ranked' });
+  expect(res.status).toBe(200);
+  expect(calls).toEqual([{ update: 'ib_matches', values: { status: 'abandoned' } }]);
+  calls.length = 0;
+  fixtures.ib_matches = { data: { ...match, host_player: 'host', guest_player: user.id }, error: null };
+  expect((await request({ action: 'cancel', id: 'ranked' })).status).toBe(400);
+  expect(calls).toEqual([]);
 });
