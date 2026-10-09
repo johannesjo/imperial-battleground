@@ -637,7 +637,7 @@ function tutorialHold(): string | undefined {
   const guidance = coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
   return guidance.done ? undefined : guidance.hold;
 }
-const heldBack = (summary: string): Feedback => ({ title: 'Not yet', summary, reasons: [summary], tags: ['Tutorial'] });
+const heldBack = (summary: string): Feedback => ({ title: 'Hold your fire!', summary, reasons: [summary], tags: ['Tutorial'] });
 function setPulse(element: Element, on: boolean) { element.classList.toggle('coach-pulse', on); }
 /** Keeps the coach in step with the battle: the next instruction, what it points at, and the payoff once done. */
 function updateCoach() {
@@ -682,8 +682,10 @@ function updateCoach() {
   document.getElementById('coach-title')!.textContent = lesson.title;
   coachTip.textContent = lesson.tip;
   progressDots(document.getElementById('coach-progress')!);
-  coachNext.hidden = tutorial.complete;
-  coachNext.textContent = last ? 'Skip' : 'Skip →';
+  // Once a drill is done the next one follows by itself; eager players can jump straight there.
+  coachNext.hidden = tutorial.complete && last;
+  coachNext.textContent = tutorial.complete ? `Next: ${TUTORIAL[tutorial.index + 1]?.title} →` : last ? 'Skip' : 'Skip →';
+  coachNext.classList.toggle('coach-pulse', tutorial.complete);
   (document.getElementById('coach-restart') as HTMLButtonElement).disabled = busy;
   // Wide, tall screens dock the coach atop the command panel; elsewhere it floats over the empty
   // enemy reserve, or beside the board when there is room.

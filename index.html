@@ -447,7 +447,7 @@
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
     #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; overflow: hidden;
       background: linear-gradient(160deg, #2b3c2ff5, #142019f5); border: 1px solid #c9b17a; border-radius: 8px; box-shadow: 0 8px 30px #0009, inset 0 1px 0 #f3dfae22; }
-    #command-panel > #tutorial-coach { position: static; flex-shrink: 0; gap: 8px; padding: 12px; }
+    #command-panel > #tutorial-coach { position: relative; flex-shrink: 0; gap: 8px; padding: 12px; }
     body.in-tutorial #regiment-list { min-height: 92px; }
     /* The coach names these buttons, so they stay in view while the panel above them scrolls. */
     body.in-tutorial #command-panel > #command-actions { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding: 10px 0 24px; background: #111c19; box-shadow: 0 -10px 16px #111c19; }
@@ -467,11 +467,17 @@
     #coach-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
     #coach-tip { font-size: 12px; line-height: 16px; color: #d8c38f; }
     #coach-task { font-size: 13px; line-height: 18px; font-weight: 600; color: #f1e8d0; }
+    /* Floating over the board the coach has little height: the next step comes first, the rule may scroll. */
+    body > #tutorial-coach #coach-task { order: -1; }
     #command-panel > #tutorial-coach #coach-tip { font-size: 13px; line-height: 19px; }
     #command-panel > #tutorial-coach #coach-task { font-size: 14px; line-height: 21px; }
     #tutorial-coach.done #coach-task { color: #cfeab8; }
-    #tutorial-coach.done #coach-task::before { content: '✓ '; font-weight: 700; color: #a9d68c; }
+    #tutorial-coach.done #coach-task::before { content: '★ '; font-weight: 700; color: #ffd36e; }
     #tutorial-coach.celebrate { animation: coach-cheer .9s ease-out; }
+    /* A glint of light sweeps across the coach when a drill is won. */
+    #tutorial-coach.celebrate::after { content: ''; position: absolute; inset: 0; pointer-events: none; transform: translateX(-100%);
+      background: linear-gradient(105deg, transparent 35%, #ffe9b54d 50%, transparent 65%); animation: coach-glint .9s ease-out; }
+    @keyframes coach-glint { to { transform: translateX(100%); } }
     @keyframes coach-cheer { 0% { box-shadow: 0 0 0 0 #ffd36eaa, 0 8px 30px #0009; border-color: #ffe1a0; } 100% { box-shadow: 0 0 0 18px #ffd36e00, 0 8px 30px #0009; } }
     .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .coach-actions button { padding: 6px 10px; font-size: 12px; border-radius: 4px; }
@@ -499,7 +505,7 @@
       #coach-exit { width: 24px; height: 24px; }
       .tutorial-progress li { width: 6px; height: 6px; }
     }
-    @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .coach-pulse, #tutorial-coach.celebrate { animation: none; } #tutorial-coach.celebrate::after { display: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -532,7 +538,7 @@
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button id="start-tutorial" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg>
-        <span class="mode-text"><strong>Tutorial</strong><span>Learn the ropes in 4 quick drills</span></span>
+        <span class="mode-text"><strong>Tutorial</strong><span>Four quick drills · about two minutes</span></span>
         <span id="tutorial-badge" class="mode-badge" hidden>New? Start here</span>
       </button>
       <button data-mode="solo" class="mode-card">
@@ -595,7 +601,7 @@
   </dialog>
   <dialog id="help">
     <h2>Command the field</h2>
-    <p id="help-tutorial-row"><strong>New here?</strong> Four quick drills on practice fields show you the three troop types, flanking, combined arms and taking the flag. <button id="help-tutorial">Start tutorial</button></p>
+    <p id="help-tutorial-row"><strong>New here?</strong> Four quick drills, about two minutes in all, show you the three troop types, how to gang up on a target and how to take the flag. <button id="help-tutorial">Start tutorial</button></p>
     <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat lets you retry the wave from its opening army. Runs autosave on this device. Continue restarts the current wave; upgrade and route choices are also saved. Save &amp; exit pauses a run; Abandon run, End run or concession deliberately ends it. Completing wave 10 also clears the save.</p>
     <p><strong>Commanders:</strong> each run starts by choosing one of three commanders, each with their own starting army. The Drillmaster leads musketeers, cavalry and a field gun, with musketeers drilled to +3 damage. The Cavalry General brings two cavalry regiments with +3 damage and no guns; replacements are cavalry when nothing was lost. The Master Gunner brings two canister-firing guns and no cavalry; replacements are field guns when nothing was lost. Levée en Masse brings eight one-figure musketeer regiments and a gun, and gains a conscript after every victory. The Old Guard brings Elite Guard cuirassiers and Veterans, but never receives replacements.</p>
     <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on his first turn, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings two Elite regiments. The route cards name the marshal before you choose.</p>
@@ -643,20 +649,19 @@
   <dialog id="tutorial-complete" aria-labelledby="complete-title">
     <div id="complete-art" class="tutorial-art"></div>
     <p class="briefing-label" style="text-align: center">Tutorial complete</p>
-    <h2 id="complete-title">Ready to command</h2>
+    <h2 id="complete-title">Well fought, Commander!</h2>
     <ul id="complete-recap">
-      <li><strong>Win</strong> by taking the enemy flag or destroying their army.</li>
-      <li><strong>Musketeers</strong> hold the line, <strong>cavalry</strong> charge one tile for +6, and <strong>guns</strong> hit hardest two tiles away.</li>
-      <li><strong>Flank</strong> from two or three tiles for +10 or +20 per shot.</li>
-      <li><strong>Combine arms</strong> for +6 with two troop types, +10 with all three.</li>
-      <li><strong>Deploy</strong> on your home row before each battle, or tap Quick formation.</li>
-      <li>There are no dice: the label on a target shows exactly what will happen.</li>
+      <li><strong>Win</strong> by taking the enemy flag, or by wiping out their army.</li>
+      <li><strong>Musketeers</strong> fire next door, <strong>cavalry</strong> charge, <strong>guns</strong> hit hardest two tiles out.</li>
+      <li><strong>Gang up:</strong> more tiles and more troop types mean bigger bonuses.</li>
+      <li><strong>No dice:</strong> the label on a target shows exactly what will happen.</li>
+      <li><strong>Before battle</strong>, place troops on your home row, or just tap Quick formation.</li>
     </ul>
     <div class="coach-actions">
       <button id="complete-menu">Main menu</button>
-      <button id="complete-battle" autofocus>Fight your first battle</button>
+      <button id="complete-battle" autofocus>Fight your first battle →</button>
     </div>
-    <p class="complete-note">Solo against an Easy opponent · one regiment of each kind. How to play has the full rules.</p>
+    <p class="complete-note">A gentle warm-up: one regiment of each kind against an Easy opponent. How to play has the full rules.</p>
   </dialog>
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>
