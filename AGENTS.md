@@ -14,3 +14,4 @@ The Android app (Capacitor, `android/`) on phones is by far the most important p
 
 - `bun test`
 - `bun run typecheck`
+- `bun run ranked:check` (CI). Bun versions order the bundle's exports differently, so regenerate `supabase/functions/ib-ranked/referee.js` with CI's pinned Bun: `npx -y bun@1.3.9 scripts/build-ranked-referee.ts`.

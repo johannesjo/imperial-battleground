@@ -1,8 +1,8 @@
 import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
-import { GUARD_ID_PREFIX, isGuard } from './combat';
-import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
+import { GUARD_ID_PREFIX } from './combat';
+import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
   readonly wave: number;
@@ -444,12 +444,5 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   return { ...run, wave: run.wave + 1, army, buffs };
 }
 
-export function troopRank(unit: Unit): string {
-  if (isGuard(unit)) return 'Guard';
-  return (unit.experience ?? 0) >= ELITE_XP ? 'Elite' : (unit.experience ?? 0) >= VETERAN_XP ? 'Veteran' : 'Recruit';
-}
-
-export function troopPowerBonus(unit: Unit): number {
-  const experience = unit.experience ?? 0;
-  return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
-}
+// Ranks live in their own module so the ranked referee bundle needs no Horde data.
+export { troopPowerBonus, troopRank } from './ranks';
