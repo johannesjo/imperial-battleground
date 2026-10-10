@@ -70,3 +70,9 @@ test('damaged, future-version and unavailable storage do not crash the game', ()
   expect(writeHordeSave(false, checkpoint(), blocked)).toBe(false);
   expect(writeHordeSave(false, null, blocked)).toBe(false);
 });
+
+test('a Horde run keeps the Marshal opponent it was started against', () => {
+  const storage = memory(), save = checkpoint({ difficulty: 'marshal' });
+  writeHordeSave(false, save, storage);
+  expect(loadHordeSave(false, storage)?.difficulty).toBe('marshal');
+});
