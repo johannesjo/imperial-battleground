@@ -84,7 +84,10 @@ function coordinationValue(state: GameState): number {
 
 /** Short beam search using exact combat outcomes and opponent replies. */
 export function computerStep(state: GameState, difficulty: AIDifficulty = 'veteran'): { state: GameState; attackResult?: AttackResult } | null {
-  const profile = AI_PROFILES[difficulty];
+  return planStep(state, AI_PROFILES[difficulty]);
+}
+
+function planStep(state: GameState, profile: AIProfile): { state: GameState; attackResult?: AttackResult } | null {
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
@@ -168,20 +171,20 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
   const risk = (next: GameState) => profile.replies ? replyRisk(next) * 1.2 : 0;
   let bestScore = -risk(state) + strongestAttack(state) * 0.7;
   let chosen: Action | null = null;
-  const ranked: Array<{ score: number; action: Action | null }> = [{ score: bestScore, action: null }];
+  const ranked: Array<{ score: number; action: Action | null; projected: GameState | null }> = [{ score: bestScore, action: null, projected: null }];
   for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, profile.candidates)) {
     let score = candidate.score;
     const projected = candidate.action().state;
     score += checkWinCondition(projected) === state.currentPlayer ? 1000
       : strongestAttack(projected) * 0.7 - risk(projected);
-    ranked.push({ score, action: candidate.action });
+    ranked.push({ score, action: candidate.action, projected });
     if (score > bestScore + 0.01) { bestScore = score; chosen = candidate.action; }
   }
   // A winning order needs no second thought; otherwise compare where each leading option leaves the turn.
-  if (profile.rollouts && bestScore < 500) {
+  if (profile.rollouts && ranked.length > 1 && bestScore < 500) {
     let best = -Infinity;
     for (const option of ranked.sort((a, b) => b.score - a.score).slice(0, profile.rollouts)) {
-      const value = turnOutcome(option.action?.().state ?? null, state);
+      const value = turnOutcome(option.projected, state);
       if (value > best + 0.01) { best = value; chosen = option.action; }
     }
   }
@@ -199,8 +202,11 @@ function standing(state: GameState, player: number): number {
 function turnOutcome(next: GameState | null, start: GameState): number {
   const me = start.currentPlayer;
   let state = next ?? start;
-  for (let i = 0; next && i < 20 && !checkWinCondition(state); i++) {
-    const step = computerStep(state, 'recruit');
+  // At most one order per regiment and per attack order; never rollouts within a rollout.
+  const orders = start.maxActionPoints + start.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === me).length, 0)
+    + getReserve(start, me).length;
+  for (let i = 0; next && i < orders && !checkWinCondition(state); i++) {
+    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 });
     if (!step) break;
     state = step.state;
   }

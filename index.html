@@ -24,6 +24,8 @@
     button { color: #e9dfc6; background: transparent; border: 1px solid #827c514f; border-radius: 0; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px; }
     #difficulty-label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
     #difficulty-label[hidden] { display: none; }
+    #difficulty-label { flex-wrap: wrap; justify-content: center; }
+    #difficulty-note { flex-basis: 100%; text-align: center; font-size: 12px; }
     .difficulty-options { display: flex; }
     .difficulty-options button { min-height: 44px; min-width: 76px; padding: 4px 10px; font-size: 13px; border-radius: 0; margin-left: -1px; }
     .difficulty-options button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
@@ -283,7 +285,6 @@
     header { background: linear-gradient(180deg, #202b28, #101b19); border-bottom-color: var(--edge); box-shadow: 0 2px 18px #0005; }
     button { border-radius: 4px; border-color: var(--edge); background: linear-gradient(180deg, #2c3931, #1b2924); box-shadow: inset 0 1px #ffffff08, 0 2px 4px #0002; }
     button { transition: background .16s, border-color .16s, box-shadow .16s; }
-    select:focus-visible { outline: 2px solid #eed08b; outline-offset: 3px; }
     button:hover:not(:disabled) { background: #3a493b; border-color: #d9bd7f9c; box-shadow: inset 0 1px #ffffff12, 0 2px 10px #0004; }
     button:active:not(:disabled) { box-shadow: inset 0 2px 5px #0005; }
     #difficulty-label { color: #aeb7a6; }
@@ -662,8 +663,8 @@
     <button id="back-to-modes">← Game modes</button>
     <p id="mode-hint" role="status"></p>
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
-      <button role="radio" data-difficulty="recruit" title="Easy: picks from its first few ideas">Recruit</button><button role="radio" data-difficulty="veteran" title="Normal: weighs enemy replies, screens and flanks">Veteran</button><button role="radio" data-difficulty="marshal" title="Hard: plans each order through to the end of its turn">Marshal</button>
-    </div></div>
+      <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plans each order to turn's end">Marshal</button>
+    </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">

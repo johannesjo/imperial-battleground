@@ -83,6 +83,16 @@ describe('computer difficulty levels', () => {
     expect(checkWinCondition(computerStep(state, level)!.state)).toBe(1);
   });
 
+  test('Marshal never plans inside its own rollouts, whatever Recruit is tuned to', () => {
+    const recruit = AI_PROFILES.recruit;
+    AI_PROFILES.recruit = { ...recruit, rollouts: 3 };
+    try {
+      const state = createBattleState(SCENARIOS[2]!), started = performance.now();
+      expect(computerStep(state, 'marshal')).not.toBeNull();
+      expect(performance.now() - started).toBeLessThan(5000);
+    } finally { AI_PROFILES.recruit = recruit; }
+  });
+
   test('stronger levels win more battles against weaker ones', () => {
     // Pinned seeds: Marshal won about 3 in 4 such battles against Veteran, and Recruit about 2 in 5.
     const marshal = record('marshal', 'veteran', 1, 4), recruit = record('recruit', 'veteran', 2, 4);

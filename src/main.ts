@@ -812,11 +812,32 @@ function settingToggle(id: string, key: 'quickBattles' | 'autoEndTurn', label: s
 settingToggle('quick-battles', 'quickBattles', 'Quick battles');
 settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
 const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
-for (const button of difficultyButtons) button.onclick = () => {
-  opponent = settings.difficulty = button.dataset.difficulty as AIDifficulty;
+function chooseDifficulty(level: AIDifficulty) {
+  opponent = settings.difficulty = level;
   saveSettings(settings);
   draw();
-};
+}
+/** Shows the active level: checked state, one tab stop for the group, and its one-line description. */
+function syncDifficulty() {
+  for (const button of difficultyButtons) {
+    const checked = button.dataset.difficulty === opponent;
+    button.setAttribute('aria-checked', String(checked));
+    button.tabIndex = checked ? 0 : -1;
+    if (checked) document.getElementById('difficulty-note')!.textContent = button.dataset.note ?? '';
+  }
+}
+difficultyButtons.forEach((button, index) => {
+  button.onclick = () => chooseDifficulty(button.dataset.difficulty as AIDifficulty);
+  button.onkeydown = event => {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = difficultyButtons[(index + step + difficultyButtons.length) % difficultyButtons.length]!;
+    chooseDifficulty(next.dataset.difficulty as AIDifficulty);
+    next.focus();
+  };
+});
+syncDifficulty();
 document.addEventListener('visibilitychange', () => { if (document.hidden) battleSound.stop(); else battleSound.resume(); });
 document.addEventListener('pointerdown', () => battleSound.resume());
 document.addEventListener('click', event => {
@@ -2247,7 +2268,7 @@ function draw(syncControls = true) {
     document.getElementById('help-tutorial-row')!.hidden = state.phase !== 'scenario-select' && !tutorial;
     updateCoach();
     document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
-    for (const button of difficultyButtons) button.setAttribute('aria-checked', String(button.dataset.difficulty === opponent));
+    syncDifficulty();
     speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
     undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
     const primary = primaryAction();
