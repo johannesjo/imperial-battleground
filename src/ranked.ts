@@ -22,6 +22,8 @@ export interface RankedProfile {
   rank?: number | null;
   /** This card belongs to the signed-in player. */
   you?: boolean;
+  /** An AI commander standing in when no player is searching. Never on the ladder. */
+  bot?: boolean;
 }
 /** `expired`: past the 14-day idle limit and waiting for the server to resolve it. */
 export type RankedBattleState = 'invite' | 'your_turn' | 'their_turn' | 'expired' | 'won' | 'lost' | 'abandoned';
@@ -153,15 +155,6 @@ export async function signInRanked(): Promise<RankedProfile> {
   // A Play Games code is single-use: never automatically retry this exchange.
   const { profile } = await rankedRequest<{ profile: RankedProfile }>('profile', { serverAuthCode });
   return profile;
-}
-
-export function rankedInviteId(value: string): string | null {
-  const input = value.trim();
-  if (/^[a-z2-9]{6}$/.test(input)) return input;
-  try {
-    const id = new URL(input).searchParams.get('match');
-    return id && /^[a-z2-9]{6}$/.test(id) ? id : null;
-  } catch { return null; }
 }
 
 const FINISHED = ['host_won', 'guest_won'];

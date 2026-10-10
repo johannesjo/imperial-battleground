@@ -46,11 +46,7 @@ async function matchUser(ranked: boolean): Promise<string | null> {
 
 // --- match lifecycle -------------------------------------------------------------------------
 
-export async function createMatch(scenario: number, initialState: GameState, ranked = false): Promise<MatchRecord | null> {
-  if (ranked) {
-    const { match } = await rankedRequest<{ match: MatchRow }>('create', { scenario });
-    return mapMatch(match);
-  }
+export async function createMatch(scenario: number, initialState: GameState): Promise<MatchRecord | null> {
   const uid = await ensureAuth();
   if (!uid) return null;
   const { data, error } = await getSupabaseClient().from('ib_matches')
