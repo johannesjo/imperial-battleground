@@ -62,7 +62,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -413,6 +413,45 @@ test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, chec
   expect(await sql(service(`update public.ib_matches set matchmaking=false where id='mmcccc';`), true)).toContain('immutable');
   for (let i = 0; i < 9; i++) await sql(service(mutate('create', c, `mmcap${'abcdefghj'[i]}`, `{"scenario":${i},"initial":{}}`)));
   expect(await sql(service(search(c, 'mmcccd')), true)).toContain('Finish an existing ranked match');
+});
+
+(enabled ? test : test.skip)('AI commanders take battles nobody joined, are rated, and stay off the ladder', async () => {
+  const d = 'eeeeeeee-0000-0000-0000-00000000000d', recruit = '00000000-0000-4000-8000-00000000a101', veteranBot = '00000000-0000-4000-8000-00000000a102';
+  await sql(`select public.ib_ranked_profile('${d}','pgs-md','MD'); update public.ib_ranked_profiles set rating=1290 where player='${d}';`);
+  // Seated waiting battles from earlier tests must not count here.
+  await sql(service(`select public.ib_ranked_assign_bots(interval '0'); update public.ib_ranked_bots set enabled=false;`));
+  const waiting = (id: string) => sql(`select set_config('ib.ranked_write','on',false); insert into public.ib_matches(id,host_player,scenario,initial_state,ranked,matchmaking) values('${id}','${d}',0,'{}',true,true);`);
+  const assign = (wait: string) => sql(service(`select public.ib_ranked_assign_bots(interval '${wait}');`));
+  await waiting('aiaaaa');
+  expect(await sql(client(`select public.ib_ranked_assign_bots();`), true)).toContain('permission denied');
+  // Retired commanders take no seats.
+  expect(await assign('0')).toBe('0');
+  await sql(`update public.ib_ranked_bots set enabled=true;`);
+  // A human still has the first minute to join.
+  expect(await assign('1 hour')).toBe('0');
+  // Then the commander rated closest to the host takes Red.
+  expect(await assign('0')).toBe('1');
+  expect(await sql(`select status || ',' || guest_player from public.ib_matches where id='aiaaaa';`)).toBe(`active,${veteranBot}`);
+  const opponent = await sql(`select b->'opponent' from jsonb_array_elements(public.ib_ranked_overview('${d}')->'matches') b where b->>'id'='aiaaaa';`);
+  expect(JSON.parse(opponent)).toMatchObject({ display_name: 'Old Guard (AI)', bot: true, rank: null });
+  // The commander moves through the referee like anyone else, and the result is rated.
+  await sql(service(mutate('commit', veteranBot, 'aiaaaa', `{"seat":2,"commitHash":"${'b'.repeat(64)}"}`)));
+  await sql(service(mutate('resign', d, 'aiaaaa')));
+  expect(await sql(`select status from public.ib_matches where id='aiaaaa';`)).toBe('guest_won');
+  expect(await sql(`select games || ',' || (rating > 1300) from public.ib_ranked_profiles where player='${veteranBot}';`)).toBe('1,true');
+  // Off the ladder: no commander is listed, and human ranks don't count them.
+  const ladder = JSON.parse(await sql(`select public.ib_ranked_leaderboard('${d}');`));
+  expect(ladder.players.some((p: { bot: boolean }) => p.bot)).toBe(false);
+  const humansAbove = await sql(`select count(*) from public.ib_ranked_profiles p where games > 0 and rating > (select rating from public.ib_ranked_profiles where player='${d}')
+    and not exists (select 1 from public.ib_ranked_bots b where b.player = p.player);`);
+  expect(ladder.you.rank).toBe(Number(humansAbove) + 1);
+  // At most three unfinished battles against commanders per player; further ones wait for humans.
+  for (const id of ['aibbbb', 'aicccc', 'aidddd', 'aieeee']) await waiting(id);
+  expect(await assign('0')).toBe('3');
+  expect(await sql(`select status from public.ib_matches where id='aieeee';`)).toBe('open');
+  await sql(service(mutate('resign', d, 'aibbbb')));
+  expect(await assign('0')).toBe('1');
+  expect([recruit, veteranBot]).toContain(await sql(`select guest_player from public.ib_matches where id='aieeee';`));
 });
 
 const daily = (uid: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${uid}'; ${q}`;

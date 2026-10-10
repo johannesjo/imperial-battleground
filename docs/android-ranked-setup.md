@@ -171,3 +171,10 @@ The hosted GitHub Pages game was checked and already
 contains the ranked menu, native identity bridge and ranked endpoint integration.
 No Android device is connected; real Google/Play Games
 sign-in and a two-account ranked battle still require device verification.
+
+## Status — 10 October 2026
+
+One tester account has signed in and linked a verified Play Games profile on the
+live backend, so sign-in reaches `ib-ranked`. No ranked battle has been finished
+yet. The device checks above and one full two-account battle remain; the exact
+steps are in [ranked backend setup](ranked-backend.md) ("Owner checklist").

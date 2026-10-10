@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRank, profileSummary, rankedAvailable, rankProgress, rankedInviteId, rankedRequest, rankTitle, resultHeadline, signInRanked, timeAgo } from './ranked';
+import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRank, profileSummary, rankedAvailable, rankProgress, rankedRequest, rankTitle, resultHeadline, signInRanked, timeAgo } from './ranked';
 import type { RankedAccount, RankedBattle, RankedLeaderboard, RankedProfile, RankedResult } from './ranked';
 import { SCENARIOS } from './types';
 
@@ -71,17 +71,13 @@ export function accountCard(profile: RankedProfile): Child[] {
 }
 
 /** Ranked account controls only appear in the mode menu, never during an active battle. */
-export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Promise<void>, onMatchmake: () => Promise<void>) {
+export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchmake: () => Promise<void>) {
   const button = document.getElementById('play-ranked') as HTMLButtonElement;
   const dialog = document.getElementById('ranked-dialog') as HTMLDialogElement;
   const status = document.getElementById('ranked-status')!;
   const account = document.getElementById('ranked-account')!;
   const signIn = document.getElementById('ranked-sign-in') as HTMLButtonElement;
-  const create = document.getElementById('ranked-create') as HTMLButtonElement;
   const matchmake = document.getElementById('ranked-matchmake') as HTMLButtonElement;
-  const join = document.getElementById('ranked-join') as HTMLButtonElement;
-  const invite = document.getElementById('ranked-invite') as HTMLInputElement;
-  const joinRow = document.getElementById('ranked-join-row')!;
   const intro = document.getElementById('ranked-intro')!;
   const remove = document.getElementById('ranked-delete') as HTMLButtonElement;
   const signOut = document.getElementById('ranked-sign-out') as HTMLButtonElement;
@@ -97,13 +93,12 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   let generation = 0;
   for (const listElement of [list, history, board]) listElement.setAttribute('role', 'list'); // list-style:none drops it in WebKit
   let profile: RankedProfile | null = null;
-  let pendingInvite: string | null = null;
   // The intro waits for the first session check, so a signed-in player never sees it flash.
   let known = false;
 
   function controls() {
-    for (const control of [signIn, create, matchmake, join, remove, signOut]) control.disabled = busy;
-    create.hidden = matchmake.hidden = joinRow.hidden = remove.hidden = signOut.hidden = !profile;
+    for (const control of [signIn, matchmake, remove, signOut]) control.disabled = busy;
+    matchmake.hidden = remove.hidden = signOut.hidden = !profile;
     signIn.hidden = !!profile || !available;
     intro.hidden = !!profile || (busy && !known);
     document.getElementById('ranked-details')!.hidden = !profile;
@@ -145,9 +140,9 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     if (!profile) { showWaiting(0); return; }
     showWaiting(result.matches.filter(battle => battle.state === 'your_turn').length);
-    if (!result.matches.length) list.append(empty('No battles in progress. Find a random opponent or invite one to start.'));
+    if (!result.matches.length) list.append(empty('No battles in progress. Find a random opponent to start.'));
     for (const battle of result.matches) {
-      list.append(battleItem(battle, () => { void run(async () => { dialog.close(); await onJoin(battle.id); }); }));
+      list.append(battleItem(battle, () => { void run(async () => { dialog.close(); await onOpen(battle.id); }); }));
     }
     history.parentElement!.querySelector<HTMLElement>('#ranked-history-title')!.hidden = !result.history;
     for (const entry of result.history ?? []) history.append(resultItem(entry));
@@ -162,13 +157,11 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
       board.append(gap, ladderItem(you));
     }
   }
-  async function open(id?: string) {
-    pendingInvite = id ?? null;
-    invite.value = id ?? '';
+  async function open() {
     if (!dialog.open) dialog.showModal();
     await run(async () => {
       available = await rankedAvailable();
-      if (!available) throw new Error(`Ranked play requires the Android app with ranked support.${id ? ` Open Ranked there and enter battle code ${id}.` : ' This app version does not have ranked support enabled.'}`);
+      if (!available) throw new Error('Ranked play requires the Android app with ranked support. This app version does not have ranked support enabled.');
       const { data: { session } } = await getRankedClient().auth.getSession();
       if (session) await refresh();
       else clear();
@@ -180,15 +173,8 @@ export function setupRankedMenu(onCreate: () => void, onJoin: (id: string) => Pr
   signIn.onclick = () => { void run(async () => {
     profile = await signInRanked();
     await refresh();
-    if (pendingInvite) invite.value = pendingInvite;
   }); };
-  create.onclick = () => { if (!busy && profile) { dialog.close(); onCreate(); } };
   matchmake.onclick = () => { void run(async () => { dialog.close(); await onMatchmake(); }); };
-  join.onclick = () => { void run(async () => {
-    const id = rankedInviteId(invite.value);
-    if (!id) throw new Error('Paste a battle link or its six-character code.');
-    dialog.close(); await onJoin(id);
-  }); };
   signOut.onclick = () => { void run(async () => {
     const { error } = await getRankedClient().auth.signOut({ scope: 'local' });
     if (error) throw new Error('Could not sign out. Try again.');
