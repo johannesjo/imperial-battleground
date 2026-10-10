@@ -1234,7 +1234,7 @@ function showInvite() {
   if (!online) return;
   if (online.match.matchmaking) {
     showOnlineDialog('Searching for an opponent',
-      'Your ranked battle is waiting for a random opponent: the next player who taps Find random opponent joins it. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked.');
+      'Waiting for a random opponent. If no player joins within a minute or two, an AI commander takes their place. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked.');
     stopSearchButton.textContent = 'Stop searching';
     stopSearchButton.hidden = false;
     return;

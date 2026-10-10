@@ -22,6 +22,8 @@ export interface RankedProfile {
   rank?: number | null;
   /** This card belongs to the signed-in player. */
   you?: boolean;
+  /** An AI commander standing in when no player is searching. Never on the ladder. */
+  bot?: boolean;
 }
 /** `expired`: past the 14-day idle limit and waiting for the server to resolve it. */
 export type RankedBattleState = 'invite' | 'your_turn' | 'their_turn' | 'expired' | 'won' | 'lost' | 'abandoned';
