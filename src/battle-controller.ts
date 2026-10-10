@@ -1,0 +1,754 @@
+// src/battle-controller.ts
+// The battle in progress: its state, the player's selection and lined-up orders, undo history, the
+// replay recording and the running animation. Every order from the board, the command panel or the
+// keyboard goes through handleAction; other screens change the battle only through the functions here.
+import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
+import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
+import { getValidMoves, getValidAttacks, canDeploy } from './rules';
+import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
+import type { Ride } from './actions';
+import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
+import type { BattleAnimation } from './battle-animation';
+import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
+import type { Feedback } from './feedback';
+import { attackDuration, AUTO_END_DELAY } from './settings';
+import { BattleRecording } from './commands';
+import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
+import { computerStep } from './ai';
+import { forecastAttack, forecastMove } from './forecast';
+import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
+import { screenToScenario } from './renderer';
+import type { GameAction } from './input';
+import { GRID_COLS, SCENARIOS } from './types';
+import { hordeMarshal } from './horde';
+import { randomTerrain, withTerrain } from './terrain';
+import { passEnemyTurn, TUTORIAL } from './tutorial';
+import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
+import type { AssaultPlan } from './assault-plan';
+import { battleSound, choosingMap, difficulty, onlineMode, setChoosingMap, settings, solo } from './ui/menus';
+import { closeCommands, setFeedback } from './ui/command-panel';
+import { campOpen, dailyDay, dropHorde, horde, hordeConceded, resetWave } from './ui/horde-camp';
+import { dropTutorial, exitTutorial, heldBack, noteTutorialAttack, showTutorialComplete, startLesson, tutorial, tutorialHold } from './ui/tutorial-coach';
+import { hostOnline, leaveOnline, online, onlineWaitFeedback, resignOnline, sealFormation, sendOnlineTurn } from './ui/online-play';
+import { draw, needsAnimation, rc, startAnimLoop } from './ui/view';
+
+export let state: GameState = createInitialState();
+export let selectedUnitIds: string[] = [];
+export let selectedSquares: Position[] = [];
+export let validMoves: Position[] = [];
+export let validAttacks: Position[] = [];
+// Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
+export let chargeTargets: Position[] = [];
+export let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
+// Regiments that could join the planned assault; marked for the player, never selected automatically.
+export let assaultCandidates: string[] = [];
+export let deployMode = false;
+export let activeAnimation: BattleAnimation | null = null;
+let lastEvent: Feedback | null = null;
+let animationPhase = '';
+export let computerRunning = false;
+let playbackSpeed = 1;
+export let maneuverHistory: GameState[] = [];
+export let openingState: GameState | null = null;
+export let strongestAssault: AssaultHighlight | null = null;
+export let plannedTarget: Position | null = null;
+export let plannedMove: Position | null = null;
+export let movePreview: ReturnType<typeof forecastMove> = null;
+export const recording = new BattleRecording();
+export let recordingFailed = false;
+function recordTransition(before: GameState, after: GameState, attack?: AttackResult) {
+  if (recordingFailed) return;
+  try { recording.capture(before, after, attack); }
+  catch (error) { recordingFailed = true; console.error('Battle recording failed', error); }
+}
+function recordedEndTurn(before: GameState) {
+  const after = endTurn(before); recordTransition(before, after); return after;
+}
+function recordedHandoff(before: GameState) {
+  if (before.phase === 'game-over') return before;
+  const after = confirmHandoff(before); recordTransition(before, after); return after;
+}
+export let squarePreviews = new Map<string, SquarePreview>();
+let announcedWinner: 1 | 2 | null = null;
+
+/** Replaces the battle state outright, e.g. with an online result or a revealed formation. */
+export function setState(next: GameState) { state = next; }
+export function setOpeningState(next: GameState) { openingState = next; }
+
+export function isFlipped(): boolean {
+  return online ? online.seat === 2 : !solo && state.currentPlayer === 2;
+}
+
+/** The army this screen commands when only one side is local (solo or online). */
+export function localArmy(): Player | null {
+  return online ? online.seat : solo ? 1 : null;
+}
+
+/** Orders come from elsewhere: the computer is thinking, or the online opponent holds the turn. */
+export function inputLocked(): boolean {
+  if (computerRunning) return true;
+  if (!online) return false;
+  return online.busy || online.phase === 'committed' || online.phase === 'connecting'
+    || (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat);
+}
+
+export function clearSelection() {
+  plannedMove = null; movePreview = null;
+  plannedTarget = null;
+  selectedUnitIds = [];
+  selectedSquares = [];
+  validMoves = [];
+  validAttacks = [];
+  chargeTargets = [];
+  assaultCandidates = [];
+  deployMode = false;
+  squarePreviews = new Map();
+  state = { ...state, selectedSquare: null };
+}
+
+/** Drops the last event and anything lined up, then shows what the board offers now. */
+export function clearOrders() {
+  lastEvent = null;
+  clearSelection();
+  computeSquarePreviews();
+}
+
+function recalcMoves(): void {
+  validMoves = selectionMoves(state, selectedUnitIds, selectedSquares);
+}
+
+function recalcAttacks(): void {
+  assaultCandidates = plannedTarget ? candidatesFor(state, plannedTarget) : [];
+  ({ attacks: validAttacks, charges: chargeTargets } = selectionTargets(state, selectedUnitIds, selectedSquares));
+}
+
+/** How the current selection would attack `target` with one order. */
+export function planAssault(target: Position): AssaultPlan | null {
+  return planSelectionAssault(state, selectedUnitIds, selectedSquares, target);
+}
+
+export function computeSquarePreviews(): void {
+  squarePreviews = new Map();
+  const waiting = onlineWaitFeedback();
+  if (waiting) { validMoves = []; validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null; setFeedback(waiting, 'pin'); return; }
+  if (state.phase === 'deployment') {
+    validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null;
+    const selected = regimentEntries().find(e => selectedUnitIds.includes(e.unit.id));
+    validMoves = selected ? [0, 1, 2].map(col => ({ col, row: getHomeRow(state.currentPlayer) }))
+      .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
+    for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
+    const deployed = regimentEntries().filter(e => !e.reserve).length;
+    const placing = deployMode && selectedUnitIds.length > 1, marshal = horde && hordeMarshal(horde);
+    setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
+      summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
+        : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.`
+        : marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
+        : 'Place troops on your home row or use Quick formation, then press Ready. Extras can stay in reserve.',
+      reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
+        'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
+      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup']  }, selected || placing ? null : 'brief');
+    return;
+  }
+  if (state.phase === 'game-over' && state.winner && openingState) {
+    setFeedback({ title: `${armyName(state.winner)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
+      reasons: [...battleReport(openingState, state), ...battleHighlights(state, onlineMode ? null : strongestAssault)], tags: ['Battle complete', 'Why / details: casualty report'] }, 'pin');
+    return;
+  }
+  for (const m of validMoves) squarePreviews.set(`${m.col},${m.row}`, { type: 'move', apCost: 0 });
+  for (const target of [...validAttacks, ...chargeTargets]) {
+    const plan = planAssault(target);
+    if (plan) squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...forecastAttack(plan.state, plan.squares, target, plan.ids) });
+  }
+  movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares[0] ?? null, plannedMove) : null;
+  if (movePreview && plannedMove) {
+    const route = movePreview.route.map(coordinate).join(' → ');
+    setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
+      reasons: [...movePreview.notes, 'Tap the destination again or press Move here to confirm. No attack orders spent.'],
+      tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] }, 'pin');
+  } else if (plannedTarget) {
+    const plan = planAssault(plannedTarget);
+    const excluded = excludedFromAssault(state, selectedUnitIds, selectedSquares, plannedTarget, plan);
+    if (!plan) {
+      const count = assaultCandidates.filter(id => !selectedUnitIds.includes(id)).length;
+      setFeedback({ title: `Target ${coordinate(plannedTarget)} · ${selectedUnitIds.length ? 'selection cannot attack' : 'choose attackers'}`,
+        summary: (selectedUnitIds.length ? 'None of the selected regiments can attack this target. ' : '')
+          + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or the attack button below.`
+          : 'No other ready regiment can reach this target.'),
+        reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
+          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] }, 'pin');
+    } else {
+      const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
+      const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
+      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 attack order`,
+        reasons: [`Cavalry ride one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide, 'pin');
+    }
+  } else if (selectedUnitIds.length) {
+    const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
+    const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
+    setFeedback(selectionFeedback(state, units, positions, deployMode));
+  } else if (lastEvent) {
+    setFeedback(lastEvent, 'brief');
+  } else {
+    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+  }
+}
+
+/** The selected square where musketeers could form square now, if any. */
+export function squareOrderAt(): Position | null {
+  if (state.phase !== 'playing' || deployMode || plannedTarget || selectedSquares.length !== 1 || inputLocked()) return null;
+  const pos = selectedSquares[0]!;
+  return squareFormers(state, pos).some(u => selectedUnitIds.includes(u.id)) ? pos : null;
+}
+export function regimentEntries() {
+  return state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
+    .filter(entry => entry.unit.owner === state.currentPlayer)
+    .concat(sortedReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
+}
+export function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): string[] {
+  const { unit, position, reserve } = entry;
+  if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
+  if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
+  return [getValidMoves(state, unit, position).length ? 'move' : '',
+    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : '',
+    squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : ''].filter(Boolean);
+}
+export function selectNextReady() {
+  if (activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
+  const ready = regimentEntries().filter(entry => availableOrders(entry).length);
+  if (!ready.length) return;
+  const next = ready[(ready.findIndex(entry => selectedUnitIds.includes(entry.unit.id)) + 1) % ready.length]!;
+  clearSelection();
+  handleAction(next.reserve ? { type: 'selectReserve', player: next.unit.owner, unitIndex: next.index }
+    : { type: 'selectGrid', ...next.position, unitIndex: next.index });
+}
+
+// --- Command panel orders ---
+export function quickFormation() {
+  if (activeAnimation || inputLocked() || state.phase !== 'deployment') return;
+  animateDeployment(quickDeployment(state)); computeSquarePreviews(); draw();
+}
+export function returnSelectedToReserve() {
+  if (activeAnimation || inputLocked() || state.phase !== 'deployment' || !selectedUnitIds[0]) return;
+  state = returnToReserve(state, selectedUnitIds[0]); clearSelection(); computeSquarePreviews(); draw();
+}
+export function orderFormSquare() {
+  const pos = squareOrderAt();
+  if (!pos || activeAnimation) return;
+  beginAnimation(state, formSquare(state, pos));
+  computeSquarePreviews(); draw();
+}
+export function cancelOrders() {
+  if (!activeAnimation && !inputLocked()) { clearSelection(); computeSquarePreviews(); draw(); }
+}
+export function undoManeuver() {
+  if (activeAnimation || inputLocked() || state.phase !== 'playing') return;
+  const previous = maneuverHistory.pop();
+  if (!previous) return;
+  recording.rewind(previous);
+  state = previous; lastEvent = null;
+  clearSelection(); computeSquarePreviews(); draw();
+}
+/** Cycles 1× → 2× → 3× and returns the new speed. */
+export function cyclePlaybackSpeed(): number {
+  playbackSpeed = playbackSpeed === 1 ? 2 : playbackSpeed === 2 ? 3 : 1;
+  return playbackSpeed;
+}
+
+// --- Starting and leaving battles ---
+export function startBattle(next: GameState) {
+  resetWave();
+  setChoosingMap(false); dropTutorial();
+  openBattle(next, true);
+  if (solo) {
+    state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
+    state = { ...state, phase: 'deployment' };
+  }
+  settleOpening();
+}
+/** Opens a tutorial drill. Drills are not real battles: nothing to record or save as a replay. */
+export function startDrill(next: GameState) {
+  openBattle(next, false);
+  settleOpening();
+}
+function openBattle(next: GameState, record: boolean) {
+  recording.reset(); recordingFailed = !record; strongestAssault = null; queuedCharge = null;
+  announcedWinner = null;
+  battleSound.cue('ready');
+  state = next;
+}
+function settleOpening() {
+  openingState = state;
+  maneuverHistory = [];
+  lastEvent = null;
+  activeAnimation = null;
+  clearSelection();
+  computeSquarePreviews();
+}
+/** Back to the main menu: the battle on screen is dropped. */
+export function returnToMenu() {
+  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null;
+  clearSelection();
+}
+
+/** Tapping reserve troops builds a selection to deploy together; tapping one again drops it. */
+function toggleReserveSelection(index: number) {
+  const unit = sortedReserve(state, state.currentPlayer)[index];
+  const kept = deployMode ? selectedUnitIds : [];
+  const ids = !unit ? [] : kept.includes(unit.id) ? kept.filter(id => id !== unit.id) : [...kept, unit.id];
+  clearSelection();
+  selectedUnitIds = ids;
+  deployMode = ids.length > 0;
+}
+function finishAction() {
+  const winner = checkWinCondition(state);
+  if (winner) state = { ...state, phase: 'game-over', winner };
+}
+function animateDeployment(after: GameState) {
+  const before = state;
+  state = after;
+  clearSelection();
+  if (after === before) return;
+  // Setup remains private and never creates combat events, undo entries, or victory checks.
+  activeAnimation = { before: deploymentView(before), after: deploymentView(after),
+    startedAt: performance.now(), duration: MOVE_DURATION / playbackSpeed };
+  battleSound.battle(activeAnimation, isFlipped());
+  startAnimLoop();
+}
+export function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
+  closeCommands();
+  const remote = online ? before.currentPlayer !== online.seat : solo && before.currentPlayer === 2;
+  if (attack || remote) maneuverHistory = [];
+  else maneuverHistory.push(before);
+  if (attack) noteTutorialAttack(attack);
+  if (attack) {
+    const highlight = assaultHighlight(before, attack);
+    if (!strongestAssault || highlight.damage > strongestAssault.damage) strongestAssault = highlight;
+  }
+  const event = battleEvent(before, after, attack);
+  const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
+  state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
+  lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`] };
+  activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? attackDuration(BATTLE_DURATION, settings.quickBattles) : MOVE_DURATION) / playbackSpeed };
+  animationPhase = '';
+  clearSelection();
+  battleSound.battle(activeAnimation, isFlipped());
+  finishAction();
+  recordTransition(before, state, attack);
+  if (online && !remote && state.phase === 'game-over') sendOnlineTurn();
+  startAnimLoop();
+}
+/** The remote side's turn is over: end it and hand the board back to this screen's player. */
+export function handOverTurn() {
+  state = recordedHandoff(recordedEndTurn(state));
+  battleSound.cue('turn');
+}
+async function runComputer() {
+  computerRunning = true;
+  try {
+    for (let i = 0; i < 40 && !tutorial && state.phase === 'playing' && state.currentPlayer === 2; i++) {
+      setFeedback({ title: 'Red army · planning', summary: 'The enemy commander is choosing an action.', reasons: [], tags: [] });
+      await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
+      if (tutorial) break;
+      const before = state;
+      // Daily runs share one board, so they always face the Hard opponent.
+      const next = computerStep(state, dailyDay ? 'veteran' : difficulty());
+      if (!next) break;
+      beginAnimation(before, next.state, next.attackResult);
+      draw();
+      await animationEnd();
+    }
+    if (state.phase === 'playing' && !tutorial) {
+      handOverTurn();
+      clearOrders();
+    }
+  } finally { computerRunning = false; computeSquarePreviews(); draw(); }
+}
+
+export function handleAction(action: GameAction) {
+  if (action.type === 'primary') {
+    // The main button carries out whatever is lined up, exactly like tapping the tile again.
+    const at = plannedTarget ?? plannedMove;
+    if (at) handleAction({ type: 'selectGrid', ...at, unitIndex: -1 });
+    return;
+  }
+  if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !campOpen()) {
+    resignOnline(online); return;
+  }
+  if (action.type !== 'retreat' && skipAnimation()) return;
+  if (inputLocked() || activeAnimation || campOpen()) return;
+  const beforeAction = state;
+  if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
+  else if (action.type === 'tap') battleSound.cue('cancel');
+  let resolvedAttack: AttackResult | undefined;
+  let feedbackOverride: Feedback | null = null;
+  if (state.phase === 'scenario-select') {
+    if (choosingMap && action.type === 'tap') {
+      const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
+      if (idx != null && onlineMode) void hostOnline(idx);
+      else if (idx != null) {
+        dropHorde();
+        // Local battles vary the ground; online battles keep the classic field both sides verify.
+        startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
+      }
+    }
+    draw();
+    return;
+  }
+
+  if (state.phase === 'game-over') {
+    // Leaving drops the session, so a winning turn still being sent would never reach the opponent.
+    // Once sending has failed, let the player go if they insist: a reload resumes from the log.
+    if (online?.pending && (!online.error || !window.confirm('Your last orders have not reached the server yet. Leave anyway?'))) { draw(); return; }
+    if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
+      if (tutorial) {
+        if (tutorial.index !== TUTORIAL.length - 1) startLesson(tutorial.complete ? tutorial.index + 1 : tutorial.index);
+        else if (state.winner === 1) showTutorialComplete();
+        else exitTutorial();
+        return;
+      }
+      dropHorde();
+      leaveOnline();
+      returnToMenu();
+    }
+    draw();
+    return;
+  }
+
+  if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
+    if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
+      battleSound.cue('turn');
+      state = state.phase === 'deployment-handoff' ? { ...state, phase: 'deployment' } : recordedHandoff(state);
+      clearOrders();
+    }
+    draw();
+    return;
+  }
+
+  if (state.phase === 'deployment') {
+    if (action.type === 'endTurn') {
+      if (!canReadyDeployment(state)) {
+        battleSound.cue('invalid');
+        setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] }, 'pin');
+        draw(); return;
+      }
+      const hold = tutorialHold();
+      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold), 'pin'); draw(); return; }
+      if (online) { void sealFormation(); draw(); return; }
+      battleSound.cue('ready');
+      state = readyDeployment(state);
+      closeCommands();
+      if (solo && state.phase === 'handoff') state = recordedHandoff(state);
+      clearSelection(); lastEvent = null;
+    } else if (action.type === 'quickFormation') {
+      animateDeployment(quickDeployment(state));
+    } else if (action.type === 'retreat') {
+      battleSound.cue('cancel');
+      state = resetDeployment(state); clearSelection();
+    } else if (action.type === 'selectReserve' && action.player === state.currentPlayer) {
+      toggleReserveSelection(action.unitIndex);
+    } else if (action.type === 'selectGrid') {
+      const pos = { col: action.col, row: action.row };
+      const unit = getSquare(state, pos)?.units[action.unitIndex];
+      if (selectedUnitIds[0] && validMoves.some(p => samePos(p, pos)) && (deployMode || !unit)) {
+        animateDeployment(deployMode ? placeDeployments(state, selectedUnitIds, pos) : placeDeployment(state, selectedUnitIds[0], pos));
+      } else {
+        clearSelection();
+        if (unit?.owner === state.currentPlayer) { selectedUnitIds = [unit.id]; selectedSquares = [pos]; }
+      }
+    } else if (action.type === 'tap') clearSelection();
+    if (state.phase === 'deployment' || state.phase === 'playing') computeSquarePreviews();
+    draw(); if (needsAnimation()) startAnimLoop();
+    return;
+  }
+
+  switch (action.type) {
+    case 'selectReserve': {
+      if (action.player !== state.currentPlayer || !sortedReserve(state, state.currentPlayer)[action.unitIndex]) break;
+      toggleReserveSelection(action.unitIndex);
+      if (!deployMode) break;
+
+      const homeRow = getHomeRow(state.currentPlayer);
+      for (let c = 0; c < GRID_COLS; c++) {
+        const pos = { col: c, row: homeRow };
+        if (canDeploy(state, state.currentPlayer, pos)) {
+          validMoves.push(pos);
+        }
+      }
+      computeSquarePreviews();
+      state = { ...state, selectedSquare: null };
+      break;
+    }
+
+    case 'selectGrid': {
+      const pos: Position = { col: action.col, row: action.row };
+
+      // If in deploy mode, try to deploy
+      if (deployMode) {
+        if (validMoves.some(m => m.col === pos.col && m.row === pos.row)) {
+          if (!plannedMove || !samePos(plannedMove, pos)) {
+            plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
+          }
+          state = deployUnits(state, selectedUnitIds, pos);
+          clearSelection();
+          const winner = checkWinCondition(state);
+          if (winner) state = { ...state, phase: 'game-over', winner };
+          break;
+        }
+        clearSelection();
+        break;
+      }
+
+      // Tapping open ground (or the MOVE HERE label) in a valid destination previews the move.
+      // Tapping a friendly regiment there selects it, so groups and assaults can still be built
+      // across squares; once the move is previewed, a tap anywhere in that square confirms it.
+      if (selectedUnitIds.length >= 1 && selectedSquares.length === 1 && validMoves.some(m => samePos(m, pos))) {
+        const targetSq = getSquare(state, pos);
+        const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
+        const tappedExistingUnit = friendlyUnits[action.unitIndex];
+        if (!tappedExistingUnit || (plannedMove && samePos(plannedMove, pos))) {
+          if (!plannedMove || !samePos(plannedMove, pos)) {
+            plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
+          }
+          if (selectedUnitIds.length === 1) {
+            state = moveUnit(state, selectedUnitIds[0]!, selectedSquares[0]!, pos);
+          } else {
+            state = moveUnits(state, selectedUnitIds, selectedSquares[0]!, pos);
+          }
+          clearSelection();
+          break;
+        }
+        // Tapped on an existing unit — fall through to select it
+      }
+
+      plannedMove = null; movePreview = null;
+
+      // First tap on an enemy targets it; a second tap commits the assault. The selection is never
+      // changed for the player: regiments that could join are marked, and ones that cannot are explained.
+      const enemy = getSquare(state, pos)?.units.some(u => u.owner !== state.currentPlayer);
+      if (enemy && state.actionPoints > 0 && (!plannedTarget || !samePos(plannedTarget, pos))) {
+        plannedMove = null; movePreview = null;
+        plannedTarget = pos;
+        recalcMoves();
+        recalcAttacks();
+        computeSquarePreviews();
+        if (!assaultCandidates.length) {
+          const enemyUnits = getSquare(state, pos)?.units ?? [];
+          const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${UNIT_NAMES[u.type]} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos) ?? 'Ready'}`));
+          feedbackOverride = { title: `No attackers in range · ${enemyUnits.length} enemy regiments`, summary: 'No ready regiment can reach this target. See details for each regiment’s restriction.', reasons, tags: [] };
+        }
+        break;
+      }
+      const hold = enemy && plannedTarget && samePos(plannedTarget, pos) ? tutorialHold() : undefined;
+      if (hold) { feedbackOverride = heldBack(hold); break; }
+      const assault = enemy && plannedTarget && samePos(plannedTarget, pos) ? planAssault(pos) : null;
+      if (enemy && plannedTarget && samePos(plannedTarget, pos) && !assault) {
+        feedbackOverride = { title: 'Choose attackers first', summary: 'Tap marked regiments to add them to the assault, then tap the target again.', reasons: [], tags: [] };
+        break;
+      }
+      if (assault?.rides.length) {
+        // Cavalry ride first, one formation per animated move; the attack follows the last ride.
+        const [first, ...rest] = assault.rides;
+        const next = ride(state, first!);
+        // Queue the charge only if the ride really moved; a stale queue would fire after an unrelated animation.
+        if (next.grid !== state.grid) queuedCharge = { rides: rest, squares: assault.squares, ids: assault.ids, target: pos };
+        state = next;
+        clearSelection();
+        break;
+      }
+      if (assault) {
+        const result = attackSquare(state, assault.squares, pos, assault.ids);
+        state = result.state;
+        resolvedAttack = result.attackResult;
+        clearSelection();
+        const winner = checkWinCondition(state);
+        if (winner) state = { ...state, phase: 'game-over', winner };
+        break;
+      }
+
+      // Clicking a square with friendly units — require tapping a specific unit
+      const sq = getSquare(state, pos);
+      const myUnits = sq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
+      const tappedUnit = myUnits[action.unitIndex];
+
+      if (tappedUnit) {
+        // Toggle unit in/out of selection
+        const idx = selectedUnitIds.indexOf(tappedUnit.id);
+        if (idx >= 0) {
+          // Deselect this unit; an assault target stays chosen so other attackers can still be picked.
+          selectedUnitIds.splice(idx, 1);
+          if (selectedUnitIds.length === 0) {
+            const target = plannedTarget;
+            clearSelection();
+            if (target) { plannedTarget = target; recalcAttacks(); }
+            break;
+          }
+          // Remove square if no selected units remain on it
+          const sqUnits = sq?.units.filter(u => selectedUnitIds.includes(u.id)) ?? [];
+          if (sqUnits.length === 0) {
+            selectedSquares = selectedSquares.filter(s => !samePos(s, pos));
+          }
+        } else {
+          // Add this unit to selection
+          selectedUnitIds.push(tappedUnit.id);
+          if (!selectedSquares.some(s => samePos(s, pos))) {
+            selectedSquares.push(pos);
+          }
+        }
+
+        recalcMoves();
+        recalcAttacks();
+        computeSquarePreviews();
+        state = { ...state, selectedSquare: selectedSquares[0] ?? null };
+      } else if (enemy && state.actionPoints === 0) {
+        feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to refill your attack orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
+      } else if (selectedUnitIds.length && selectedSquares.length) {
+        const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
+        if (selectedSquares.length > 1) {
+          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments on the same tile can move together.', reasons: ['Deselect the other tiles, or cancel and select a single formation. Selecting several tiles is for coordinated assaults.'], tags: [] };
+        } else if (units.length > 1 && (units.some(u => u.type === 'artillery') || (getSquare(state, pos)?.units.length ?? 0) + units.length > 3)) {
+          const reason = units.some(u => u.type === 'artillery') ? 'Field guns move individually, along the home row.' : 'The formation will not fit: at most three regiments per tile.';
+          feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
+        } else if (units[0]) feedbackOverride = blockedMoveFeedback(state, units[0], selectedSquares[0]!, pos);
+      } else {
+        clearSelection();
+      }
+      break;
+    }
+
+    case 'endTurn': {
+      battleSound.cue('turn');
+      maneuverHistory = [];
+      if (tutorial) {
+        // Red holds still in drills, so the turn comes straight back with fresh orders.
+        state = passEnemyTurn(state);
+        clearSelection(); computeSquarePreviews(); draw();
+        return;
+      }
+      state = recordedEndTurn(state);
+      clearSelection();
+      if (online) { state = recordedHandoff(state); sendOnlineTurn(); }
+      else if (solo) { state = recordedHandoff(state); void runComputer(); }
+      break;
+    }
+
+    case 'retreat': {
+      if (tutorial) { exitTutorial(); return; }
+      if (!window.confirm(horde ? 'Concede and abandon this Horde run? Its autosave will be deleted.' : 'Concede this battle?')) break;
+      const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
+      state = { ...state, phase: 'game-over', winner };
+      recordTransition(beforeAction, state);
+      clearSelection();
+      hordeConceded();
+      break;
+    }
+
+    case 'tap':
+      clearSelection();
+      break;
+  }
+
+  if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack);
+  else if (state.phase === 'playing') finishAction();
+  if (!computerRunning && !activeAnimation) computeSquarePreviews();
+  if (feedbackOverride) { battleSound.cue('invalid'); setFeedback(feedbackOverride, 'pin'); }
+  draw();
+  if (needsAnimation()) startAnimLoop();
+}
+
+function ride(from: GameState, step: Ride): GameState {
+  return step.ids.length === 1 ? moveUnit(from, step.ids[0]!, step.from, step.via) : moveUnits(from, step.ids, step.from, step.via);
+}
+
+/** A ride-and-charge order continues after each animated ride: the next ride, then the attack. */
+function launchQueuedCharge() {
+  const charge = queuedCharge;
+  queuedCharge = null;
+  if (!charge || state.phase !== 'playing') return;
+  const [next, ...rest] = charge.rides;
+  if (next) {
+    const after = ride(state, next);
+    if (after.grid === state.grid) return;
+    queuedCharge = { ...charge, rides: rest };
+    beginAnimation(state, after);
+    return;
+  }
+  const result = attackSquare(state, charge.squares, charge.target, charge.ids);
+  if (result.attackResult.attackerIds.length) beginAnimation(state, result.state, result.attackResult);
+}
+
+/** Resolves when the current animation finishes, early if it is skipped. */
+const animationWaiters: Array<() => void> = [];
+export function animationEnd(): Promise<void> {
+  const animation = activeAnimation;
+  if (!animation) return Promise.resolve();
+  return new Promise(resolve => {
+    // The timer still settles the wait if the animation is cleared without finishing (e.g. leaving a battle).
+    const timer = setTimeout(done, animation.startedAt + animation.duration + 60 - performance.now());
+    function done() { clearTimeout(timer); resolve(); }
+    animationWaiters.push(done);
+  });
+}
+/** Ends the finished animation: waiters resume and a queued charge carries on. */
+export function completeAnimation() {
+  activeAnimation = null;
+  for (const resolve of animationWaiters.splice(0)) resolve();
+  launchQueuedCharge();
+}
+/** Quick battles: a tap or key jumps the running animation to its end. */
+export function skipAnimation(): boolean {
+  if (!settings.quickBattles || !activeAnimation) return false;
+  activeAnimation.startedAt = performance.now() - activeAnimation.duration;
+  battleSound.stop();
+  // Stopping the sound also cancels a pending victory or defeat cue; the next draw announces it again.
+  announcedWinner = null;
+  return true;
+}
+/** Cues victory or defeat once per battle, timed to land as the deciding animation ends. */
+export function announceResult() {
+  if (state.phase === 'game-over' && state.winner && !announcedWinner) {
+    announcedWinner = state.winner;
+    const local = localArmy();
+    battleSound.cue(local && state.winner !== local ? 'defeat' : 'victory',
+      activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0);
+  }
+}
+/** Names each phase of a running attack or move in the command panel as it plays. */
+export function narrateAnimation() {
+  if (activeAnimation && state.phase !== 'deployment') {
+    const t = animationProgress();
+    const phase = battlePhase(activeAnimation, t);
+    if (phase !== animationPhase) {
+      animationPhase = phase;
+      const attack = activeAnimation.attack;
+      const preview = attack ? assaultFeedback(activeAnimation.before, attack.attackerSquares, attack.targetSquare, attack.attackerIds) : null;
+      setFeedback({ title: `${armyName(activeAnimation.before.currentPlayer)} · ${phase}`, summary: t >= IMPACT_TIME || !attack ? lastEvent!.summary : preview!.summary, reasons: lastEvent!.reasons, tags: [phase, 'Resolving…'] }, 'pin');
+    }
+  }
+}
+/** The local player has spent every attack order, or no regiment can do anything more. */
+export function endTurnSuggested(): boolean {
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || campOpen()) return false;
+  return state.actionPoints <= 0 || !regimentEntries().some(entry => availableOrders(entry).length);
+}
+let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null = null;
+/** Auto end turn: once nothing is left to order, end the turn after a short pause; any new order or undo restarts it. */
+export function scheduleAutoEnd() {
+  // Drills teach ending the turn by hand, so auto end turn waits for real battles.
+  const idle = settings.autoEndTurn && !tutorial && endTurnSuggested() && !regimentEntries().some(entry => availableOrders(entry).length);
+  if (idle && autoEnd?.state === state) return;
+  if (autoEnd) { clearTimeout(autoEnd.timer); autoEnd = null; }
+  if (!idle) return;
+  const waiting = state;
+  autoEnd = { state: waiting, timer: setTimeout(() => {
+    autoEnd = null;
+    if (state !== waiting) return;
+    // A dialog closing does not redraw, so wait it out here rather than dropping the countdown.
+    if (document.querySelector('dialog[open]')) { scheduleAutoEnd(); return; }
+    if (endTurnSuggested()) { handleAction({ type: 'endTurn' }); draw(); }
+  }, AUTO_END_DELAY) };
+}
+
+export function animationProgress(): number {
+  return activeAnimation ? Math.min(1, (performance.now() - activeAnimation.startedAt) / activeAnimation.duration) : 0;
+}
