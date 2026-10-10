@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
-/** A fixed moment for Date, performance.now, timers and animation frames: time moves only when a test advances it. */
 const SCREENSHOT_CSS = fileURLToPath(new URL('./screenshot.css', import.meta.url));
+/** A fixed moment for Date, performance.now, timers and animation frames: time moves only when a test advances it. */
 const NOW = new Date('2026-03-14T09:00:00Z');
 
 export interface ScreenOptions {
@@ -30,9 +30,18 @@ export async function openGame(page: Page, { freshInstall = false }: ScreenOptio
     if (!freshInstall) localStorage.setItem('tutorial-complete', '1');
   }, { freshInstall });
   await page.goto('./');
+  await page.waitForLoadState('networkidle'); // Unit art arrives in real time; wait for it before time starts.
   await page.evaluate(() => document.fonts.ready);
-  await settle(page);
+  // The page's clock starts a variable number of real milliseconds after the pause, and the board's highlights
+  // pulse with performance.now(). Step to the same instant on every run so each pulse is caught at the same phase.
+  const elapsed = await page.evaluate(() => performance.now());
+  expect(elapsed, 'page load took too long for the fixed start time').toBeLessThan(START_MS);
+  await page.clock.runFor(Math.ceil(START_MS - elapsed));
+  expect(await page.evaluate(() => performance.now())).toBe(Math.ceil(START_MS - elapsed) + elapsed);
 }
+
+/** performance.now() at which every test's first screen is shown. */
+const START_MS = 5000;
 
 /** Lets marches, assaults, the computer's turn and pending redraws finish on the paused clock. */
 export async function settle(page: Page, ms = 4000): Promise<void> {
@@ -57,8 +66,11 @@ async function boardPoint(page: Page, target: Target): Promise<{ x: number; y: n
     for (let y = 0; y < canvas.height; y += 2) for (let x = 0; x < canvas.width; x += 2)
       if (matches(hook.screenToGrid(hook.rc(), x, y, hook.flipped(), counts, state))) { xs.push(x); ys.push(y); }
     if (!xs.length) return null;
-    const mid = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
-    return { x: canvas.left + mid(xs), y: canvas.top + mid(ys) };
+    // The hit point nearest the centroid: inside the target even when its area is not a plain rectangle.
+    const cx = xs.reduce((a, b) => a + b) / xs.length, cy = ys.reduce((a, b) => a + b) / ys.length;
+    let best = 0;
+    xs.forEach((x, i) => { if ((x - cx) ** 2 + (ys[i]! - cy) ** 2 < (xs[best]! - cx) ** 2 + (ys[best]! - cy) ** 2) best = i; });
+    return { x: canvas.left + xs[best]!, y: canvas.top + ys[best]! };
   }, target);
   if (!point) throw new Error(`Nothing to tap on the board for ${JSON.stringify(target)}`);
   return point;
@@ -137,6 +149,8 @@ export async function expectUnobstructed(locator: Locator): Promise<void> {
 /** Compares the viewport against the committed baseline for this phone size. */
 export async function expectScreen(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(`${name}.png`, { stylePath: SCREENSHOT_CSS });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow, 'the page should not scroll sideways').toBeLessThanOrEqual(0);
 }
 
 export const test = base;

@@ -1,6 +1,6 @@
 // Phone screenshot checks: `bun run test:screens`, or `bun run test:screens --update-snapshots` to refresh the baselines.
 import { defineConfig } from '@playwright/test';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // Pin the system fonts the browser can see, so a machine with more or other fonts renders the same pixels.
@@ -17,17 +17,22 @@ const FONT_FILES = [
 const fontDir = resolve('node_modules/.cache/screens-fonts');
 const missing = FONT_FILES.filter(file => !existsSync(file));
 if (missing.length) throw new Error(`Screenshot checks need these fonts (apt install fonts-dejavu-core fonts-noto-color-emoji): ${missing.join(', ')}`);
-rmSync(fontDir, { recursive: true, force: true });
+// Every worker loads this file again, maybe while browsers already run, so only add what is missing; never delete.
 mkdirSync(`${fontDir}/files`, { recursive: true });
-for (const file of FONT_FILES) symlinkSync(file, `${fontDir}/files/${file.split('/').at(-1)}`);
+for (const file of FONT_FILES) {
+  const link = `${fontDir}/files/${file.split('/').at(-1)}`;
+  if (!existsSync(link)) symlinkSync(file, link);
+}
 const alias = (generic: string, family: string) => `<alias binding="same"><family>${generic}</family><prefer><family>${family}</family></prefer></alias>`;
-writeFileSync(`${fontDir}/fonts.conf`, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>
+const fontsConf = `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>
 <dir>${fontDir}/files</dir><cachedir>${fontDir}/cache</cachedir>
 ${alias('system-ui', 'DejaVu Sans')}${alias('sans-serif', 'DejaVu Sans')}${alias('serif', 'DejaVu Serif')}
 ${alias('monospace', 'DejaVu Sans Mono')}${alias('emoji', 'Noto Color Emoji')}
-</fontconfig>`);
+</fontconfig>`;
+if (!existsSync(`${fontDir}/fonts.conf`) || readFileSync(`${fontDir}/fonts.conf`, 'utf8') !== fontsConf) writeFileSync(`${fontDir}/fonts.conf`, fontsConf);
 
-const PORT = 4173;
+// Not Vite's preview port: a running production preview has no test hook and must not be reused.
+const PORT = 4317;
 const phone = { isMobile: true, hasTouch: true, deviceScaleFactor: 1,
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36' };
 

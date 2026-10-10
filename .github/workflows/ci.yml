@@ -40,6 +40,7 @@ jobs:
   # Phone-sized screenshots of the key screens (bun run test:screens), apart from bun test.
   screens:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
