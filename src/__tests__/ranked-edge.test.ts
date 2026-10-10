@@ -164,7 +164,7 @@ test('Edge battle view validates the invite and refuses non-participants', async
 test('Edge tells clients on another rules version to update; reads work on any version', async () => {
   const turn = { action: 'turn', id: 'ranked', index: 1, turn: { seat: 2, commands: [{ type: 'endTurn' }], fingerprint: '12345678' } };
   for (const rules of [RULES_VERSION - 1, RULES_VERSION + 1]) {
-    for (const action of ['create', 'join', 'commit', 'reveal', 'turn']) {
+    for (const action of ['matchmake', 'join', 'commit', 'reveal', 'turn']) {
       const res = await request({ ...turn, action, scenario: 0, rules });
       expect(res.status).toBe(426);
       expect((await res.json()).error).toContain('update the app');
@@ -177,7 +177,25 @@ test('Edge tells clients on another rules version to update; reads work on any v
   expect((await request({ action: 'leaderboard', rules: undefined })).status).toBe(200);
 });
 
-test('Edge replaces a reused unjoined room from other rules with a fresh one', async () => {
+test('Edge refuses ranked invites and taking a seat by code, from any app version', async () => {
+  for (const rules of [RULES_VERSION, RULES_VERSION - 1]) {
+    const res = await request({ action: 'create', scenario: 0, rules });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain('random opponents');
+  }
+  fixtures.ib_matches = { data: { ...match, host_player: 'host', guest_player: null, status: 'open', matchmaking: true }, error: null };
+  expect((await request({ action: 'join', id: 'ranked' })).status).toBe(403);
+  // Even on other rules a stranger cannot void someone else's waiting battle.
+  fixtures.ib_matches = { data: { ...match, host_player: 'host', guest_player: null, status: 'open', initial_state: { rules: RULES_VERSION + 1 } }, error: null };
+  expect((await request({ action: 'join', id: 'ranked' })).status).toBe(403);
+  expect(calls).toHaveLength(0);
+  // Players still reopen their own battles.
+  fixtures.ib_matches = { data: match, error: null };
+  expect((await request({ action: 'join', id: 'ranked' })).status).toBe(200);
+  expect(calls.at(-1)).toMatchObject({ op: 'join', actor: user.id });
+});
+
+test('Edge replaces a reused waiting battle from other rules with a fresh one', async () => {
   let created = 0;
   const rpc = db.rpc;
   db.rpc = async (_name: string, args: Record<string, unknown>) => {
@@ -186,7 +204,7 @@ test('Edge replaces a reused unjoined room from other rules with a fresh one', a
     return { data: { ...match, id: `room0${created}`, status: 'open', initial_state: { rules: created === 1 ? RULES_VERSION + 1 : RULES_VERSION } }, error: null };
   };
   try {
-    const res = await request({ action: 'create', scenario: 0 });
+    const res = await request({ action: 'matchmake' });
     expect(res.status).toBe(200);
     expect((await res.json()).match.id).toBe('room02');
     expect(calls.filter(c => c.update)).toEqual([{ update: 'ib_matches', values: { status: 'abandoned' } }]);

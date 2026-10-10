@@ -47,6 +47,9 @@ async function verifyProfile(code: unknown) {
 }
 // Matches keep the RULES_VERSION they were set up under in initial_state.rules (absent: 1). Clients
 // send theirs; moves from another version would desync, so they must reload or update.
+// Ranked opponents are only ever drawn by matchmaking: a battle arranged with a friend makes it
+// trivial to feed one account wins. Older apps still offer invites and joining by code.
+const NO_INVITES = 'Ranked battles are only against random opponents. Use Find random opponent; invite friends from Multiplayer instead.';
 const UPDATE_APP = 'This version of Imperial Battleground doesn\'t match the ranked server. Reload or update the app to keep playing ranked battles.';
 const VOIDED = (m: { initial_state?: { rules?: number } }) => `This battle was started on ${rulesOf(m) > RULES_VERSION ? 'a newer' : 'an older'} version of the game and can't be continued. It was cancelled with no rating change.`;
 const rulesOf = (m: { initial_state?: { rules?: number } }) => m.initial_state?.rules ?? 1;
@@ -77,6 +80,7 @@ Deno.serve(async req => {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request');
     const uid = user.id;
+    if (body.action === 'create') throw new RequestError(NO_INVITES, 403);
     // Reads, profile changes and resigning work on any version. Clients that predate versioning send none: rules 1.
     if (['create', 'matchmake', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
     if (body.action === 'profile') {
@@ -101,31 +105,31 @@ Deno.serve(async req => {
       await checked(db.rpc('ib_ranked_delete_profile', { actor: uid }));
       return response({ deleted: true });
     }
-    if (body.action === 'create' || body.action === 'matchmake') {
+    if (body.action === 'matchmake') {
       // Matchmaking draws the map; it is used only if nobody is waiting and a new battle opens.
-      const scenario = body.action === 'create' ? body.scenario : Math.floor(Math.random() * RANKED_SCENARIO_COUNT);
+      const scenario = Math.floor(Math.random() * RANKED_SCENARIO_COUNT);
       const initial = rankedInitialState(scenario);
       for (let attempt = 0; attempt < 3; attempt++) {
         let result;
         try {
-          result = body.action === 'create'
-            ? await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario, initial } })
-            : await db.rpc('ib_ranked_matchmake', { actor: uid, m_id: matchId(), payload: { rules: RULES_VERSION, scenario, initial } });
+          result = await db.rpc('ib_ranked_matchmake', { actor: uid, m_id: matchId(), payload: { rules: RULES_VERSION, scenario, initial } });
         } catch { throw new RequestError('Backend unavailable; retry', 503); }
         const { data, error } = result;
-        // An unjoined room reused from older rules is voided; the next attempt opens a fresh one.
+        // A waiting battle reused from older rules is voided; the next attempt opens a fresh one.
         if (!error && rulesOf(data) !== RULES_VERSION) { await voidMatch(data.id); continue; }
         if (!error) return response({ match: data });
         if (error.code !== '23505') await checked(Promise.resolve({ data, error }));
       }
-      throw new Error(body.action === 'create' ? 'Invite creation failed; retry' : 'Matchmaking failed; retry');
+      throw new Error('Matchmaking failed; retry');
     }
     if (!['join', 'commit', 'reveal', 'turn', 'resign', 'cancel'].includes(body.action)) throw new Error('Unknown action');
     if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
     const m = await checked(db.from('ib_matches').select('*').eq('id', body.id).eq('ranked', true).maybeSingle());
     if (!m) throw new Error('Ranked match not found');
     const seat = m.host_player === uid ? 1 : m.guest_player === uid ? 2 : null;
-    if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && (seat || (body.action === 'join' && m.status === 'open'))) {
+    // Joining reopens a battle the player already has a seat in; nobody takes a seat by code.
+    if (body.action === 'join' && !seat) throw new RequestError(NO_INVITES, 403);
+    if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && seat) {
       const voided = await voidMatch(body.id);
       // Nothing updated: the match finished meanwhile, so report its actual state.
       if (body.action === 'resign' || body.action === 'cancel') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });

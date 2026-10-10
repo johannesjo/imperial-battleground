@@ -51,10 +51,10 @@ export function generateMatchId(): string {
 
 const MATCH_PARAM = 'match';
 
-export function matchShareUrl(id: string, ranked = false): string {
+export function matchShareUrl(id: string): string {
   const url = new URL(window.location.href);
   url.searchParams.set(MATCH_PARAM, id);
-  if (ranked) url.searchParams.set('ranked', '1'); else url.searchParams.delete('ranked');
+  url.searchParams.delete('ranked');
   return url.toString();
 }
 

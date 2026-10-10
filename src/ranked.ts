@@ -155,15 +155,6 @@ export async function signInRanked(): Promise<RankedProfile> {
   return profile;
 }
 
-export function rankedInviteId(value: string): string | null {
-  const input = value.trim();
-  if (/^[a-z2-9]{6}$/.test(input)) return input;
-  try {
-    const id = new URL(input).searchParams.get('match');
-    return id && /^[a-z2-9]{6}$/.test(id) ? id : null;
-  } catch { return null; }
-}
-
 const FINISHED = ['host_won', 'guest_won'];
 /** The line above the command panel during a ranked battle. `status` is the live match status, which
  *  can be newer than the fetched view; `updating` is false once fetching its result has given up. Kept short: on phones it shares one line of the panel. */
