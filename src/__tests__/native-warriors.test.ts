@@ -1,14 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveUnit, moveUnits, previewAttack } from '../actions';
 import { computerStep } from '../ai';
-import { defenceOrder } from '../combat';
+import { BRAVE_ID_PREFIX, defenceOrder, isBrave } from '../combat';
+import { unitName } from '../feedback';
+import { isFairInitialState } from '../online-core';
 import { BattleRecording, replayBattle } from '../commands';
-import { placeDeployment, quickDeployment } from '../deployment';
+import { createDeploymentState, placeDeployment, quickDeployment } from '../deployment';
 import { createInitialState, createUnit, getSquare } from '../game-state';
 import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_ARMIES, hordeSpoils, startHorde } from '../horde';
 import { getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
 import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain } from '../terrain';
-import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY } from '../types';
+import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY, SCENARIOS } from '../types';
 import type { GameState, GridRow, Square, Unit } from '../types';
 
 function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
@@ -42,6 +44,25 @@ describe('Native warriors', () => {
     expect(has(getValidMoves(state, musketeers, { col: 1, row: 1 }), 0, 1)).toBe(false);
     // A formation moves only where every regiment may go.
     expect(has(getValidGroupMoves(state, [warriors, musketeers], { col: 1, row: 1 }), 0, 1)).toBe(false);
+  });
+
+  test('mounted braves are cavalry that are never pinned', () => {
+    const brave = { ...createUnit('cavalry', 1, 2), id: `${BRAVE_ID_PREFIX}x` }, cavalry = createUnit('cavalry', 1, 2);
+    const state = field([[1, 1, brave], [1, 1, cavalry], [0, 2, createUnit('infantry', 2, 2)], [1, 2, createUnit('infantry', 2, 2)]]);
+    expect(has(getValidMoves(state, brave, { col: 1, row: 1 }), 0, 1)).toBe(true);
+    expect(has(getValidMoves(state, cavalry, { col: 1, row: 1 }), 0, 1)).toBe(false);
+    expect(unitName(brave)).toBe('Mounted braves');
+    expect(unitName(cavalry)).toBe('Cavalry');
+    // An infantry regiment with the prefix is not a brave.
+    expect(isBrave({ ...createUnit('infantry', 1, 2), id: `${BRAVE_ID_PREFIX}y` })).toBe(false);
+  });
+
+  test('online guests reject a starting state that smuggles in mounted braves', () => {
+    const initial = createDeploymentState(SCENARIOS[1]!);
+    expect(isFairInitialState(initial, 1)).toBe(true);
+    const cavalry = initial.p1Reserve.find(u => u.type === 'cavalry')!;
+    const smuggled = { ...initial, p1Reserve: initial.p1Reserve.map(u => u === cavalry ? { ...u, id: `${BRAVE_ID_PREFIX}${u.id}` } : u) };
+    expect(isFairInitialState(smuggled, 1)).toBe(false);
   });
 
   test('warband formations take their full two-tile routes together', () => {
@@ -81,8 +102,8 @@ describe('Native warriors', () => {
 });
 
 describe('Native War Party in Horde', () => {
-  test('is an all-warrior army fought on wooded ground without farmhouses', () => {
-    expect(HORDE_ARMIES.natives.pattern).toEqual(['warriors']);
+  test('is warriors and mounted braves, no guns, fought on wooded ground without farmhouses', () => {
+    expect(new Set(HORDE_ARMIES.natives.pattern)).toEqual(new Set(['warriors', 'cavalry'] as const));
     for (let seed = 0; seed < 50; seed++) {
       let x = seed + 1;
       const random = () => (x = (x * 16807) % 2147483647) / 2147483647;
@@ -91,7 +112,11 @@ describe('Native War Party in Horde', () => {
       expect(map.slice(1, 3).flat().filter(t => t === 'woods').length).toBeGreaterThanOrEqual(2);
     }
     const run = chooseHordeRoute({ ...startHorde(), wave: 3 }, { army: 'natives', terrain: frontierTerrain(CLASSIC_TERRAIN) });
-    expect(createHordeBattle(run).p2Reserve.every(u => u.type === 'warriors')).toBe(true);
+    const enemy = createHordeBattle(run).p2Reserve;
+    expect(enemy.every(u => u.type === 'warriors' || isBrave(u))).toBe(true);
+    expect(enemy.some(isBrave)).toBe(true);
+    // Other armies' cavalry stay ordinary cavalry.
+    expect(createHordeBattle(chooseHordeRoute(run, { army: 'cavalry', terrain: CLASSIC_TERRAIN })).p2Reserve.some(isBrave)).toBe(false);
   });
 
   test('frontier ground is a fixed transform of the drawn ground, so seeded runs draw as before', () => {

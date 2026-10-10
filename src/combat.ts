@@ -66,6 +66,13 @@ export const isElite = (unit: Unit) => (unit.experience ?? 0) >= ELITE_XP;
 export const GUARD_ID_PREFIX = 'guard-';
 export const isGuard = (unit: Unit) => unit.id.startsWith(GUARD_ID_PREFIX);
 
+/** Mounted braves are Native cavalry, marked by their id like the Guard. Only the Horde War Party
+ *  fields them; online guests reject starting states that use the prefix. */
+export const BRAVE_ID_PREFIX = 'brave-';
+export const isBrave = (unit: Unit) => unit.type === 'cavalry' && unit.id.startsWith(BRAVE_ID_PREFIX);
+/** Native troops, warriors and mounted braves, are never pinned by an enemy line. */
+export const isNative = (unit: Unit) => unit.type === 'warriors' || isBrave(unit);
+
 export const remainingHealth = (unit: Unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 
 /** Apply integer health damage to the front regiment, spilling over only on destruction. */

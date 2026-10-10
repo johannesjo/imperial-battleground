@@ -7,7 +7,7 @@ import { canReadyDeployment } from './deployment';
 import { sortedReserve } from './game-state';
 import { isFast } from './rules';
 import type { MoveForecast } from './forecast';
-import { defenceOrder, figureHp, isElite, isGuard } from './combat';
+import { defenceOrder, figureHp, isBrave, isElite, isGuard } from './combat';
 import { armyName, coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
 import { assaultVerb, FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
@@ -17,7 +17,7 @@ import {
   drawRadialGradientBg, drawLaurelWreath, drawShieldEmblem, drawDecorativeLine,
 } from './theme';
 
-const flairOf = (unit: Unit): RegimentFlair | undefined => isGuard(unit) ? 'guard' : isElite(unit) ? 'elite' : undefined;
+const flairOf = (unit: Unit): RegimentFlair | undefined => isGuard(unit) ? 'guard' : isBrave(unit) ? 'native' : isElite(unit) ? 'elite' : undefined;
 
 // Animation state (set from main.ts)
 export let animTime = 0;

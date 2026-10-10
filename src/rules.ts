@@ -2,6 +2,7 @@
 import type { GameState, Position, Unit, Player } from './types';
 import { GRID_COLS, GRID_ROWS, MAX_UNITS_PER_SQUARE } from './types';
 import { getSquare, getHomeRow } from './game-state';
+import { isNative } from './combat';
 
 function isInBounds(pos: Position): boolean {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
@@ -36,8 +37,8 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
   const moves: Position[] = [];
   const homeRow = getHomeRow(unit.owner);
   const engaged = isEngaged(state, from, unit.owner);
-  // Warriors are never pinned: they melt away from an enemy line and slip along it.
-  const allowed = (pos: Position) => unit.type === 'warriors' || !engaged || !isEngaged(state, pos, unit.owner);
+  // Native troops are never pinned: they melt away from an enemy line and slip along it.
+  const allowed = (pos: Position) => isNative(unit) || !engaged || !isEngaged(state, pos, unit.owner);
 
   if (unit.type === 'artillery') {
     // Artillery: 1 square, home row only

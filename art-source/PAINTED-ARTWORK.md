@@ -66,7 +66,7 @@ Edit the provided marching atlas to repair its layout and make the walk cycle ge
 
 ## Native warriors (placeholder)
 
-Native warriors (Horde's Native War Party and the allied warbands it brings) have no painted atlas yet. `warpaint` in `src/art.ts` derives them at load time from the musketeer sprites: pale cloth turns to buckskin, black hats and boots to dark hair and moccasins, the team-coloured coat stays so the sides remain readable, and a feather marks each head. Replace it with real sprites by generating the atlases below and adding a `warriors` column to the loaders.
+Native warriors and mounted braves (Horde's Native War Party and the allied warbands it brings) have no painted atlas yet. `warpaint` in `src/art.ts` derives warriors at load time from the musketeer sprites, and braves (the `native` flair) on first draw from the cavalry sprites, keeping chestnut horses: pale cloth turns to buckskin, black hats and boots to dark hair and moccasins, the team-coloured coat stays so the sides remain readable, and a feather marks each head. Replace it with real sprites by generating the atlases below and adding a `warriors` column to the loaders.
 
 Suggested prompt for the idle atlas (then derive motion, march and directional atlases with the existing edit prompts, swapping "musketeer" for "warrior"):
 

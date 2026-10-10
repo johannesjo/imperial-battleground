@@ -118,6 +118,9 @@ var figureHp = (unit) => {
   return FIGURE_HP + (experience >= ELITE_XP ? ELITE_FIGURE_HP : experience >= VETERAN_XP ? VETERAN_FIGURE_HP : 0);
 };
 var isElite = (unit) => (unit.experience ?? 0) >= ELITE_XP;
+var BRAVE_ID_PREFIX = "brave-";
+var isBrave = (unit) => unit.type === "cavalry" && unit.id.startsWith(BRAVE_ID_PREFIX);
+var isNative = (unit) => unit.type === "warriors" || isBrave(unit);
 var remainingHealth = (unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 function distributeDamage(points, defenders) {
   let remaining = points;
@@ -265,7 +268,7 @@ function getValidMoves(state, unit, from) {
   const moves = [];
   const homeRow = getHomeRow(unit.owner);
   const engaged = isEngaged(state, from, unit.owner);
-  const allowed = (pos) => unit.type === "warriors" || !engaged || !isEngaged(state, pos, unit.owner);
+  const allowed = (pos) => isNative(unit) || !engaged || !isEngaged(state, pos, unit.owner);
   if (unit.type === "artillery") {
     for (const dir of ORTHOGONAL) {
       const to = { col: from.col + dir.col, row: from.row + dir.row };

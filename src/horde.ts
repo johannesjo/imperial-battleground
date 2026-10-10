@@ -1,7 +1,7 @@
 import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
-import { GUARD_ID_PREFIX } from './combat';
+import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
 import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
@@ -159,6 +159,8 @@ export interface HordeArmy {
   readonly dugIn?: boolean;
   /** Fought on wooded frontier ground instead of an open field. */
   readonly frontier?: boolean;
+  /** Its cavalry are mounted braves: never pinned by an enemy line. */
+  readonly braves?: boolean;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
@@ -178,7 +180,7 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
     pattern: ['infantry', 'infantry', 'artillery', 'infantry', 'cavalry'], experience: 1, dugIn: true },
   natives: { id: 'natives', title: 'Native War Party', description: 'Warbands ambush from woods, never pinned.',
-    pattern: ['warriors'], captured: 'warriors', frontier: true },
+    pattern: ['warriors', 'warriors', 'cavalry', 'warriors'], captured: 'warriors', frontier: true, braves: true },
 };
 
 /** A dug-in army fights from woods across its whole home row; the rest of the field is unchanged. */
@@ -352,7 +354,7 @@ export function createHordeBattle(run: HordeRun): GameState {
     p2Reserve: state.p2Reserve.map((unit, i) => {
       const raider = marshal === 'raider' && unit.type === 'cavalry', level = raider ? Math.min(5, unit.level + 1) : unit.level;
       const experience = marshal === 'colonel' && i < COLONEL_ELITES ? ELITE_XP : isFinalWave(run) ? VETERAN_XP : undefined;
-      return { ...unit, level, maxLevel: level,
+      return { ...unit, ...enemy.braves && unit.type === 'cavalry' ? { id: `${BRAVE_ID_PREFIX}${unit.id}` } : {}, level, maxLevel: level,
         powerBonus: Math.floor((run.wave - 1) / 2) + (raider || (marshal === 'gunner' && unit.type === 'artillery') ? MARSHAL_POWER : 0),
         ...(experience ? { experience } : {}) };
     }) };
