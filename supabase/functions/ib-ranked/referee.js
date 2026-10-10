@@ -552,6 +552,59 @@ var HORDE_MARSHALS = {
     description: `${COLONEL_ELITES} of his regiments are Elites: +${ELITE_POWER} damage and +${ELITE_FIGURE_HP} health per figure, and they never fall back.`
   }
 };
+var HORDE_ARMIES = {
+  line: {
+    id: "line",
+    title: "Line Regiments",
+    description: "A balanced mix of musketeers, cavalry and guns.",
+    pattern: ["infantry", "cavalry", "artillery", "infantry"]
+  },
+  cavalry: {
+    id: "cavalry",
+    title: "Cavalry Screen",
+    description: "Fast riders that hunt exposed guns and flanks.",
+    pattern: ["cavalry", "infantry", "cavalry", "cavalry", "artillery"],
+    captured: "cavalry"
+  },
+  battery: {
+    id: "battery",
+    title: "Gun Line",
+    description: "Massed guns behind a thin musketeer screen.",
+    pattern: ["artillery", "infantry", "artillery", "infantry", "cavalry"],
+    captured: "artillery"
+  },
+  columns: {
+    id: "columns",
+    title: "Massed Columns",
+    description: "Deep musketeer columns, little support.",
+    pattern: ["infantry", "infantry", "cavalry", "infantry", "infantry", "artillery"],
+    experience: 1
+  },
+  siege: {
+    id: "siege",
+    title: "Siege Train",
+    description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
+    pattern: ["artillery", "artillery", "infantry", "artillery", "cavalry", "infantry"],
+    captured: "artillery",
+    canister: true
+  },
+  raiders: {
+    id: "raiders",
+    title: "Raiding Party",
+    description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on turn one.`,
+    pattern: ["cavalry", "cavalry", "infantry", "cavalry"],
+    captured: "cavalry",
+    openingOrders: OPENING_BARRAGE_ORDERS
+  },
+  woods: {
+    id: "woods",
+    title: "Woods Screen",
+    description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
+    pattern: ["infantry", "infantry", "artillery", "infantry", "cavalry"],
+    experience: 1,
+    dugIn: true
+  }
+};
 var CARDS = [
   { id: "infantry-power", title: "Drilled Musketeers", description: "+3 damage per figure for all musketeers, new recruits too." },
   { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
