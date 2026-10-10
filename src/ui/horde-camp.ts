@@ -72,9 +72,15 @@ function openHorde(daily: boolean) {
     document.getElementById('horde-summary')!.textContent = campSummary;
     renderHordeReport(campReport);
     if (save.stage === 'reward') showHordeReward(); else showHordeRoutes();
-    if (!hordeCamp.open) hordeCamp.showModal();
+    presentCamp();
   }
   draw();
+}
+/** Opens or keeps the camp open on a new screen from its top, so the heading and summary show first on short (landscape) phones. */
+function presentCamp(focus?: HTMLElement | null) {
+  if (!hordeCamp.open) hordeCamp.showModal();
+  focus?.focus({ preventScroll: true });
+  hordeCamp.scrollTop = 0;
 }
 function renderHordeReport(lines: string[]) {
   const report = document.getElementById('horde-report')!;
@@ -118,8 +124,7 @@ function showHordeCommanders(daily: boolean) {
   document.getElementById('horde-leave')!.textContent = 'Main menu';
   // A board run left unfinished, or sent while offline, goes out first so the board includes it.
   if (dailyDay) { const day = dailyDay; void showDailyBoard(day, flushDailyRecord(day).then(outcome => outcome ?? undefined)); } else hideBoard();
-  if (!hordeCamp.open) hordeCamp.showModal();
-  (cards.firstElementChild as HTMLElement | null)?.focus();
+  presentCamp(cards.firstElementChild as HTMLElement | null);
 }
 function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
@@ -237,7 +242,7 @@ function showHordeReward() {
   document.getElementById('horde-leave')!.textContent = 'End run';
   hordeMarshalNote.hidden = true;
   hideBoard();
-  if (!hordeCamp.open) hordeCamp.showModal();
+  presentCamp(document.getElementById('horde-cards')!.firstElementChild as HTMLElement | null);
 }
 /** A miniature of the field, enemy home row on top, as blue sees it. */
 export function terrainSketch(plan: { terrain: TerrainMap }): HTMLElement {
@@ -312,7 +317,7 @@ function showHordeRoutes() {
     };
     return button;
   }));
-  (cards.firstElementChild as HTMLElement | null)?.focus();
+  presentCamp(cards.firstElementChild as HTMLElement | null);
 }
 /** The player conceded a Horde battle: the run ends with the waves cleared so far. */
 export function hordeConceded() {
@@ -361,8 +366,7 @@ function showHordeFinal(cleared: number, lost = horde?.lost ?? 0, finished = tru
     ? `Best this session: ${bestHordeScore} · Horde conquered`
     : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-leave')!.textContent = finished ? 'Main menu' : 'Abandon run';
-  if (!hordeCamp.open) hordeCamp.showModal();
-  retry.focus();
+  presentCamp(retry);
 }
 
 /** Menu buttons and in-battle Horde controls, refreshed on every draw. */

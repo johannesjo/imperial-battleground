@@ -2,6 +2,8 @@
 // Wires the screens together and starts the game. The battle itself lives in battle-controller.ts;
 // the screens around it in src/ui/.
 import { loadArt } from './art';
+import { screenToGrid, screenToScenario } from './renderer';
+import { SCENARIOS } from './types';
 import { deploymentView } from './deployment';
 import { setupInput } from './input';
 import { handleAction, isFlipped, state, validMoves } from './battle-controller';
@@ -33,3 +35,8 @@ void loadArt().then(() => draw());
 watchRankedBattles();
 if (!openSharedMatch() && !tutorialSeen()) startLesson(tutorialProgress()); // First launch: straight into the first drill.
 observeStage();
+// The phone screenshot checks (tests/screens) read the battle to find the tiles to tap. Dev server only.
+if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) {
+  Object.assign(window, { __ibScreens: { state: () => state, rc: () => rc, flipped: isFlipped, screenToGrid,
+    mapAt: (x: number, y: number) => screenToScenario(rc, x, y, SCENARIOS.length) } });
+}
