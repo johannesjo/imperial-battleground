@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.2';
-import { RULES_VERSION, rankedInitialState, validateRankedReveal, refereeTurn } from './referee.js';
+import { RANKED_SCENARIO_COUNT, RULES_VERSION, rankedBotDeployment, rankedBotTurn, rankedInitialState, reconstructBattle, validateRankedReveal, refereeTurn } from './referee.js';
 
 const required = (key: string) => {
   const value = Deno.env.get(key);
@@ -47,6 +47,9 @@ async function verifyProfile(code: unknown) {
 }
 // Matches keep the RULES_VERSION they were set up under in initial_state.rules (absent: 1). Clients
 // send theirs; moves from another version would desync, so they must reload or update.
+// Ranked opponents are only ever drawn by matchmaking: a battle arranged with a friend makes it
+// trivial to feed one account wins. Older apps still offer invites and joining by code.
+const NO_INVITES = 'Ranked battles are only against random opponents. Use Find random opponent; invite friends from Multiplayer instead.';
 const UPDATE_APP = 'This version of Imperial Battleground doesn\'t match the ranked server. Reload or update the app to keep playing ranked battles.';
 const VOIDED = (m: { initial_state?: { rules?: number } }) => `This battle was started on ${rulesOf(m) > RULES_VERSION ? 'a newer' : 'an older'} version of the game and can't be continued. It was cancelled with no rating change.`;
 const rulesOf = (m: { initial_state?: { rules?: number } }) => m.initial_state?.rules ?? 1;
@@ -59,6 +62,61 @@ function matchId() {
   let id = '';
   while (id.length < 6) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < Math.floor(256 / chars.length) * chars.length && id.length < 6) id += chars[b % chars.length];
   return id;
+}
+async function turnLog(id: string, count: number) {
+  const rows: Array<{ seat: number; commands: unknown; fingerprint: string }> = [];
+  // PostgREST caps each response; paginate so long games replay completely.
+  while (rows.length < count) {
+    const page = await checked(db.from('ib_turns').select('seat,commands,fingerprint').eq('match_id', id).lt('turn_index', count).order('turn_index').range(rows.length, rows.length + 499));
+    if (!page.length) throw new Error('Turn log incomplete');
+    rows.push(...page);
+  }
+  return rows;
+}
+
+// --- AI commanders (migration 0009) ---------------------------------------------------------
+// They take the seat of a matchmaking battle nobody joined and move through the same referee
+// calls as players. Their moves run after the response, so a player's request never waits on them.
+const runtime = (globalThis as { EdgeRuntime?: { waitUntil(task: Promise<unknown>): void } }).EdgeRuntime;
+async function background(task: () => Promise<unknown>) {
+  const run = task().catch(error => console.error('AI commander failed', error));
+  if (runtime) runtime.waitUntil(run); else await run;
+}
+/** Per battle and secret, so a retry recomputes the AI's commitment but its opponent can't predict it. */
+async function botSeed(id: string) {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const key = await crypto.subtle.importKey('raw', encode(required('SUPABASE_SERVICE_ROLE_KEY')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, encode(`ib-ranked-bot|${id}`));
+  return Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2, '0')).join('');
+}
+/** Make whatever move the AI commander in battle `id` owes. It deploys only once its opponent has
+ *  committed, and reveals straight away: by then nothing it shows can change their formation. */
+async function playBot(id: string) {
+  const m = await checked(db.from('ib_matches').select('*').eq('id', id).eq('ranked', true).maybeSingle());
+  if (!m || m.status !== 'active' || !m.guest_player) return;
+  const bot = await checked(db.from('ib_ranked_bots').select('player,difficulty').in('player', [m.host_player, m.guest_player]).maybeSingle());
+  if (!bot) return;
+  if (rulesOf(m) !== RULES_VERSION) { await voidMatch(id); return; }
+  const seat = m.host_player === bot.player ? 1 : 2;
+  const act = (op: string, payload: Record<string, unknown>) => checked(db.rpc('ib_ranked_mutate', { op, actor: bot.player, m_id: id, payload }));
+  const deployments = await checked(db.from('ib_deployments').select('*').eq('match_id', id).order('seat'));
+  const own = deployments.find(d => d.seat === seat), other = deployments.find(d => d.seat !== seat);
+  if (!own?.formation) {
+    if (!other) return;
+    const { formation, salt, commitHash } = await rankedBotDeployment(m.initial_state, seat, await botSeed(id));
+    if (own && own.commit_hash !== commitHash) throw new Error(`AI commitment for ${id} cannot be revealed`);
+    if (!own) await act('commit', { seat, commitHash });
+    await act('reveal', { formation, salt });
+    return;
+  }
+  if (!other?.formation || m.turn_count % 2 !== seat - 1) return;
+  const rows = await turnLog(id, m.turn_count);
+  const blue = deployments[0].formation, red = deployments[1].formation;
+  const state = reconstructBattle(m.initial_state, blue, red, rows);
+  if (state.phase !== 'playing') return;
+  const turn = rankedBotTurn(state, bot.difficulty);
+  const after = refereeTurn(m.initial_state, blue, red, rows, turn);
+  await act('turn', { index: m.turn_count, commands: turn.commands, fingerprint: turn.fingerprint, winner: after.winner });
 }
 
 Deno.serve(async req => {
@@ -77,16 +135,22 @@ Deno.serve(async req => {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request');
     const uid = user.id;
+    if (body.action === 'create') throw new RequestError(NO_INVITES, 403);
     // Reads, profile changes and resigning work on any version. Clients that predate versioning send none: rules 1.
-    if (['create', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
+    if (['create', 'matchmake', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
       const p = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
       return response({ profile: publicProfile(p) });
     }
     if (body.action === 'me') {
+      // Seat AI commanders now too, in case the minute job is not scheduled.
+      try { await checked(db.rpc('ib_ranked_assign_bots', {})); } catch (error) { console.error('Seating AI commanders failed', error); }
       // Profile card, battles awaiting either side, and recent rated results. No participant UUIDs.
-      return response(await checked(db.rpc('ib_ranked_overview', { actor: uid })));
+      const overview = await checked(db.rpc('ib_ranked_overview', { actor: uid }));
+      // Catch up on any move an AI commander still owes, e.g. after a failed run.
+      for (const battle of overview?.matches ?? []) if (battle.state === 'their_turn' && battle.opponent?.bot) await background(() => playBot(battle.id));
+      return response(overview);
     }
     if (body.action === 'leaderboard') {
       return response(await checked(db.rpc('ib_ranked_leaderboard', { actor: uid })));
@@ -95,36 +159,50 @@ Deno.serve(async req => {
       if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
       const battle = await checked(db.rpc('ib_ranked_match_view', { actor: uid, m_id: body.id }));
       if (!battle) throw new Error('Not your match');
+      if (battle.opponent?.bot) await background(() => playBot(body.id));
       return response({ battle });
     }
     if (body.action === 'deleteProfile') {
       await checked(db.rpc('ib_ranked_delete_profile', { actor: uid }));
       return response({ deleted: true });
     }
-    if (body.action === 'create') {
-      const initial = rankedInitialState(body.scenario);
+    if (body.action === 'matchmake') {
+      // Matchmaking draws the map; it is used only if nobody is waiting and a new battle opens.
+      const scenario = Math.floor(Math.random() * RANKED_SCENARIO_COUNT);
+      const initial = rankedInitialState(scenario);
       for (let attempt = 0; attempt < 3; attempt++) {
         let result;
-        try { result = await db.rpc('ib_ranked_mutate', { op: 'create', actor: uid, m_id: matchId(), payload: { scenario: body.scenario, initial } }); }
-        catch { throw new RequestError('Backend unavailable; retry', 503); }
+        try {
+          result = await db.rpc('ib_ranked_matchmake', { actor: uid, m_id: matchId(), payload: { rules: RULES_VERSION, scenario, initial } });
+        } catch { throw new RequestError('Backend unavailable; retry', 503); }
         const { data, error } = result;
-        // An unjoined room reused from older rules is voided; the next attempt opens a fresh one.
+        // A waiting battle reused from older rules is voided; the next attempt opens a fresh one.
         if (!error && rulesOf(data) !== RULES_VERSION) { await voidMatch(data.id); continue; }
         if (!error) return response({ match: data });
         if (error.code !== '23505') await checked(Promise.resolve({ data, error }));
       }
-      throw new Error('Invite creation failed; retry');
+      throw new Error('Matchmaking failed; retry');
     }
-    if (!['join', 'commit', 'reveal', 'turn', 'resign'].includes(body.action)) throw new Error('Unknown action');
+    if (!['join', 'commit', 'reveal', 'turn', 'resign', 'cancel'].includes(body.action)) throw new Error('Unknown action');
     if (typeof body.id !== 'string' || !/^[a-z2-9]{6}$/.test(body.id)) throw new Error('Invalid match id');
     const m = await checked(db.from('ib_matches').select('*').eq('id', body.id).eq('ranked', true).maybeSingle());
     if (!m) throw new Error('Ranked match not found');
     const seat = m.host_player === uid ? 1 : m.guest_player === uid ? 2 : null;
-    if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && (seat || (body.action === 'join' && m.status === 'open'))) {
+    // Joining reopens a battle the player already has a seat in; nobody takes a seat by code.
+    if (body.action === 'join' && !seat) throw new RequestError(NO_INVITES, 403);
+    if (rulesOf(m) !== RULES_VERSION && ['open', 'active'].includes(m.status) && seat) {
       const voided = await voidMatch(body.id);
       // Nothing updated: the match finished meanwhile, so report its actual state.
-      if (body.action === 'resign') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
+      if (body.action === 'resign' || body.action === 'cancel') return response({ match: voided ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
       throw new RequestError(VOIDED(m), 409);
+    }
+    if (body.action === 'cancel') {
+      if (seat !== 1) throw new Error('Not your match');
+      // Withdraw the host's unjoined battle, but never one an opponent joined meanwhile: resigning
+      // that would cost Elo. Unchanged, the current row tells the client it was joined.
+      const cancelled = await checked(db.from('ib_matches').update({ status: 'abandoned' }).eq('id', body.id).eq('ranked', true)
+        .eq('host_player', uid).eq('status', 'open').is('guest_player', null).select().maybeSingle());
+      return response({ match: cancelled ?? await checked(db.from('ib_matches').select('*').eq('id', body.id).single()) });
     }
     let payload: Record<string, unknown> = {};
     if (body.action === 'commit') {
@@ -154,19 +232,15 @@ Deno.serve(async req => {
           throw new RequestError('Match expired before this turn was accepted', 409);
         }
         if (deployments.length !== 2 || deployments.some(d => !d.formation)) throw new Error('Both formations must be revealed first');
-        const rows: Array<{ seat: number; commands: unknown; fingerprint: string }> = [];
-        // PostgREST caps each response; paginate so long games replay completely.
-        while (rows.length < m.turn_count) {
-          const page = await checked(db.from('ib_turns').select('seat,commands,fingerprint').eq('match_id', body.id).lt('turn_index', m.turn_count).order('turn_index').range(rows.length, rows.length + 499));
-          if (!page.length) throw new Error('Turn log incomplete');
-          rows.push(...page);
-        }
+        const rows = await turnLog(body.id, m.turn_count);
         const state = refereeTurn(m.initial_state, deployments[0].formation, deployments[1].formation, rows, body.turn);
         payload = { index: body.index, commands: body.turn.commands, fingerprint: body.turn.fingerprint, winner: state.winner };
       }
     }
     const match = await checked(db.rpc('ib_ranked_mutate', { op: body.action, actor: uid, m_id: body.id, payload }));
     if (body.action === 'turn' && match.turn_count <= body.index) throw new RequestError('Match expired before this turn was accepted', 409);
+    // The AI commander answers a commitment or a turn.
+    if (body.action === 'commit' || body.action === 'turn') await background(() => playBot(body.id));
     return response({ match });
   } catch (error) {
     const status = error instanceof RequestError ? error.status : 400;

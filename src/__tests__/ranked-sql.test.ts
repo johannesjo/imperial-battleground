@@ -3,6 +3,9 @@
 // Without Docker, IB_RANKED_PG_URL=postgresql://postgres@localhost:5432/postgres uses a scratch
 // database on an existing local PostgreSQL 16 server instead; it is dropped afterwards.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 const server = process.env.IB_RANKED_PG_URL;
 const enabled = process.env.IB_RANKED_SQL_TEST === '1' || !!server;
@@ -59,7 +62,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -81,6 +84,89 @@ async function startContainer() {
   }
   await sql('create role anon; create role authenticated; create role service_role bypassrls;');
 }
+
+test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, checksums and rollback', async () => {
+  const runner = resolve('scripts/apply-migrations.ts');
+  const workspace = await mkdtemp(join(tmpdir(), 'ib-migrations-'));
+  const runnerDatabase = `ib_migrations_test_${process.pid}`;
+  const url = new URL(server || 'postgresql://postgres@localhost/postgres');
+  url.pathname = `/${runnerDatabase}`;
+  const migrationDir = join(workspace, 'supabase/migrations');
+  const env: NodeJS.ProcessEnv = { ...process.env, SUPABASE_DB_URL: url.toString() };
+  const query = async (text: string) => {
+    const command = server ? psql(url.toString()) : ['docker', 'exec', '-i', name, ...psql('-U', 'postgres', '-d', runnerDatabase)];
+    const proc = Bun.spawn(command, { stdin: new Blob([text]), stdout: 'pipe', stderr: 'pipe' });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code) throw new Error(err);
+    return out.trim();
+  };
+  const run = async (...args: string[]) => {
+    const proc = Bun.spawn([process.execPath, runner, ...args], { cwd: workspace, env, stdout: 'pipe', stderr: 'pipe' });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { out, err, code };
+  };
+  try {
+    await sql(`create database ${runnerDatabase};`);
+    await mkdir(migrationDir, { recursive: true });
+    if (!server) {
+      // Forward the real runner's psql calls into the existing isolated container.
+      // No host PostgreSQL client, exposed port or production runner option is needed.
+      const bin = join(workspace, 'bin');
+      await mkdir(bin);
+      await Bun.write(join(bin, 'psql'), `#!/bin/sh\nexec docker exec -i ${name} psql -U postgres -d ${runnerDatabase} "$@"\n`);
+      await chmod(join(bin, 'psql'), 0o755);
+      env.PATH = `${bin}:${process.env.PATH}`;
+    }
+    const first = join(migrationDir, '0001_first.sql');
+    const original = 'create table public.runner_probe (value int); insert into public.runner_probe values (1);';
+    await Bun.write(first, original);
+    await Bun.write(join(migrationDir, '0002_second.sql'), 'insert into public.runner_probe values (2);');
+
+    const preview = await run('--dry-run');
+    expect(preview.code).toBe(0);
+    expect(preview.out).toContain('Pending: 2 migration(s)');
+    expect(await query("select to_regclass('ib_private.schema_migrations') is null, to_regclass('public.runner_probe') is null;")).toBe('t|t');
+
+    const fresh = await run();
+    expect(fresh.code).toBe(0);
+    expect(fresh.out).toContain('Applied: 2 migration(s)');
+    expect(await query('select string_agg(value::text, \',\' order by value) from public.runner_probe;')).toBe('1,2');
+    expect(await query('select count(*), count(checksum) from ib_private.schema_migrations;')).toBe('2|2');
+    const history = await query('select version, checksum, applied_at from ib_private.schema_migrations order by version;');
+
+    const repeat = await run();
+    expect(repeat.code).toBe(0);
+    expect(repeat.out).toContain('Database is up to date');
+    expect(await query('select count(*) from public.runner_probe;')).toBe('2');
+    expect(await query('select version, checksum, applied_at from ib_private.schema_migrations order by version;')).toBe(history);
+
+    await Bun.write(first, `${original}\n-- edited after application`);
+    const changed = await run();
+    expect(changed.code).not.toBe(0);
+    expect(changed.err).toContain('0001_first.sql changed after it was applied');
+    await Bun.write(first, original);
+
+    const third = join(migrationDir, '0003_failure.sql');
+    await Bun.write(third, 'create table public.runner_rollback (id int); insert into public.runner_probe values (3); select 1/0;');
+    await Bun.write(join(migrationDir, '0004_later.sql'), 'insert into public.runner_probe values (4);');
+    const failed = await run();
+    expect(failed.code).not.toBe(0);
+    expect(failed.err).toContain('0003_failure.sql failed and was rolled back');
+    expect(await query("select to_regclass('public.runner_rollback') is null;")).toBe('t');
+    expect(await query('select count(*) from public.runner_probe;')).toBe('2');
+    expect(await query('select version, checksum, applied_at from ib_private.schema_migrations order by version;')).toBe(history);
+
+    await Bun.write(third, 'insert into public.runner_probe values (3);');
+    const retry = await run();
+    expect(retry.code).toBe(0);
+    expect(retry.out).toContain('Applied: 2 migration(s)');
+    expect(await query('select string_agg(value::text, \',\' order by value) from public.runner_probe;')).toBe('1,2,3,4');
+    expect(await query('select count(*) from ib_private.schema_migrations;')).toBe('4');
+  } finally {
+    try { await sql(`drop database if exists ${runnerDatabase} with (force);`); }
+    finally { await rm(workspace, { recursive: true, force: true }); }
+  }
+}, 30000);
 
 (enabled ? test : test.skip)('ranked writes cannot bypass service authority; casual invites still work', async () => {
   const error = await sql(client(`insert into public.ib_matches(id,host_player,scenario,initial_state,ranked) values('abcdef','${host}',0,'{}',true);`), true);
@@ -284,11 +370,115 @@ async function startContainer() {
   // Already on the new rules (2): kept.
   await sql(`insert into public.ib_matches(id,host_player,scenario,initial_state) values('bumpee','${one}',0,'{"rules":2}');`);
   // What each rules bump ships (see DEPLOYMENT.md). Run as the migration runner: no API role at all.
-  await sql(`begin; select set_config('ib.ranked_write','on',true);
-    update public.ib_matches set status='abandoned' where status in ('open','active') and initial_state->'rules' is distinct from '2'::jsonb; commit;`);
+  await sql(`begin; ${await Bun.file('supabase/migrations/0007_hold_objective_rules.sql').text()} commit;`);
   expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id like 'bump%';`)).toBe('bumpaa:abandoned,bumpbb:abandoned,bumpcc:abandoned,bumpee:open,bumpff:abandoned');
   expect(await sql(`select count(*) from public.ib_ranked_results where match_id like 'bump%';`)).toBe('0');
   // Without the setting, the ranked write guard would refuse the migration.
   await sql(service(mutate('create', one, 'bumpdd', '{"scenario":2,"initial":{}}')));
   expect(await sql(`update public.ib_matches set status='abandoned' where status in ('open','active');`, true)).toContain('require the referee');
+});
+
+(enabled ? test : test.skip)('matchmaking pairs searchers at random, never with themselves, and invites stay private', async () => {
+  const a = 'eeeeeeee-0000-0000-0000-00000000000a', b = 'eeeeeeee-0000-0000-0000-00000000000b', c = 'eeeeeeee-0000-0000-0000-00000000000c';
+  for (const [who, name] of [[a, 'A'], [b, 'B'], [c, 'C']]) await sql(`select public.ib_ranked_profile('${who}','pgs-m${name}','M${name}');`);
+  const search = (actor: string, id: string, rules = 1) =>
+    `select m.id || ':' || m.status || ':' || m.matchmaking from public.ib_ranked_matchmake('${actor}','${id}','{"rules":${rules},"scenario":2,"initial":{"rules":${rules}}}'::jsonb) m;`;
+  expect(await sql(client(search(a, 'mmaaaa')), true)).toContain('permission denied');
+  // Nobody waiting: A opens a battle; searching again returns it rather than a duplicate.
+  expect(await sql(service(search(a, 'mmaaaa')))).toBe('mmaaaa:open:true');
+  expect(await sql(service(search(a, 'mmaaab')))).toBe('mmaaaa:open:true');
+  // A's own invite for the same map is a separate, private room.
+  await sql(service(mutate('create', a, 'mminvt', '{"scenario":2,"initial":{"rules":1}}')));
+  expect(await sql(`select matchmaking from public.ib_matches where id='mminvt';`)).toBe('f');
+  // C, on other rules, can't be paired with A and waits instead.
+  expect(await sql(service(search(c, 'mmcccc', 2)))).toBe('mmcccc:open:true');
+  // B is paired into A's battle as Red; the invite is never offered to strangers.
+  expect(await sql(service(search(b, 'mmbbbb')))).toBe('mmaaaa:active:true');
+  expect(await sql(`select guest_player from public.ib_matches where id='mmaaaa';`)).toBe(b);
+  expect(await sql(`select status from public.ib_matches where id='mminvt';`)).toBe('open');
+  // B retrying after a lost response gets the same battle, not a new one.
+  expect(await sql(service(search(b, 'mmbbbc')))).toBe('mmaaaa:active:true');
+  expect(await sql(`select count(*) from public.ib_matches where id in ('mmbbbb','mmbbbc');`)).toBe('0');
+  // A's own first response was lost and B joined before A retried: A gets the battle back as host.
+  expect(await sql(service(search(a, 'mmaaac')))).toBe('mmaaaa:active:true');
+  // Once each has deployed, or the pairing is no longer recent, searching again starts afresh.
+  for (const [who, seat] of [[a, 1], [b, 2]] as const) await sql(service(mutate('commit', who, 'mmaaaa', `{"seat":${seat},"commitHash":"${'a'.repeat(64)}"}`)));
+  expect(await sql(service(search(a, 'mmaaad')))).toBe('mmaaad:open:true');
+  expect(await sql(service(search(b, 'mmbbbd')))).toBe('mmaaad:active:true');
+  await sql(service(`update public.ib_matches set last_move_at=now()-interval '3 minutes' where id='mmaaad';`));
+  expect(await sql(service(search(a, 'mmaaae')))).toBe('mmaaae:open:true');
+  // The battle list marks a waiting matchmaking battle.
+  expect(await sql(`select b->>'state' || ',' || (b->>'matchmaking') from jsonb_array_elements(public.ib_ranked_overview('${c}')->'matches') b where b->>'id'='mmcccc';`)).toBe('invite,true');
+  // Matchmaking is fixed once set, and the ten-battle cap applies.
+  expect(await sql(service(`update public.ib_matches set matchmaking=false where id='mmcccc';`), true)).toContain('immutable');
+  for (let i = 0; i < 9; i++) await sql(service(mutate('create', c, `mmcap${'abcdefghj'[i]}`, `{"scenario":${i},"initial":{}}`)));
+  expect(await sql(service(search(c, 'mmcccd')), true)).toContain('Finish an existing ranked match');
+});
+
+(enabled ? test : test.skip)('AI commanders take battles nobody joined, are rated, and stay off the ladder', async () => {
+  const d = 'eeeeeeee-0000-0000-0000-00000000000d', recruit = '00000000-0000-4000-8000-00000000a101', veteranBot = '00000000-0000-4000-8000-00000000a102';
+  await sql(`select public.ib_ranked_profile('${d}','pgs-md','MD'); update public.ib_ranked_profiles set rating=1290 where player='${d}';`);
+  // Seated waiting battles from earlier tests must not count here.
+  await sql(service(`select public.ib_ranked_assign_bots(interval '0'); update public.ib_ranked_bots set enabled=false;`));
+  const waiting = (id: string) => sql(`select set_config('ib.ranked_write','on',false); insert into public.ib_matches(id,host_player,scenario,initial_state,ranked,matchmaking) values('${id}','${d}',0,'{}',true,true);`);
+  const assign = (wait: string) => sql(service(`select public.ib_ranked_assign_bots(interval '${wait}');`));
+  await waiting('aiaaaa');
+  expect(await sql(client(`select public.ib_ranked_assign_bots();`), true)).toContain('permission denied');
+  // Retired commanders take no seats.
+  expect(await assign('0')).toBe('0');
+  await sql(`update public.ib_ranked_bots set enabled=true;`);
+  // A human still has the first minute to join.
+  expect(await assign('1 hour')).toBe('0');
+  // Then the commander rated closest to the host takes Red.
+  expect(await assign('0')).toBe('1');
+  expect(await sql(`select status || ',' || guest_player from public.ib_matches where id='aiaaaa';`)).toBe(`active,${veteranBot}`);
+  const opponent = await sql(`select b->'opponent' from jsonb_array_elements(public.ib_ranked_overview('${d}')->'matches') b where b->>'id'='aiaaaa';`);
+  expect(JSON.parse(opponent)).toMatchObject({ display_name: 'Old Guard (AI)', bot: true, rank: null });
+  // The commander moves through the referee like anyone else, and the result is rated.
+  await sql(service(mutate('commit', veteranBot, 'aiaaaa', `{"seat":2,"commitHash":"${'b'.repeat(64)}"}`)));
+  await sql(service(mutate('resign', d, 'aiaaaa')));
+  expect(await sql(`select status from public.ib_matches where id='aiaaaa';`)).toBe('guest_won');
+  expect(await sql(`select games || ',' || (rating > 1300) from public.ib_ranked_profiles where player='${veteranBot}';`)).toBe('1,true');
+  // Off the ladder: no commander is listed, and human ranks don't count them.
+  const ladder = JSON.parse(await sql(`select public.ib_ranked_leaderboard('${d}');`));
+  expect(ladder.players.some((p: { bot: boolean }) => p.bot)).toBe(false);
+  const humansAbove = await sql(`select count(*) from public.ib_ranked_profiles p where games > 0 and rating > (select rating from public.ib_ranked_profiles where player='${d}')
+    and not exists (select 1 from public.ib_ranked_bots b where b.player = p.player);`);
+  expect(ladder.you.rank).toBe(Number(humansAbove) + 1);
+  // At most three unfinished battles against commanders per player; further ones wait for humans.
+  for (const id of ['aibbbb', 'aicccc', 'aidddd', 'aieeee']) await waiting(id);
+  expect(await assign('0')).toBe('3');
+  expect(await sql(`select status from public.ib_matches where id='aieeee';`)).toBe('open');
+  await sql(service(mutate('resign', d, 'aibbbb')));
+  expect(await assign('0')).toBe('1');
+  expect([recruit, veteranBot]).toContain(await sql(`select guest_player from public.ib_matches where id='aieeee';`));
+});
+
+const daily = (uid: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${uid}'; ${q}`;
+const today = `(now() at time zone 'utc')::date`;
+
+test.skipIf(!enabled)('daily horde: first finished run counts, names are generated, the board ranks by waves then losses', async () => {
+  const submit = (uid: string, waves: number, lost: number, day = today, commander = 'levy') =>
+    sql(daily(uid, `select public.ib_horde_daily_submit(${day}, '${commander}', ${waves}, ${lost});`));
+  expect(await submit(host, 6, 3)).toBe('t');
+  expect(await submit(host, 10, 0)).toBe('f'); // A second run that day changes nothing.
+  expect(await submit(guest, 6, 1)).toBe('t');
+  expect(await submit(veteran, 9, 7, `${today} - 1`, 'guard')).toBe('t'); // Yesterday's board.
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${today} - 3, 'levy', 5, 0);`), true)).toContain('not a current day');
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${today}, 'emperor', 5, 0);`), true)).toContain('violates check');
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${today}, 'levy', 11, 0);`), true)).toContain('violates check');
+  expect(await sql(`set role anon; set request.jwt.claim.sub=''; select public.ib_horde_daily_submit(${today}, 'levy', 5, 0);`, true)).toMatch(/permission denied|sign-in required/);
+  // Fewer losses break the tie; the caller's row is marked, and ids never leave the server.
+  const board = await sql(daily(host, `select place || '|' || waves || '|' || lost || '|' || mine || '|' || (name ~ '^[A-Z][a-z]+ [A-Z][a-z]+ [A-Z][a-z]+$') from public.ib_horde_daily_board(${today});`));
+  expect(board.split('\n')).toEqual(['1|6|1|false|true', '2|6|3|true|true']);
+  expect(await sql(daily(host, `select count(*) from public.ib_horde_daily_board(${today}, 1);`))).toBe('2'); // Top one, plus the caller.
+  expect(await sql(daily(host, `select count(*) from public.ib_horde_daily;`))).toBe('0'); // Row-level security hides the table.
+  expect(await sql(daily(host, `select ib_private.ib_horde_name('${host}');`), true)).toContain('permission denied');
+  expect(await sql(`select ib_private.ib_horde_name('${host}') = ib_private.ib_horde_name('${host}');`)).toBe('t');
+  // Signed out, the board still reads, with no row marked; the limit is clamped to 1..100.
+  expect(await sql(`set role anon; set request.jwt.claim.sub=''; select string_agg(place || '|' || mine, ',') from public.ib_horde_daily_board(${today}, null);`)).toBe('1|false,2|false');
+  expect(await sql(`set role anon; select count(*) from public.ib_horde_daily_board(${today}, -5);`)).toBe('1');
+  // The migration can run again without losing rows.
+  await sql(`begin; ${await Bun.file('supabase/migrations/0006_horde_daily.sql').text()} commit;`);
+  expect(await sql(`select count(*) from public.ib_horde_daily;`)).toBe('3');
 });

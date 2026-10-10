@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { battleStateLabel, formatDelta, getRankedClient, nextRank, profileSummary, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel, timeAgo } from '../ranked';
+import { battleStateLabel, formatDelta, getRankedClient, nextRank, profileSummary, rankProgress, rankedBattleNote, RankedError, rankedRequest, rankTitle, resultLabel, timeAgo } from '../ranked';
 import { commitDeployment, forgetFormation, storedFormation, submitTurn } from '../online-match';
 import { verifyFormation } from '../online-core';
 import { RULES_VERSION } from '../types';
@@ -95,6 +95,14 @@ test('rank progress names the next title, and Marshals have none', () => {
   expect(nextRank(1850)).toBeNull();
 });
 
+test('rank progress fills through the current title', () => {
+  expect(rankProgress(1150)).toBe(0);
+  expect(rankProgress(1200)).toBe(0.5);
+  expect(rankProgress(1000)).toBe(0.5);
+  expect(rankProgress(1850)).toBe(1);
+  expect(rankProgress(400)).toBe(0);
+});
+
 test('result times are relative for the first month', () => {
   const now = Date.parse('2026-10-07T12:00:00Z');
   expect(['2026-10-07T11:59:40Z', '2026-10-07T11:15:00Z', '2026-10-07T09:00:00Z', '2026-10-04T12:00:00Z'].map(iso => timeAgo(iso, now)))
@@ -112,6 +120,8 @@ test('battle and result labels speak from the player\'s side', () => {
   expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true })).toBe('Your move · deploy');
   expect(battleStateLabel({ ...battle, state: 'your_turn', deploying: true, sealed: true })).toBe('Your move · reveal formation');
   expect(battleStateLabel({ ...battle, state: 'expired' })).toBe('Idle limit reached · resolving');
+  expect(battleStateLabel({ ...battle, status: 'open', state: 'invite' })).toBe('Waiting for an opponent to join');
+  expect(battleStateLabel({ ...battle, status: 'open', state: 'invite', matchmaking: true })).toBe('Searching for an opponent');
   expect(battleStateLabel({ ...battle, state: 'their_turn' })).toBe('Opponent’s turn');
   expect(battleStateLabel({ ...battle, status: 'host_won' })).toBe('host won'); // older backend without states
   const result = { match_id: 'abcdef', scenario: 1, opponent: 'Rival', won: true, delta: 18, reason: 'resign' as const, finished_at: '' };

@@ -26,7 +26,16 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       - run: bun run ranked:check
-      - run: docker pull postgres:16-alpine
+      # Docker Hub rate-limits unauthenticated pulls from shared runners; ECR Public mirrors the official image.
+      # ECR Public also throttles bursts ("toomanyrequests"), so retry with a backoff before failing.
+      - run: |
+          image=public.ecr.aws/docker/library/postgres:16-alpine
+          for attempt in 1 2 3 4 5; do
+            docker pull "$image" && break
+            if [ "$attempt" = 5 ]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
+          docker tag "$image" postgres:16-alpine
       - run: IB_RANKED_SQL_TEST=1 bun test --timeout 30000 src/__tests__/ranked-sql.test.ts
       - run: bun run build
       - uses: actions/upload-pages-artifact@v3

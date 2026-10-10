@@ -6,6 +6,13 @@ export type Player = 1 | 2;
  *  the allies it brings), never in scenarios, online or ranked battles. */
 export type UnitType = 'infantry' | 'cavalry' | 'artillery' | 'warriors';
 
+/** The order an assault is given with: cavalry alone charge, muskets and guns fire, mixed with cavalry they attack. */
+export function assaultVerb(types: readonly UnitType[]): 'FIRE' | 'CHARGE' | 'ATTACK' {
+  if (!types.length) return 'ATTACK';
+  if (types.every(t => t === 'cavalry')) return 'CHARGE';
+  return types.includes('cavalry') ? 'ATTACK' : 'FIRE';
+}
+
 export interface Unit {
   readonly id: string;
   readonly type: UnitType;
@@ -49,6 +56,8 @@ export interface GameState {
   readonly openingOrders?: Partial<Record<Player, number>>;
   /** Armies whose guns fire canister at point-blank range (Horde Canister Shot card). */
   readonly canister?: readonly Player[];
+  /** Horde defence objective: Blue wins after this many complete enemy turns. */
+  readonly holdTurns?: number;
   readonly selectedSquare: Position | null;
   readonly phase: GamePhase;
   readonly turnNumber: number;
@@ -149,7 +158,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
 // Constants
 export const GRID_COLS = 3;

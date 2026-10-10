@@ -7,7 +7,7 @@ import { placeDeployment, quickDeployment } from '../deployment';
 import { createInitialState, createUnit, getSquare } from '../game-state';
 import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_ARMIES, hordeSpoils, startHorde } from '../horde';
 import { getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
-import { frontierTerrain } from '../terrain';
+import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain } from '../terrain';
 import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY } from '../types';
 import type { GameState, GridRow, Square, Unit } from '../types';
 
@@ -86,16 +86,23 @@ describe('Native War Party in Horde', () => {
     for (let seed = 0; seed < 50; seed++) {
       let x = seed + 1;
       const random = () => (x = (x * 16807) % 2147483647) / 2147483647;
-      const map = frontierTerrain(random);
+      const map = frontierTerrain(randomTerrain({ symmetric: false }, random));
       expect(map.flat()).not.toContain('farmhouse');
       expect(map.slice(1, 3).flat().filter(t => t === 'woods').length).toBeGreaterThanOrEqual(2);
     }
-    const run = chooseHordeRoute({ ...startHorde(), wave: 3 }, { army: 'natives', terrain: frontierTerrain(() => 0.3) });
+    const run = chooseHordeRoute({ ...startHorde(), wave: 3 }, { army: 'natives', terrain: frontierTerrain(CLASSIC_TERRAIN) });
     expect(createHordeBattle(run).p2Reserve.every(u => u.type === 'warriors')).toBe(true);
   });
 
+  test('frontier ground is a fixed transform of the drawn ground, so seeded runs draw as before', () => {
+    expect(frontierTerrain([['plain', 'plain', 'hill'], ['plain', 'farmhouse', 'plain'], ['plain', 'plain', 'plain'], ['hill', 'plain', 'plain']]))
+      .toEqual([['plain', 'plain', 'hill'], ['woods', 'woods', 'plain'], ['plain', 'plain', 'woods'], ['hill', 'plain', 'plain']]);
+    // Already wooded flanks are kept, and the next free flanks are wooded instead.
+    expect(frontierTerrain(CLASSIC_TERRAIN).slice(1, 3)).toEqual([['woods', 'plain', 'woods'], ['woods', 'plain', 'woods']]);
+  });
+
   test('routes to the war party are drawn on frontier ground', () => {
-    // The first draw picks the army: natives is the last of the five.
+    // The first draw picks the army: natives is the last.
     const routes = chooseHordeRoutes({ ...startHorde(), wave: 2 }, () => 0.99);
     const natives = routes.find(plan => plan.army === 'natives')!;
     expect(natives.terrain.flat()).not.toContain('farmhouse');
@@ -114,7 +121,7 @@ describe('Native War Party in Horde', () => {
 
   test('the computer plays the war party and its battles replay and verify', () => {
     const start = startHorde();
-    const run = chooseHordeRoute({ ...start, wave: 4 }, { army: 'natives', terrain: frontierTerrain(() => 0.42) });
+    const run = chooseHordeRoute({ ...start, wave: 4 }, { army: 'natives', terrain: frontierTerrain(randomTerrain({ symmetric: false }, () => 0.42)) });
     let state = createHordeBattle(run);
     state = quickDeployment(state);
     state = { ...quickDeployment({ ...state, currentPlayer: 2 }), currentPlayer: 1, phase: 'playing', deploymentReady: undefined };

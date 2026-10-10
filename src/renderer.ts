@@ -10,7 +10,7 @@ import type { MoveForecast } from './forecast';
 import { defenceOrder, figureHp, isElite, isGuard } from './combat';
 import { armyName, coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
-import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
+import { assaultVerb, FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
 import {
   COLORS, themeFont, monoFont, playerColor, playerColorLight,
   drawTextWithShadow, roundRect,
@@ -22,6 +22,15 @@ const flairOf = (unit: Unit): RegimentFlair | undefined => isGuard(unit) ? 'guar
 // Animation state (set from main.ts)
 export let animTime = 0;
 export function setAnimTime(t: number): void { animTime = t; }
+
+/** What the tutorial coach points at: tiles to tap, the player's reserve strip, the main button. */
+export interface CoachFocus { readonly tiles: readonly Position[]; readonly units?: readonly string[]; readonly reserve?: boolean; readonly endTurn?: boolean; readonly exitLabel?: boolean }
+let coachFocus: CoachFocus | null = null;
+export function setCoachFocus(focus: CoachFocus | null): void { coachFocus = focus; }
+/** While an attack or move is lined up, the main button under the thumb carries it out instead of ending the turn. */
+export interface PrimaryAction { readonly label: string; readonly short: string; readonly ready: boolean }
+let primaryAction: PrimaryAction | null = null;
+export function setPrimaryAction(action: PrimaryAction | null): void { primaryAction = action; }
 
 /** Pixel density for the canvas, capped at 2: sharper 3× screens cost more than twice the fill work for no visible gain. */
 export function pixelRatio(): number { return Math.min(2, window.devicePixelRatio || 1); }
@@ -44,6 +53,11 @@ export interface RenderContext {
   buttonBarHeight: number;
 }
 
+/** Phones held sideways; matches the landscape layout in index.html. */
+export const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 599px)';
+/** Phones in either orientation; matches the phone layout in index.html. */
+export const PHONE_QUERY = `(max-width: 899px), ${LANDSCAPE_PHONE_QUERY}`;
+
 export function createRenderContext(canvas: HTMLCanvasElement, deployment = false): RenderContext {
   const ctx = canvas.getContext('2d')!;
   const dpr = pixelRatio();
@@ -52,11 +66,14 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const w = canvas.width / dpr;
   const h = canvas.height / dpr;
 
-  const mobile = window.innerWidth < 900;
-  const statusBarHeight = mobile ? 28 : 36;
-  const buttonBarHeight = 48;
+  const mobile = window.matchMedia(PHONE_QUERY).matches;
+  // Landscape phones have little height: slimmer bars and reserve strips leave room for the battlefield.
+  const short = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+  const statusBarHeight = short ? 22 : mobile ? 28 : 36;
+  const buttonBarHeight = short ? 46 : 48;
   // Taller reserve strips on phones keep two-row reserves from shrinking into specks.
-  const reserveHeight = mobile ? clamp(Math.round(h * 0.15), 92, 120) : 90;
+  const reserveHeight = short ? (deployment ? clamp(Math.round(h * 0.2), 60, 92) : clamp(Math.round(h * 0.13), 44, 92))
+    : mobile ? clamp(Math.round(h * 0.15), 92, 120) : 90;
   const unitScale = mobile ? 1.15 : 1;
 
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
@@ -95,7 +112,8 @@ export function render(
   plannedTarget: Position | null = null,
   computerRunning = false,
   movePreview: MoveForecast | null = null,
-  assaultCandidates: string[] = []
+  assaultCandidates: string[] = [],
+  endTurnReady = false
 ): void {
   const { ctx, width, height } = rc;
 
@@ -164,6 +182,8 @@ export function render(
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
+  // The tutorial outline goes under the forecast labels so it never hides their numbers.
+  if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
   for (const [key, preview] of squarePreviews) {
     const [col, row] = key.split(',').map(Number);
     if (plannedTarget && (col !== plannedTarget.col || row !== plannedTarget.row)) continue;
@@ -181,7 +201,7 @@ export function render(
   const hasUnitsOnGrid = state.grid.some(row =>
     row.some(sq => sq.units.some(u => u.owner === state.currentPlayer))
   );
-  if (!hasUnitsOnGrid && currentReserve.length > 0 && !animation && selectedUnitIds.length === 0) {
+  if (!hasUnitsOnGrid && currentReserve.length > 0 && !animation && selectedUnitIds.length === 0 && !coachFocus) {
     const gridCenterX = rc.gridOffsetX + (rc.cellSize * GRID_COLS) / 2;
     const gridCenterY = gridTop + (rc.cellSize * GRID_ROWS * rc.groundScale) / 2;
 
@@ -190,23 +210,73 @@ export function render(
     ctx.textBaseline = 'middle';
 
     // Background panel
-    const panelW = Math.min(260, width - 40);
-    const panelH = 56;
+    const panelW = Math.min(300, width - 40);
+    const panelH = 62;
     ctx.fillStyle = '#14231ef2';
     roundRect(ctx, gridCenterX - panelW / 2, gridCenterY - panelH / 2, panelW, panelH, 8);
     ctx.fill();
     ctx.strokeStyle = '#cbb27c80'; ctx.lineWidth = 1; ctx.stroke();
 
-    ctx.font = themeFont(14, 'bold');
-    drawTextWithShadow(ctx, 'Tap a regiment in your reserve', gridCenterX, gridCenterY - 10, COLORS.text);
-    ctx.font = themeFont(12);
+    // Scale with the panel so narrow screens keep a margin around the text.
+    const hintSize = Math.min(16, panelW / 18.5);
+    ctx.font = themeFont(hintSize, 'bold');
+    drawTextWithShadow(ctx, 'Tap a regiment in your reserve', gridCenterX, gridCenterY - 12, COLORS.text);
+    ctx.font = themeFont(hintSize - 2);
     ctx.fillStyle = COLORS.textMuted;
-    ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 12);
+    ctx.fillText('then tap your home row to deploy', gridCenterX, gridCenterY + 14, panelW - 16);
 
     ctx.restore();
   }
 
-  renderButtons(rc, state, animation ? 'RESOLVING…' : computerRunning ? 'ENEMY TURN' : null);
+  renderButtons(rc, state, animation ? 'RESOLVING…' : computerRunning ? 'ENEMY TURN' : null, endTurnReady);
+}
+
+/** Pulsing gold outlines with a bobbing pointer on whatever the tutorial asks the player to tap. */
+function renderCoachFocus(rc: RenderContext, focus: CoachFocus, flipped: boolean, poses: TroopPose[]): void {
+  const { ctx } = rc;
+  const pulse = 0.5 + 0.5 * Math.sin(animTime * 4);
+  const outline = (corners: Array<{ x: number; y: number }>, pointer: boolean) => {
+    ctx.save();
+    ctx.beginPath();
+    corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath();
+    ctx.shadowColor = '#ffd36e'; ctx.shadowBlur = 10 + pulse * 10;
+    ctx.strokeStyle = `rgba(255, 216, 120, ${0.65 + pulse * 0.35})`; ctx.lineWidth = 2.5 + pulse * 1.5;
+    ctx.setLineDash([10, 6]); ctx.lineDashOffset = -animTime * 18; ctx.stroke();
+    ctx.restore();
+    if (!pointer) return;
+    const x = (corners[0]!.x + corners[1]!.x) / 2, y = corners[0]!.y - 14 + pulse * 6;
+    ctx.save();
+    ctx.shadowColor = '#000a'; ctx.shadowBlur = 6;
+    ctx.fillStyle = '#ffd877'; ctx.strokeStyle = '#3b2f17'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, y + 12); ctx.lineTo(x - 10, y); ctx.lineTo(x - 4, y); ctx.lineTo(x - 4, y - 9);
+    ctx.lineTo(x + 4, y - 9); ctx.lineTo(x + 4, y); ctx.lineTo(x + 10, y); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  };
+  // Individual regiments, so the right one is tapped on a crowded tile.
+  for (const pose of poses) if (focus.units?.includes(pose.unit.id)) {
+    const { unit } = pose;
+    const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
+    const b = regimentBounds(unit.type, unit.owner, pose.size * rc.cellSize * rc.unitScale, pose.facing, unit.level, unit.square);
+    const left = Math.round(cx) + b.left - 6, top = Math.round(cy) + b.top - 6, right = Math.round(cx) + b.right + 6, bottom = Math.round(cy) + b.bottom + 6;
+    outline([{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }], true);
+  }
+  const inset = 0.05;
+  for (const tile of focus.tiles) {
+    const x = flipped ? GRID_COLS - 1 - tile.col : tile.col, y = flipped ? tile.row : GRID_ROWS - 1 - tile.row;
+    outline([[x + inset, y + inset], [x + 1 - inset, y + inset], [x + 1 - inset, y + 1 - inset], [x + inset, y + 1 - inset]]
+      .map(([bx, by]) => boardToScreen(rc, bx!, by!)), true);
+  }
+  if (focus.reserve) {
+    const depth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
+    outline([[0.04, GRID_ROWS + 0.08], [GRID_COLS - 0.04, GRID_ROWS + 0.08], [GRID_COLS - 0.04, GRID_ROWS + depth - 0.08], [0.04, GRID_ROWS + depth - 0.08]]
+      .map(([bx, by]) => boardToScreen(rc, bx!, by!)), true);
+  }
+  if (focus.endTurn) {
+    const b = battleButtons(rc);
+    outline([{ x: b.x - 3, y: b.y - 3 }, { x: b.x + b.endWidth + 3, y: b.y - 3 }, { x: b.x + b.endWidth + 3, y: b.y + b.height + 3 }, { x: b.x - 3, y: b.y + b.height + 3 }], false);
+  }
 }
 
 // --- Status Bar ---
@@ -214,18 +284,18 @@ export function render(
 function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y: number, _flipped: boolean): void {
   const { ctx, width } = rc;
   const current = state.currentPlayer === player;
-  const left = Math.max(14, rc.gridOffsetX);
-  const right = Math.min(width - 14, rc.gridOffsetX + rc.cellSize * GRID_COLS);
+  const span = barSpan(rc, 14);
+  const left = span.x, right = span.x + span.width;
   const bar = ctx.createLinearGradient(0, y, width, y);
   bar.addColorStop(0, '#101b19'); bar.addColorStop(0.5, current ? '#2d382a' : '#1d2822'); bar.addColorStop(1, '#101b19');
   ctx.fillStyle = bar; ctx.fillRect(0, y, width, rc.statusBarHeight);
   ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
-  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + 12, 5, 12);
+  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + rc.statusBarHeight / 2 - 6, 5, 12);
   ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + 18);
+  ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + rc.statusBarHeight / 2);
   ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
   ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + 18);
+  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + rc.statusBarHeight / 2);
 }
 
 // --- Reserve Panel ---
@@ -245,8 +315,8 @@ function renderReserve(rc: RenderContext, state: GameState, player: Player, y: n
   ctx.strokeStyle = '#c4ba8270'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
   const reserve = sortedReserve(state, player);
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
-  ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(8); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.fillText(hidden ? 'OPPONENT FORMATION HIDDEN' : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3);
+  ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(9); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText(hidden ? (rc.cellSize * GRID_COLS < 200 ? 'FORMATION HIDDEN' : 'OPPONENT FORMATION HIDDEN') : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3, rc.cellSize * GRID_COLS - 8);
   if (hidden) return;
   const remaining = after ? sortedReserve(after, player) : reserve;
   const destinations = reserveUnitLayout(rc, remaining.length, top);
@@ -322,8 +392,10 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const lines = planned ? [`${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`]
-      : [`${preview.healthDamage ?? 0} damage · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
+    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`;
+    // Once attackers are chosen, the target itself says how to carry the assault out.
+    const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
+      : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
         preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
@@ -331,13 +403,23 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
-    const fontSize = Math.max(7, Math.min(10, cellSize / 11));
-    const h = lines.length * (fontSize + 3) + 4;
+    // Lines far too wide for the tile split at their separators while the rows still fit its height;
+    // the rest shrink to 9px before fillText squeezes them.
+    let fontSize = Math.max(9, Math.min(11, cellSize / 10));
+    ctx.font = monoFont(fontSize, 'bold');
+    const limit = cellSize - 10;
+    const fits = (line: string) => ctx.measureText(line).width * 9 / fontSize <= limit * 1.15;
+    const whole = lines.map((text, i) => ({ text, headline: i === 0 }));
+    const split = lines.flatMap((line, i) => (fits(line) ? [line] : line.split(' · ')).map(text => ({ text, headline: i === 0 })));
+    const rows = split.length * 12 + 4 <= rowHeight - 4 ? split : whole;
+    const widest = Math.max(...rows.map(row => ctx.measureText(row.text).width));
+    if (widest > limit) fontSize = Math.max(9, fontSize * limit / widest);
+    const h = rows.length * (fontSize + 3) + 4;
     ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
     ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    lines.forEach((line, i) => {
-      ctx.fillStyle = i === 0 ? '#fff1ca' : '#ddc898';
-      ctx.fillText(line, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), cellSize - 10);
+    rows.forEach((row, i) => {
+      ctx.fillStyle = row.headline ? '#fff1ca' : '#ddc898';
+      ctx.fillText(row.text, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), limit);
     });
   } else if (preview.type === 'selected') {
     const lineShots = preview.lineShots ?? 0;
@@ -994,9 +1076,15 @@ function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: n
 
 // --- Buttons ---
 
+/** The bars above and below the battlefield: as wide as the board, but never too narrow for their labels
+ *  (landscape phones shrink the board well below the canvas width). */
+function barSpan(rc: RenderContext, margin: number) {
+  const width = Math.min(rc.width - margin * 2, Math.max(rc.cellSize * GRID_COLS, 320));
+  return { x: Math.max(margin, Math.round(rc.gridOffsetX + (rc.cellSize * GRID_COLS - width) / 2)), width };
+}
+
 export function battleButtons(rc: RenderContext) {
-  const x = Math.max(12, rc.gridOffsetX);
-  const width = Math.min(rc.width - 24, rc.cellSize * GRID_COLS);
+  const { x, width } = barSpan(rc, 12);
   const y = rc.height - rc.buttonBarHeight + 5;
   const quickWidth = rc.mobile && rc.deployment ? Math.min(140, (width - 96) * 0.6) : 0;
   const undoWidth = rc.mobile && !rc.deployment ? 44 : 0;
@@ -1004,30 +1092,84 @@ export function battleButtons(rc: RenderContext) {
   return { x, y, endWidth, undoX: x + endWidth + 8, undoWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
 }
 
-function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null): void {
+/** The strip above the battlefield: the top status bar and the enemy's reserve. */
+export function upperStrip(rc: RenderContext) {
+  const x = Math.max(8, rc.gridOffsetX);
+  return { x, y: 0, width: Math.min(rc.width - 16, rc.cellSize * GRID_COLS), height: rc.gridOffsetY + rc.reserveHeight };
+}
+
+function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null, endTurnReady = false): void {
   const { ctx } = rc;
   const buttons = battleButtons(rc);
   ctx.save();
-  if (locked || (state.phase === 'deployment' && !canReadyDeployment(state))) ctx.globalAlpha = 0.55;
-  const brass = ctx.createLinearGradient(0, buttons.y, 0, buttons.y + buttons.height);
-  brass.addColorStop(0, '#ead6a1'); brass.addColorStop(1, '#b49a62');
-  ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
-  ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
-  ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
-  ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(locked ?? (state.phase === 'deployment' ? 'READY  →' : 'END TURN  →'), buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2);
+  const primary = !locked && state.phase === 'playing' ? primaryAction : null;
+  if (primary) renderPrimaryButton(rc, primary, buttons);
+  else {
+    if (locked || (state.phase === 'deployment' && !canReadyDeployment(state))) ctx.globalAlpha = 0.55;
+    const brass = ctx.createLinearGradient(0, buttons.y, 0, buttons.y + buttons.height);
+    brass.addColorStop(0, '#ead6a1'); brass.addColorStop(1, '#b49a62');
+    ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+    ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
+    ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
+    const ready = endTurnReady && !locked && state.phase === 'playing';
+    if (ready) {
+      // Every order is given: the end-turn button glows to draw the eye.
+      ctx.save();
+      ctx.globalAlpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(animTime * 4));
+      ctx.fillStyle = '#fff6d8'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(animTime * 4);
+      ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.strokeRect(buttons.x - 1, buttons.y - 1, buttons.endWidth + 2, buttons.height + 2);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const readyLabel = 'ORDERS GIVEN · END TURN  →';
+    const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
+      : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
+    // The max widths squeeze a label slightly on the narrowest phones instead of letting it run past its button.
+    ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2, buttons.endWidth - 12);
+  }
   ctx.globalAlpha = locked ? 0.55 : 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (buttons.quickWidth) {
     ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
     ctx.strokeStyle = '#b7bf8e80'; ctx.lineWidth = 1;
     ctx.strokeRect(buttons.quickX + 0.5, buttons.y + 0.5, buttons.quickWidth - 1, buttons.height - 1);
     ctx.fillStyle = '#e9dfc6'; ctx.font = monoFont(10);
-    ctx.fillText('Quick formation', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2);
+    ctx.fillText('Quick formation', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2, buttons.quickWidth - 10);
   }
   ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
   ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? 'RESET' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2);
+  ctx.fillText(state.phase === 'deployment' ? 'RESET' : coachFocus?.exitLabel ? 'EXIT' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2, 70);
+  ctx.restore();
+}
+
+/** The main button while an order is lined up: battle-red when it will fire, dimmed while attackers are still missing. */
+function renderPrimaryButton(rc: RenderContext, action: PrimaryAction, buttons: ReturnType<typeof battleButtons>): void {
+  const { ctx } = rc;
+  const { x, y, endWidth: w, height: h } = buttons;
+  ctx.save();
+  if (!action.ready) ctx.globalAlpha = 0.6;
+  const fill = ctx.createLinearGradient(0, y, 0, y + h);
+  fill.addColorStop(0, action.ready ? '#e2804f' : '#8a6a52'); fill.addColorStop(1, action.ready ? '#a8432a' : '#5d4637');
+  ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#ffd2a866'; ctx.fillRect(x, y, w, 2);
+  ctx.fillStyle = '#5a2216'; ctx.fillRect(x, y + h - 3, w, 3);
+  if (action.ready) {
+    ctx.save();
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(animTime * 5);
+    ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#fff4e2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#0008'; ctx.shadowBlur = 3;
+  // Narrow landscape boards leave little room: prefer the full label, then the short one, shrinking before clipping.
+  const fits = (text: string, size: number) => { ctx.font = monoFont(size, 'bold'); return ctx.measureText(text).width + 12 <= w; };
+  const [text, size] = ([[action.label, 14], [action.label, 12], [action.short, 14], [action.short, 12], [action.short, 10]] as const)
+    .find(([t, s]) => fits(t, s)) ?? [action.short, 9];
+  ctx.font = monoFont(size, 'bold');
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillText(text, x + w / 2, y + h / 2);
   ctx.restore();
 }
 
@@ -1139,12 +1281,14 @@ function scenarioLayout(rc: RenderContext, count: number) {
   if (wide) {
     const gap = 22, cardW = Math.min(300, (rc.width - 120 - gap * (count - 1)) / count);
     return { wide, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
-      startY: Math.max(280, rc.height * 0.46) };
+      startY: Math.max(130, (rc.height - 252) / 2 + 10) };
   }
-  const cardW = Math.min(440, rc.width - 36), cardH = rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = 12;
+  // Landscape phones leave little height: slimmer cards keep all of them in view.
+  const compact = rc.height < 420;
+  const cardW = Math.min(440, rc.width - 36), cardH = compact ? 52 : rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = compact ? 8 : 12;
   const totalH = count * cardH + (count - 1) * gap;
   return { wide, cardW, cardH, gap, x: (rc.width - cardW) / 2,
-    startY: rc.height < 520 ? 162 : Math.max(190, (rc.height - totalH) / 2 + 65) };
+    startY: compact ? Math.max(54, (rc.height - totalH) / 2 + 16) : rc.height < 520 ? 84 : Math.max(104, (rc.height - totalH) / 2 + 20) };
 }
 
 export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[], hovered: number | null = null): void {
@@ -1155,26 +1299,13 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
   shade.addColorStop(0, '#142620a0'); shade.addColorStop(0.55, '#101c1bdf'); shade.addColorStop(1, '#070f12fa');
   ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
   const { wide, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
-  const titleY = Math.max(height < 520 ? 54 : 64, startY - 150);
-  // Fine cartographic rings and an engraved border frame the painted field.
-  ctx.strokeStyle = '#d5bd7d12'; ctx.lineWidth = 1;
-  for (const radius of [0.32, 0.43, 0.57]) {
-    ctx.beginPath(); ctx.arc(width / 2, height / 2, Math.min(width, height) * radius, 0, Math.PI * 2); ctx.stroke();
-  }
-  ctx.strokeStyle = '#d5bd7d30'; ctx.strokeRect(12.5, 12.5, width - 25, height - 25);
-  for (const [cx, cy, dx, dy] of [[22, 22, 1, 1], [width - 22, 22, -1, 1], [22, height - 22, 1, -1], [width - 22, height - 22, -1, -1]]) {
-    ctx.strokeStyle = '#d5bd7d90'; ctx.beginPath(); ctx.moveTo(cx!, cy! + dy! * 24); ctx.lineTo(cx!, cy!); ctx.lineTo(cx! + dx! * 24, cy!); ctx.stroke();
-  }
+  // A section heading rather than a logo: the title screen owns the branding.
+  ctx.strokeStyle = '#d5bd7d30'; ctx.lineWidth = 1; ctx.strokeRect(12.5, 12.5, width - 25, height - 25);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#c8b786'; ctx.font = monoFont(wide ? 11 : 9, 'bold');
-  ctx.fillText('A BATTLE OF WITS & WILL', width / 2, titleY - (wide ? 65 : 39));
-  ctx.font = themeFont(Math.min(wide ? 86 : 64, width / 7.5), 'bold');
-  drawTextWithShadow(ctx, 'IMPERIAL', width / 2, titleY + 2, '#f6e9c5', '#081311', 3);
-  ctx.font = themeFont(Math.min(wide ? 36 : 30, width / 14), 'bold');
-  drawTextWithShadow(ctx, 'BATTLEGROUND', width / 2, titleY + (wide ? 55 : 43), '#d8bd80', '#081311', 2);
-  drawDecorativeLine(ctx, width / 2 - (wide ? 220 : cardW * 0.4), titleY + 83, wide ? 440 : cardW * 0.8);
-  ctx.font = monoFont(wide ? 10 : 9); ctx.fillStyle = '#d3c8a6';
-  ctx.fillText('CHOOSE YOUR BATTLE', width / 2, startY - 20);
+  const headingY = startY - (wide ? 44 : 38);
+  ctx.font = themeFont(wide ? 26 : width < 380 ? 18 : 21, 'bold');
+  drawTextWithShadow(ctx, 'Choose your battle', width / 2, headingY, '#eed6a1', '#081311', 2);
+  drawDecorativeLine(ctx, width / 2 - (wide ? 110 : 80), headingY + (wide ? 22 : 18), wide ? 220 : 160);
   scenarios.forEach((scenario, i) => {
     const x = originX + (wide ? i * (cardW + gap) : 0);
     const y = startY + (wide ? 0 : i * (cardH + gap));
@@ -1204,7 +1335,7 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
       ctx.fillStyle = active ? '#ffe2a5' : '#ceb984'; ctx.font = monoFont(10, 'bold');
       ctx.fillText('TAKE COMMAND  →', x + cardW / 2, y + 232);
     } else {
-      drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, 79);
+      drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, Math.min(79, cardH * 1.25));
       ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
       ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9, cardW - 128);
       ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
@@ -1213,9 +1344,11 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
     }
   });
   const footerY = startY + (wide ? cardH + 24 : scenarios.length * (cardH + gap)) + (height < 520 ? 6 : 18);
-  drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
-  ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
-  ctx.fillText('HOLD THE LINE. TAKE THEIR FLAG.', width / 2, footerY + 24);
+  if (footerY + 30 < height) {
+    drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
+    ctx.fillText('HOLD THE LINE. TAKE THEIR FLAG.', width / 2, footerY + 24);
+  }
   ctx.restore();
 }
 
@@ -1261,14 +1394,14 @@ export function screenToGrid(
   reserveCounts?: { p1: number; p2: number },
   state?: GameState,
   moveSquares: Position[] = []
-): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
+): { type: 'grid'; pos: Position; unitIndex: number } | { type: 'reserve'; player: Player; unitIndex: number } | { type: 'endTurn' } | { type: 'primary' } | { type: 'retreat' } | { type: 'quickFormation' } | null {
   const { cellSize, reserveHeight } = rc;
 
   const buttons = battleButtons(rc);
   if (screenY >= buttons.y && screenY <= buttons.y + buttons.height) {
     if (buttons.quickWidth && screenX >= buttons.quickX && screenX <= buttons.quickX + buttons.quickWidth) return { type: 'quickFormation' };
     if (screenX >= buttons.retreatX && screenX <= buttons.retreatX + 80) return { type: 'retreat' };
-    if (screenX >= buttons.x && screenX <= buttons.x + buttons.endWidth) return { type: 'endTurn' };
+    if (screenX >= buttons.x && screenX <= buttons.x + buttons.endWidth) return primaryAction && state?.phase === 'playing' ? { type: 'primary' } : { type: 'endTurn' };
     return null;
   }
 

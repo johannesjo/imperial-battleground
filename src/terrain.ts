@@ -47,16 +47,15 @@ export function randomTerrain(options: { symmetric: boolean }, random: () => num
   return map;
 }
 
+/** Midfield flank squares wooded on frontier ground, in order of preference. */
+const FRONTIER_WOODS = [[1, 0], [2, 2], [1, 2], [2, 0]] as const;
+
 /** Frontier ground for the Native War Party: farmhouses give way to forest, and two more midfield
- *  squares are wooded where the field had none. Not mirrored: Horde battles are not symmetric. */
-export function frontierTerrain(random: () => number = Math.random): TerrainMap {
-  const map = randomTerrain({ symmetric: false }, random).map(row => row.map(t => t === 'farmhouse' ? 'woods' : t));
-  const open = map.flatMap((row, r) => row.map((t, col) => ({ row: r, col, t })))
-    .filter(({ row, t }) => row > 0 && row < GRID_ROWS - 1 && t === 'plain');
-  for (let added = 0; added < 2 && open.length; added++) {
-    const { row, col } = open.splice(Math.floor(random() * open.length), 1)[0]!;
-    map[row]![col] = 'woods';
-  }
+ *  flank squares are wooded. Derived from the drawn ground without further random draws, so seeded
+ *  daily runs draw everything after it exactly as for any other army. */
+export function frontierTerrain(terrain: TerrainMap): TerrainMap {
+  const map = terrain.map(row => row.map(t => t === 'farmhouse' ? 'woods' : t));
+  for (const [row, col] of FRONTIER_WOODS.filter(([row, col]) => map[row]![col] === 'plain').slice(0, 2)) map[row]![col] = 'woods';
   return map;
 }
 

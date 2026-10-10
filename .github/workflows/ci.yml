@@ -1,0 +1,61 @@
+name: CI
+
+# Runs the deploy workflows' checks on pull requests, so a failure (such as a stale ranked
+# referee bundle) is caught before merge instead of failing the deploy on main.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run ranked:check
+      # Docker Hub rate-limits unauthenticated pulls from shared runners; ECR Public mirrors the official image.
+      # ECR Public also throttles bursts ("toomanyrequests"), so retry with a backoff before failing.
+      - run: |
+          image=public.ecr.aws/docker/library/postgres:16-alpine
+          for attempt in 1 2 3 4 5; do
+            docker pull "$image" && break
+            if [ "$attempt" = 5 ]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
+          docker tag "$image" postgres:16-alpine
+      - run: IB_RANKED_SQL_TEST=1 bun test --timeout 30000 src/__tests__/ranked-sql.test.ts
+      - run: bun run build
+
+  # Phone-sized screenshots of the key screens (bun run test:screens), apart from bun test.
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+      - run: bun install --frozen-lockfile
+      # The fonts the baselines were drawn with (see playwright.config.ts), plus Chromium and its libraries.
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-color-emoji
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:screens
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screens-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

@@ -22,6 +22,8 @@ export interface RankedProfile {
   rank?: number | null;
   /** This card belongs to the signed-in player. */
   you?: boolean;
+  /** An AI commander standing in when no player is searching. Never on the ladder. */
+  bot?: boolean;
 }
 /** `expired`: past the 14-day idle limit and waiting for the server to resolve it. */
 export type RankedBattleState = 'invite' | 'your_turn' | 'their_turn' | 'expired' | 'won' | 'lost' | 'abandoned';
@@ -30,6 +32,8 @@ export interface RankedBattle {
   state?: RankedBattleState; deploying?: boolean; turn_count?: number;
   /** This player's formation is committed; during deployment their remaining move is the reveal. */
   sealed?: boolean;
+  /** Opened by "Find opponent": any player searching next is paired into it. */
+  matchmaking?: boolean;
   opponent?: RankedProfile | null;
 }
 export interface RankedResult {
@@ -59,6 +63,13 @@ export function nextRank(rating: number): { title: string; needed: number } | nu
   const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
   return next ? { title: next[1], needed: next[0] - rating } : null;
 }
+/** How far through the current title the rating is, 0–1, for the profile's progress bar. Recruits count up from 950. */
+export function rankProgress(rating: number): number {
+  const next = [...RANK_TITLES].reverse().find(([min]) => min > rating);
+  if (!next) return 1;
+  const floor = RANK_TITLES.find(([min]) => rating >= min)?.[0] ?? next[0] - 100;
+  return Math.min(1, Math.max(0, (rating - floor) / (next[0] - floor)));
+}
 
 /** Compact relative time for result lists: "just now", "5 min ago", "3 h ago", "2 d ago", then a date. */
 export function timeAgo(iso: string, now = Date.now()): string {
@@ -79,7 +90,7 @@ export function formatDelta(delta: number): string {
 /** Short status for the battle list, from this player's point of view. */
 export function battleStateLabel(battle: RankedBattle): string {
   switch (battle.state) {
-    case 'invite': return 'Waiting for an opponent to join';
+    case 'invite': return battle.matchmaking ? 'Searching for an opponent' : 'Waiting for an opponent to join';
     case 'your_turn': return !battle.deploying ? 'Your turn' : battle.sealed ? 'Your move · reveal formation' : 'Your move · deploy';
     case 'their_turn': return battle.deploying ? 'Opponent deploying' : 'Opponent’s turn';
     case 'expired': return 'Idle limit reached · resolving';
@@ -144,15 +155,6 @@ export async function signInRanked(): Promise<RankedProfile> {
   // A Play Games code is single-use: never automatically retry this exchange.
   const { profile } = await rankedRequest<{ profile: RankedProfile }>('profile', { serverAuthCode });
   return profile;
-}
-
-export function rankedInviteId(value: string): string | null {
-  const input = value.trim();
-  if (/^[a-z2-9]{6}$/.test(input)) return input;
-  try {
-    const id = new URL(input).searchParams.get('match');
-    return id && /^[a-z2-9]{6}$/.test(id) ? id : null;
-  } catch { return null; }
 }
 
 const FINISHED = ['host_won', 'guest_won'];

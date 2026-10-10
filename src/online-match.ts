@@ -15,6 +15,8 @@ export interface MatchRecord {
   status: MatchStatus;
   turnCount: number;
   ranked: boolean;
+  /** Ranked only: opened by random matchmaking, so any searching player can be paired into it. */
+  matchmaking: boolean;
 }
 
 export interface DeploymentRecord { seat: Player; commitHash: string; formation: Formation | null; salt: string | null }
@@ -22,12 +24,13 @@ export interface DeploymentRecord { seat: Player; commitHash: string; formation:
 /** Everything needed to rebuild the match locally. */
 export interface MatchSnapshot { match: MatchRecord; deployments: DeploymentRecord[]; turns: TurnRecord[] }
 
-interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean }
+interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean; matchmaking?: boolean }
 interface DeploymentRow { seat: Player; commit_hash: string; formation: Formation | null; salt: string | null }
 interface TurnRow { turn_index: number; seat: Player; commands: BattleCommand[]; fingerprint: string }
 
 const mapMatch = (row: MatchRow): MatchRecord => ({ id: row.id, hostPlayer: row.host_player, guestPlayer: row.guest_player, scenario: row.scenario,
-  initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true });
+  initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true,
+  matchmaking: row.ranked === true && row.matchmaking === true });
 const mapDeployment = (row: DeploymentRow): DeploymentRecord => ({ seat: row.seat, commitHash: row.commit_hash, formation: row.formation, salt: row.salt });
 
 export function seatOf(match: MatchRecord, uid: string): Player | null {
@@ -43,11 +46,7 @@ async function matchUser(ranked: boolean): Promise<string | null> {
 
 // --- match lifecycle -------------------------------------------------------------------------
 
-export async function createMatch(scenario: number, initialState: GameState, ranked = false): Promise<MatchRecord | null> {
-  if (ranked) {
-    const { match } = await rankedRequest<{ match: MatchRow }>('create', { scenario });
-    return mapMatch(match);
-  }
+export async function createMatch(scenario: number, initialState: GameState): Promise<MatchRecord | null> {
   const uid = await ensureAuth();
   if (!uid) return null;
   const { data, error } = await getSupabaseClient().from('ib_matches')

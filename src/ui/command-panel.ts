@@ -1,0 +1,275 @@
+// src/ui/command-panel.ts
+// The command panel and battle controls around the board: what the selection can do and why, the
+// order buttons, the regiment picker, the options menu, and keyboard shortcuts.
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PrimaryAction } from '../renderer';
+import { LANDSCAPE_PHONE_QUERY, battleButtons, setPrimaryAction } from '../renderer';
+import { IMPACT_TIME } from '../battle-animation';
+import { UNIT_NAMES, coordinate, armyName, selectionFeedback } from '../feedback';
+import type { Feedback } from '../feedback';
+import { replayBattle } from '../commands';
+import { getSquare } from '../game-state';
+import { isFast } from '../rules';
+import { defenceOrder, isGuard, remainingHealth } from '../combat';
+import { armyTotals, flagExposed } from '../battle-summary';
+import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank } from '../horde';
+import { CAMPAIGN_BATTLES, campaignComplete } from '../campaign';
+import { assaultVerb } from '../types';
+import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
+import { horde, hordeSaved } from './horde-camp';
+import { campaign, campaignSaved } from './campaign-map';
+import { tutorial, tutorialGuidance, tutorialHold } from './tutorial-coach';
+import { syncOnlineButtons } from './online-play';
+import { canvas, draw, rc } from './view';
+
+const status = document.getElementById('battle-hint')!;
+export const commandPanel = document.getElementById('command-panel')!;
+const commandTitle = document.getElementById('command-title')!;
+const tags = document.getElementById('tactical-tags')!;
+export const launchButton = document.getElementById('launch-attack') as HTMLButtonElement;
+export const moveButton = document.getElementById('confirm-move') as HTMLButtonElement;
+const cancelButton = document.getElementById('cancel-selection') as HTMLButtonElement;
+const squareButton = document.getElementById('form-square') as HTMLButtonElement;
+const quickButton = document.getElementById('quick-formation') as HTMLButtonElement;
+const reserveButton = document.getElementById('return-reserve') as HTMLButtonElement;
+const info = document.getElementById('battle-info') as HTMLDialogElement;
+const commandToggle = document.getElementById('toggle-commands')!;
+const optionsToggle = document.getElementById('toggle-options')!;
+const speedButton = document.getElementById('speed') as HTMLButtonElement;
+export const undoButton = document.getElementById('undo') as HTMLButtonElement;
+const nextButton = document.getElementById('next-ready') as HTMLButtonElement;
+const UNDO_ICON = undoButton.querySelector('path')!.getAttribute('d')!;
+const UNDO_SHIFT = undoButton.querySelector('path')!.getAttribute('transform')!;
+const CANCEL_ICON = 'M7 7l10 10M17 7 7 17';
+const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY);
+let currentFeedback: Feedback = { title: 'Command the field', summary: 'Select a regiment or an enemy to see what works and why.', reasons: [], tags: [] };
+let savingReplay = false;
+// On phones the command bar is a single row of buttons. Feedback worth reading right away (forecasts,
+// refusals, results) pops up as a note below it; a tap dismisses it and results fade on their own.
+const battleNote = document.getElementById('battle-note')!;
+let noteKey = '', noteHidden = false, noteTimer = 0;
+function showNote(visible: boolean) {
+  noteHidden = !visible;
+  document.body.classList.toggle('has-note', !!noteKey && visible);
+}
+export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = null) {
+  currentFeedback = feedback;
+  const plan = plannedTarget && !activeAnimation ? squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`) : undefined;
+  const breakdown = document.getElementById('attack-breakdown')!;
+  document.body.classList.toggle('planning', !!plan);
+  breakdown.hidden = !plan;
+  breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
+  if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
+  if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
+  const marshal = horde && hordeMarshal(horde);
+  commandTitle.textContent = `${campaign && !campaignComplete(campaign) ? `Battle ${campaign.battle + 1}/${CAMPAIGN_BATTLES.length} · ` : ''}${horde ? `${hordeWaveName(horde.wave)}${marshal ? ` · ${marshal.name}` : ''}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
+  status.textContent = feedback.summary;
+  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
+  if ((horde && !hordeSaved) || (campaign && !campaignSaved)) status.textContent += ' Autosave unavailable on this device; keep the game open.';
+  const key = note ? `${note}\n${commandTitle.textContent}\n${status.textContent}` : '';
+  if (key !== noteKey) {
+    noteKey = key; clearTimeout(noteTimer);
+    if (note === 'brief') noteTimer = window.setTimeout(() => showNote(false), 5000);
+    showNote(true);
+  } else showNote(!noteHidden);
+  tags.replaceChildren(...feedback.tags.map(text => { const span = document.createElement('span'); span.textContent = text; return span; }));
+  moveButton.hidden = !movePreview || !!activeAnimation;
+  moveButton.textContent = deployMode ? 'Deploy here' : 'Move here';
+  launchButton.hidden = !plannedTarget || !!activeAnimation;
+  launchButton.textContent = plan?.pools?.length ? `${assaultVerb(plan.pools.map(p => p.type))} · ${plan.healthDamage ?? 0} damage` : 'Attack';
+  launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget) || !!tutorialHold();
+  cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
+  squareButton.hidden = !squareOrderAt() || !!activeAnimation || !!tutorial;
+  quickButton.hidden = state.phase !== 'deployment';
+  reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();
+  quickButton.hidden ||= inputLocked();
+  syncOnlineButtons();
+  updateArmyPanel();
+}
+function updateArmyPanel() {
+  nextButton.disabled = !!activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase) || !regimentEntries().some(entry => availableOrders(entry).length);
+  const visibleState = activeAnimation?.attack && animationProgress() < IMPACT_TIME ? activeAnimation.before : state;
+  const blue = armyTotals(visibleState, 1), red = armyTotals(visibleState, 2);
+  const flagOwner = localArmy() ?? state.currentPlayer;
+  const warning = visibleState.phase === 'playing' && flagExposed(visibleState, flagOwner);
+  document.getElementById('army-overview')!.textContent = warning
+    ? `${armyName(flagOwner)}: flag exposed — enemy can capture next turn!`
+    : `Blue ${blue.strength} figures · Red ${red.strength} figures`;
+  document.getElementById('army-overview')!.style.color = warning ? '#ffc090' : '';
+  const picker = document.getElementById('regiment-list')!;
+  if (!['playing', 'deployment'].includes(state.phase) || activeAnimation || inputLocked()) { picker.replaceChildren(); return; }
+  const entries = regimentEntries();
+  picker.replaceChildren(...entries.map(entry => {
+    const { unit, position, index, reserve } = entry;
+    const orders = availableOrders(entry);
+    const button = document.createElement('button');
+    const selected = selectedUnitIds.includes(unit.id);
+    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
+    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    if (horde) {
+      const bonus = troopPowerBonus(unit);
+      button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP)${bonus ? ` · +${bonus} damage` : ''}`;
+    }
+    button.dataset.ready = String(orders.length > 0);
+    button.title = selectionFeedback(state, [unit], [position], reserve).summary;
+    button.setAttribute('aria-pressed', String(selected));
+    if (unit.id === selectedUnitIds.at(-1)) requestAnimationFrame(() => {
+      if (button.isConnected) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    button.onclick = () => {
+      // Reserve regiments add to a reserve selection; anything else starts afresh.
+      if (deployMode && !reserve) clearSelection();
+      handleAction(reserve ? { type: 'selectReserve', player: unit.owner, unitIndex: index }
+        : { type: 'selectGrid', ...position, unitIndex: index });
+    };
+    return button;
+  }));
+}
+export function showInfo(feedback: Feedback) {
+  document.getElementById('info-title')!.textContent = feedback.title;
+  document.getElementById('info-summary')!.textContent = feedback.summary;
+  document.getElementById('info-list')!.replaceChildren(...feedback.reasons.map(text => {
+    const li = document.createElement('li'); li.textContent = text; return li;
+  }));
+  info.showModal();
+  document.getElementById('info-title')!.focus({ preventScroll: true });
+  info.scrollTop = 0;
+}
+/** Folds the phone command drawer away, e.g. while a battle animation plays. */
+export function closeCommands() {
+  document.body.classList.remove('commands-open');
+  commandToggle.setAttribute('aria-expanded', 'false');
+}
+
+/** What the main button does while an attack or move is lined up, if anything. */
+function primaryAction(): PrimaryAction | null {
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen()) return null;
+  // A target nobody can reach leaves the button as END TURN: there is nothing to carry out.
+  if (plannedTarget && (assaultCandidates.length || selectedUnitIds.length)) {
+    const plan = squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`);
+    const verb = assaultVerb(plan?.pools?.map(p => p.type) ?? []);
+    if (state.actionPoints <= 0) return { label: 'NO ATTACK ORDERS LEFT', short: 'NO ORDERS', ready: false };
+    if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE', ready: false };
+    return { label: `${verb} · ${plan.healthDamage ?? 0} DAMAGE`, short: verb, ready: true };
+  }
+  if (plannedMove && movePreview) {
+    const label = deployMode ? 'DEPLOY HERE' : 'MOVE HERE';
+    return { label: `${label}  →`, short: deployMode ? 'DEPLOY' : 'MOVE', ready: true };
+  }
+  return null;
+}
+
+/** Keeps the battle controls (replay, speed, undo, main button, options) in step with the battle. */
+export function syncCommandBar() {
+  (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay || !!tutorial;
+  speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
+  undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
+  const primary = primaryAction();
+  setPrimaryAction(primary);
+  document.body.classList.toggle('primary-action', !!primary);
+  // Beside the main button, the undo slot cancels whatever is lined up.
+  // Unless a drill is asking for Undo right now.
+  const cancelSlot = rc.mobile && !!primary && tutorialGuidance()?.control !== 'undo';
+  if (undoButton.dataset.mode !== (cancelSlot ? 'cancel' : 'undo')) {
+    undoButton.dataset.mode = cancelSlot ? 'cancel' : 'undo';
+    const icon = undoButton.querySelector('path')!;
+    icon.setAttribute('d', cancelSlot ? CANCEL_ICON : UNDO_ICON);
+    icon.setAttribute('transform', cancelSlot ? '' : UNDO_SHIFT);
+    undoButton.setAttribute('aria-label', cancelSlot ? 'Cancel' : 'Undo last maneuver');
+    undoButton.title = cancelSlot ? 'Cancel' : 'Undo last maneuver';
+  }
+  const optionsParent = rc.mobile && state.phase !== 'scenario-select' ? document.getElementById('command-actions')! : document.querySelector('header')!;
+  if (optionsToggle.parentElement !== optionsParent) optionsParent.append(optionsToggle);
+  if (rc.mobile && !undoButton.hidden) {
+    const buttons = battleButtons(rc), bounds = canvas.getBoundingClientRect();
+    Object.assign(undoButton.style, { left: `${bounds.left + buttons.undoX}px`, top: `${bounds.top + buttons.y}px`,
+      width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
+  } else undoButton.removeAttribute('style');
+  speedButton.disabled = !!activeAnimation;
+  undoButton.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing' || (!cancelSlot && !maneuverHistory.length);
+  scheduleAutoEnd();
+  commandPanel.style.visibility = state.phase === 'deployment' || state.phase === 'playing' || state.phase === 'game-over' || activeAnimation ? 'visible' : 'hidden';
+  document.body.classList.toggle('panel-hidden', commandPanel.style.visibility === 'hidden');
+}
+
+const replayExport = registerPlugin<{ save(options: { data: string; filename: string }): Promise<{ cancelled: boolean }> }>('ReplayExport');
+async function exportReplay() {
+  const replay = recording.export();
+  if (!replay || recordingFailed || savingReplay) return;
+  // The Android picker stays open across taps; a second save request would be rejected with an error.
+  savingReplay = true; draw();
+  try {
+    replayBattle(replay);
+    const data = JSON.stringify(replay, null, 2);
+    const filename = `imperial-battle-turn-${state.turnNumber}.json`;
+    if (Capacitor.getPlatform() === 'android') {
+      if (!Capacitor.isPluginAvailable('ReplayExport')) throw new Error('Update the Android app to save replays.');
+      await replayExport.save({ data, filename });
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = filename;
+    link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) { showInfo({ title: 'Replay could not be saved', summary: String(error), reasons: [], tags: [] }); }
+  finally { savingReplay = false; draw(); }
+}
+
+export function setupCommandPanel() {
+  battleNote.onclick = () => showNote(false);
+  quickButton.onclick = quickFormation;
+  reserveButton.onclick = returnSelectedToReserve;
+  document.getElementById('export-replay')!.onclick = exportReplay;
+  document.getElementById('inspect')!.onclick = () => showInfo(currentFeedback);
+  document.getElementById('close-info')!.onclick = () => info.close();
+  document.getElementById('battle-log')!.onclick = () => showInfo({ title: 'Battle log', summary: 'Last 40 actions, most recent first.', reasons: state.combatLog.length ? [...state.combatLog].reverse().map(e => `Turn ${e.turn} — ${e.action}. ${e.details}`) : ['No actions yet.'], tags: [] });
+  launchButton.onclick = () => {
+    if (plannedTarget) handleAction({ type: 'selectGrid', ...plannedTarget, unitIndex: -1 });
+  };
+  moveButton.onclick = () => {
+    if (plannedMove) handleAction({ type: 'selectGrid', ...plannedMove, unitIndex: -1 });
+  };
+  squareButton.onclick = orderFormSquare;
+  cancelButton.onclick = cancelOrders;
+
+  commandToggle.onclick = () => {
+    const open = document.body.classList.toggle('commands-open');
+    commandToggle.setAttribute('aria-expanded', String(open));
+  };
+  optionsToggle.onclick = () => {
+    const open = document.querySelector('header')!.classList.toggle('options-open');
+    optionsToggle.setAttribute('aria-expanded', String(open));
+    const menu = document.getElementById('options-menu')!, toggle = optionsToggle.getBoundingClientRect();
+    // Landscape phones keep the toggle at the foot of the side column: open upwards from there.
+    if (rc.mobile && landscapePhone.matches) Object.assign(menu.style, { top: 'auto', bottom: `${window.innerHeight - toggle.top + 6}px` });
+    else if (rc.mobile) Object.assign(menu.style, { top: `${toggle.bottom + 6}px`, bottom: '' });
+  };
+
+  document.addEventListener('pointerdown', event => {
+    const target = event.target as Node;
+    if (!optionsToggle.contains(target) && !document.getElementById('options-menu')!.contains(target)) {
+      document.querySelector('header')!.classList.remove('options-open');
+      optionsToggle.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  nextButton.onclick = selectNextReady;
+  speedButton.onclick = () => {
+    if (activeAnimation) return;
+    speedButton.textContent = `Speed ${cyclePlaybackSpeed()}×`;
+  };
+  undoButton.onclick = () => {
+    if (undoButton.dataset.mode === 'cancel') { cancelButton.click(); return; }
+    undoManeuver();
+  };
+  window.addEventListener('keydown', event => {
+    if (!document.querySelector('dialog[open]') && [' ', 'Enter', 'Escape'].includes(event.key) && !event.repeat && skipAnimation()) { event.preventDefault(); return; }
+    if (document.querySelector('dialog[open]') || activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.target instanceof HTMLButtonElement && ['Enter', ' '].includes(event.key)) return;
+    if (event.key === 'Escape') { clearSelection(); computeSquarePreviews(); draw(); }
+    else if (event.key.toLowerCase() === 'e') { event.preventDefault(); handleAction({ type: 'endTurn' }); }
+    else if (event.key === 'Enter' && plannedMove) { event.preventDefault(); moveButton.click(); }
+    else if (event.key === 'Enter' && plannedTarget) { event.preventDefault(); launchButton.click(); }
+    else if (event.key.toLowerCase() === 'n') { event.preventDefault(); selectNextReady(); }
+  });
+}

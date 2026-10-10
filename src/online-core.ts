@@ -41,7 +41,7 @@ export function isFairInitialState(state: unknown, scenario: number): state is G
   const ids = new Set<string>();
   const shape = (s: GameState) => {
     const unit = (u: Unit) => { ids.add(String(u.id)); return [u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares, u.experience, u.maxLevel, u.powerBonus]; };
-    return JSON.stringify([s.currentPlayer, s.phase, s.turnNumber, s.actionPoints, s.maxActionPoints, s.winner, s.extraOrders, s.deploymentReady,
+    return JSON.stringify([s.currentPlayer, s.phase, s.turnNumber, s.actionPoints, s.maxActionPoints, s.winner, s.extraOrders, s.deploymentReady, s.holdTurns,
       s.grid?.map(row => row.map(sq => [sq.position, sq.terrain, sq.units.length])), s.p1Reserve?.map(unit), s.p2Reserve?.map(unit)]);
   };
   try {
@@ -83,22 +83,28 @@ export interface AppliedStep { before: GameState; after: GameState; attack?: Att
 /** Replay one turn through the command authority. Handoffs are confirmed automatically online:
  *  there is no shared screen to pass, so `continue` is never part of the log. */
 export function applyTurn(state: GameState, turn: TurnRecord): { state: GameState; steps: AppliedStep[] } {
-  if (state.phase !== 'playing' || state.currentPlayer !== turn.seat) throw new Error('Not this seat\'s turn');
-  if (!Array.isArray(turn.commands) || turn.commands.length === 0 || turn.commands.length > 200) throw new Error('Invalid turn');
+  const played = playTurn(state, turn.seat, turn.commands);
+  if (stateFingerprint(played.state) !== turn.fingerprint) throw new Error('Turn outcome does not match its fingerprint');
+  return played;
+}
+
+/** `applyTurn` without the fingerprint check: what a turn's orders lead to, e.g. to fingerprint a new turn. */
+export function playTurn(state: GameState, seat: Player, commands: BattleCommand[]): { state: GameState; steps: AppliedStep[] } {
+  if (state.phase !== 'playing' || state.currentPlayer !== seat) throw new Error('Not this seat\'s turn');
+  if (!Array.isArray(commands) || commands.length === 0 || commands.length > 200) throw new Error('Invalid turn');
   const steps: AppliedStep[] = [];
   let current = state;
-  for (const [i, command] of turn.commands.entries()) {
+  for (const [i, command] of commands.entries()) {
     if (current.phase !== 'playing') throw new Error('Orders after the turn ended');
     if (command?.type === 'continue' || command?.type === 'concede') throw new Error('Not a turn order');
     const { state: next, attackResult } = applyBattleCommand(current, commandEnvelope(current, 0, command), 0);
     steps.push({ before: current, after: next, attack: attackResult });
     current = next.phase === 'handoff' ? confirmHandoff(next) : next;
-    const last = i === turn.commands.length - 1;
+    const last = i === commands.length - 1;
     // A turn ends exactly once: by ending it, or by winning.
     if (!last && (command.type === 'endTurn' || current.phase === 'game-over')) throw new Error('Orders after the turn ended');
     if (last && command.type !== 'endTurn' && current.phase !== 'game-over') throw new Error('Turn was not finished');
   }
-  if (stateFingerprint(current) !== turn.fingerprint) throw new Error('Turn outcome does not match its fingerprint');
   return { state: current, steps };
 }
 
