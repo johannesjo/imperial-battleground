@@ -258,7 +258,8 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] };
 }
 
-function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
+/** Healed back to full strength and ready for the next battle. */
+export function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
   return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }
@@ -345,19 +346,26 @@ export function hordeRunLosses(run: HordeRun, finalState: GameState): number {
   return (run.lost ?? 0) + run.army.filter(original => !surviving.has(original.id)).length;
 }
 
-export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRun {
-  if (finalState.phase !== 'game-over' || finalState.winner !== 1) return run;
+/** Blue's survivors of a won battle, healed, with experience for those that fought; and the regiments lost.
+ *  Shared by Horde waves and campaign battles. */
+export function carryOverSurvivors(army: readonly Unit[], finalState: GameState, experience: number): { army: Unit[]; lost: Unit[] } {
   const deployed = finalState.grid.flat().flatMap(square => square.units).filter(unit => unit.owner === 1 && unit.level > 0);
   const surviving = survivors(finalState);
   const fought = new Set(deployed.map(unit => unit.id));
-  const experience = hordeExperience(run.plan);
-  const army = run.army.flatMap(original => {
-    const survivor = surviving.get(original.id);
-    if (!survivor) return [];
-    return [rested({ ...survivor, maxLevel: original.maxLevel ?? original.level,
-      experience: (original.experience ?? 0) + (fought.has(original.id) ? experience : 0) })];
-  });
-  const lost = run.army.filter(original => !surviving.has(original.id));
+  return {
+    army: army.flatMap(original => {
+      const survivor = surviving.get(original.id);
+      if (!survivor) return [];
+      return [rested({ ...survivor, maxLevel: original.maxLevel ?? original.level,
+        experience: (original.experience ?? 0) + (fought.has(original.id) ? experience : 0) })];
+    }),
+    lost: army.filter(original => !surviving.has(original.id)),
+  };
+}
+
+export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRun {
+  if (finalState.phase !== 'game-over' || finalState.winner !== 1) return run;
+  const { army, lost } = carryOverSurvivors(run.army, finalState, hordeExperience(run.plan));
   const captured = run.plan && HORDE_ARMIES[run.plan.army].captured;
   const joining = [...Array.from({ length: replacementCount(run) }, (_, i) => lost[i]?.type ?? fallbackType(run)), ...captured ? [captured] : []]
     .map(type => recruit(run, type));

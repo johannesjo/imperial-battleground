@@ -37,8 +37,13 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
       || (plan.objective !== undefined && plan.objective !== 'hold')
       || !Array.isArray(plan.terrain) || plan.terrain.length !== 4 || !plan.terrain.every(row => Array.isArray(row) && row.length === 3
         && row.every(t => ['plain', 'woods', 'hill', 'farmhouse'].includes(t)))) return false;
+  return validArmy(run.army);
+}
+
+/** A saved blue army: 1–24 distinct, well-formed regiments. Shared with campaign saves. */
+export function validArmy(army: unknown): army is HordeRun['army'] {
   const ids = new Set<string>();
-  return Array.isArray(run.army) && run.army.length > 0 && run.army.length <= 24 && run.army.every(u => {
+  return Array.isArray(army) && army.length > 0 && army.length <= 24 && army.every(u => {
     if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || ids.has(u.id) || u.owner !== 1
         || !['infantry', 'cavalry', 'artillery'].includes(String(u.type)) || !number(u.level, 1, 5)
         || !number(u.maxLevel, Number(u.level), 5) || !number(u.experience, 0, 100) || !number(u.powerBonus, 0, 100)
