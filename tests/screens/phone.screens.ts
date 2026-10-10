@@ -41,7 +41,8 @@ test('battle select', async ({ page }) => {
   await settle(page, 1000);
   await expectScreen(page, 'battle-select');
   await expectUnobstructed(page.locator('#back-to-modes'));
-  await expectUnobstructed(page.locator('#difficulty'));
+  await expect(page.locator('.difficulty-options button')).toHaveCount(3);
+  for (const option of await page.locator('.difficulty-options button').all()) await expectUnobstructed(option);
   await expect(page.locator('#game')).toBeInViewport({ ratio: 0.9 });
 });
 
