@@ -22,8 +22,14 @@
     body { display: flex; flex-direction: column; padding: var(--sat) var(--sar) var(--sab) var(--sal); color: #f0e7d1; font-family: system-ui, sans-serif; }
     header { height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #101a17; border-bottom: 1px solid #8c86552b; }
     button { color: #e9dfc6; background: transparent; border: 1px solid #827c514f; border-radius: 0; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px; }
-    #difficulty-label { font-size: 12px; }
-    #difficulty { background: #203326; color: #e9dfc6; padding: 7px; border: 1px solid #827c514f; }
+    #difficulty-label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    #difficulty-label[hidden] { display: none; }
+    #difficulty-label { flex-wrap: wrap; justify-content: center; }
+    #difficulty-note { flex-basis: 100%; text-align: center; font-size: 12px; }
+    .difficulty-options { display: flex; }
+    .difficulty-options button { min-height: 44px; min-width: 76px; padding: 4px 10px; font-size: 13px; border-radius: 0; margin-left: -1px; }
+    .difficulty-options button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+    .difficulty-options button:last-child { border-radius: 0 4px 4px 0; }
     button:hover { background: #344334; }
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
@@ -307,12 +313,12 @@
     :root { color-scheme: dark; --brass: #cfb377; --edge: #c9b17a38; }
     body { background: #0c1414; color: #eee5cf; }
     header { background: linear-gradient(180deg, #202b28, #101b19); border-bottom-color: var(--edge); box-shadow: 0 2px 18px #0005; }
-    button, #difficulty { border-radius: 4px; border-color: var(--edge); background: linear-gradient(180deg, #2c3931, #1b2924); box-shadow: inset 0 1px #ffffff08, 0 2px 4px #0002; }
+    button { border-radius: 4px; border-color: var(--edge); background: linear-gradient(180deg, #2c3931, #1b2924); box-shadow: inset 0 1px #ffffff08, 0 2px 4px #0002; }
     button { transition: background .16s, border-color .16s, box-shadow .16s; }
-    select:focus-visible { outline: 2px solid #eed08b; outline-offset: 3px; }
     button:hover:not(:disabled) { background: #3a493b; border-color: #d9bd7f9c; box-shadow: inset 0 1px #ffffff12, 0 2px 10px #0004; }
     button:active:not(:disabled) { box-shadow: inset 0 2px 5px #0005; }
     #difficulty-label { color: #aeb7a6; }
+    .difficulty-options button[aria-checked="true"], .difficulty-options button[aria-checked="true"]:hover { background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; font-weight: 600; position: relative; }
     #start-horde, #launch-attack, #horde-retry { background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; text-shadow: 0 1px #fff3; }
     #start-horde:hover, #launch-attack:hover, #horde-retry:hover { background: #eddaa9; color: #17221b; }
     #confirm-move { background: linear-gradient(135deg, #c3d6a4, #91ad79); color: #17221b; }
@@ -418,6 +424,9 @@
       .mode-grid { grid-template-columns: 1fr; gap: 8px; }
       .mode-card { min-height: 58px; }
       #map-menu { gap: 8px; }
+      #difficulty-label { flex-basis: 100%; justify-content: center; }
+      .difficulty-options { flex: 1; max-width: 340px; }
+      .difficulty-options button { flex: 1; min-width: 0; }
     }
     @media (max-height: 520px) {
       .menu-hero { display: none; }
@@ -681,7 +690,9 @@
   <section id="map-menu" aria-label="Choose a map" hidden>
     <button id="back-to-modes">← Game modes</button>
     <p id="mode-hint" role="status"></p>
-    <label id="difficulty-label">Opponent <select id="difficulty" aria-label="Computer difficulty"><option value="recruit">Easy</option><option value="veteran" selected>Hard</option></select></label>
+    <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
+      <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plans each order to turn's end">Marshal</button>
+    </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
@@ -721,7 +732,7 @@
     <p><strong>Horde:</strong> Play Horde starts a solo run of ten increasingly difficult battles. Win each by capturing the flag or eliminating the enemy. A defeat lets you retry the wave from its opening army. Runs autosave on this device. Continue restarts the current wave; upgrade and route choices are also saved. Save &amp; exit pauses a run; Abandon run, End run or concession deliberately ends it. Completing wave 10 also clears the save.</p>
     <p><strong>Commanders:</strong> each run starts by choosing one of three commanders, each with their own starting army. The Drillmaster leads musketeers, cavalry and a field gun, with musketeers drilled to +3 damage. The Cavalry General brings two cavalry regiments with +3 damage and no guns; replacements are cavalry when nothing was lost. The Master Gunner brings two canister-firing guns and no cavalry; replacements are field guns when nothing was lost. Levée en Masse brings eight one-figure musketeer regiments and a gun, and gains a conscript after every victory. The Old Guard brings Elite Guard cuirassiers and Veterans, but never receives replacements.</p>
     <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on his first turn, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings two Elite regiments. The route cards name the marshal before you choose.</p>
-    <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Hard opponent. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard, when the run ends, ranked by waves cleared and then by fewest regiments lost over the whole run; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
+    <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard, when the run ends, ranked by waves cleared and then by fewest regiments lost over the whole run; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
     <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost, up to 24 regiments. If none fell it is musketeers, or cavalry for the Cavalry General and field guns for the Master Gunner; the Old Guard gets no replacements. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run (never for the Old Guard, who start with theirs).</p>
     <p><strong>Ranks:</strong> Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
     <p><strong>Hold the line:</strong> waves 3, 6 and 9 offer a defensive route. Keep your flag at B1 safe through five complete enemy turns to win. Capturing the enemy flag or eliminating their army also wins; losing your flag or army loses the wave, which you may retry.</p>
@@ -732,7 +743,7 @@
     <p><strong>Your turn:</strong> move each regiment once (cavalry up to two tiles) and issue two attack orders (Horde upgrades can add more). Movement and reinforcements cost no orders. New reinforcements cannot act until next turn.</p>
     <p><strong>Online:</strong> choose Multiplayer from the main menu, pick a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
     <p><strong>Ranked (Android):</strong> sign in under Ranked to find a random opponent or invite one to a rated battle. Everyone starts at 1200 Elo as a Sergeant; beating stronger opponents earns more, and your first 10 rated battles move your rating faster. During a ranked battle, the note above the command panel shows your opponent and what a win or loss is worth. Titles rise from Recruit through Corporal, Sergeant, Lieutenant, Captain, Major, Colonel and General to Marshal at 1850.</p>
-    <p><strong>Solo opponent:</strong> set Opponent to Easy or Hard on the map screen before choosing a map. Both use the same deterministic combat rules; Hard considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
+    <p><strong>Solo opponent:</strong> set Opponent on the map screen before choosing a map; your choice is remembered and also sets new Campaigns and ordinary Horde runs, which keep their level when resumed. Recruit (easy) picks from its first few ideas and ignores your replies. Veteran (normal) also weighs enemy replies, screens, and flanking positions. Marshal (hard) plays each promising order through to the end of its turn before choosing. All use the same deterministic combat rules. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
     <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers, deployments and squares formed until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone. Concede ends the battle as a loss; in Horde it ends the run, and in the Campaign you retry the battle.</p>
     <p><strong>Musketeers hold ground:</strong> move one tile or fire at an adjacent tile. <strong>Form square</strong> (1 attack order, musketeers that have not acted this turn): the musketeers face outward with bayonets. Cavalry deal 12 less damage per rider against a square formation, from any direction, but its packed ranks take +10 damage per gun. A square can still fire on later turns; marching off, advancing or breaking ends it. <strong>Cavalry exploit openings:</strong> move one tile and charge, or move two tiles without attacking. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end, or a farmhouse target, prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range 2 deals 20 damage per gun, range 1 or 3 deals 6. <strong>Bombardment:</strong> when guns deal 40 or more damage in one assault, survivors fall back after losing just one figure.</p>
     <p><strong>Hold the line:</strong> musketeers and cavalry control adjacent tiles. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
@@ -777,7 +788,7 @@
       <button id="complete-menu">Main menu</button>
       <button id="complete-battle" autofocus>Fight your first battle →</button>
     </div>
-    <p class="complete-note">A gentle warm-up: one regiment of each kind against an Easy opponent. How to play has the full rules.</p>
+    <p class="complete-note">A gentle warm-up: one regiment of each kind against a Recruit opponent. How to play has the full rules.</p>
   </dialog>
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>

@@ -1,15 +1,20 @@
 // src/settings.ts
-// Opt-in pacing preferences, kept per device. Storage may be unavailable (private mode), so it never throws.
+// Opt-in pacing preferences and the solo opponent, kept per device. Storage may be unavailable (private mode), so it never throws.
+import type { AIDifficulty } from './ai';
 
 export interface Settings {
   /** Shorter assault animations that a tap can skip. */
   quickBattles: boolean;
   /** End the turn on its own once no regiment has an order left to give. */
   autoEndTurn: boolean;
+  /** Strength of the computer in solo battles and ordinary Horde runs (never the Daily March). */
+  difficulty: AIDifficulty;
 }
 
+export const DIFFICULTIES: readonly AIDifficulty[] = ['recruit', 'veteran', 'marshal'];
+
 const KEY = 'imperial-battleground:settings';
-export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false };
+export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false, difficulty: 'veteran' };
 
 /** Quick battles play assaults at this share of their full length. */
 export const QUICK_BATTLE_SCALE = 0.55;
@@ -23,6 +28,7 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): Settings {
     return {
       quickBattles: saved?.quickBattles === true,
       autoEndTurn: saved?.autoEndTurn === true,
+      difficulty: DIFFICULTIES.find(level => level === saved?.difficulty) ?? DEFAULT_SETTINGS.difficulty,
     };
   } catch { return { ...DEFAULT_SETTINGS }; }
 }

@@ -38,7 +38,25 @@ function replyRisk(state: GameState): number {
   return risk;
 }
 
-export type AIDifficulty = 'recruit' | 'veteran';
+export type AIDifficulty = 'recruit' | 'veteran' | 'marshal';
+
+/** How hard each level looks. Every level is deterministic: the same position always gets the same order. */
+export interface AIProfile {
+  /** Best-ranked candidates examined in full; the rest are dropped on their quick score alone. */
+  readonly candidates: number;
+  /** Examine the opponent's immediate reply to each candidate. */
+  readonly replies: boolean;
+  /** Value screened guns and attacks from several directions. */
+  readonly coordination: boolean;
+  /** Leading options (ending the turn included) played out to the end of the turn before choosing. */
+  readonly rollouts: number;
+}
+
+export const AI_PROFILES: Record<AIDifficulty, AIProfile> = {
+  recruit: { candidates: 3, replies: false, coordination: false, rollouts: 0 },
+  veteran: { candidates: 12, replies: true, coordination: true, rollouts: 0 },
+  marshal: { candidates: 12, replies: true, coordination: true, rollouts: 3 },
+};
 
 /** Reward useful screens and distinct assault directions, rather than bunching on the flag. */
 function coordinationValue(state: GameState): number {
@@ -66,6 +84,10 @@ function coordinationValue(state: GameState): number {
 
 /** Short beam search using exact combat outcomes and opponent replies. */
 export function computerStep(state: GameState, difficulty: AIDifficulty = 'veteran'): { state: GameState; attackResult?: AttackResult } | null {
+  return planStep(state, AI_PROFILES[difficulty]);
+}
+
+function planStep(state: GameState, profile: AIProfile): { state: GameState; attackResult?: AttackResult } | null {
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
@@ -125,7 +147,7 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
         const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) &&
           square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
-        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (difficulty === 'veteran' ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position)
+        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (profile.coordination ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position)
           - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
       }
     }
@@ -146,15 +168,49 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
       }
     }
   }
-  const risk = (next: GameState) => difficulty === 'veteran' ? replyRisk(next) * 1.2 : 0;
+  const risk = (next: GameState) => profile.replies ? replyRisk(next) * 1.2 : 0;
   let bestScore = -risk(state) + strongestAttack(state) * 0.7;
   let chosen: Action | null = null;
-  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, difficulty === 'veteran' ? 12 : 3)) {
+  const ranked: Array<{ score: number; action: Action | null; projected: GameState | null }> = [{ score: bestScore, action: null, projected: null }];
+  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, profile.candidates)) {
     let score = candidate.score;
     const projected = candidate.action().state;
     score += checkWinCondition(projected) === state.currentPlayer ? 1000
       : strongestAttack(projected) * 0.7 - risk(projected);
+    ranked.push({ score, action: candidate.action, projected });
     if (score > bestScore + 0.01) { bestScore = score; chosen = candidate.action; }
   }
+  // A winning order needs no second thought; otherwise compare where each leading option leaves the turn.
+  if (profile.rollouts && ranked.length > 1 && bestScore < 500) {
+    let best = -Infinity;
+    for (const option of ranked.sort((a, b) => b.score - a.score).slice(0, profile.rollouts)) {
+      const value = turnOutcome(option.projected, state);
+      if (value > best + 0.01) { best = value; chosen = option.action; }
+    }
+  }
   return chosen?.() ?? null;
+}
+
+/** Figures left on both sides, reserves included, as seen by player. */
+function standing(state: GameState, player: number): number {
+  const units = [...state.grid.flat().flatMap(sq => sq.units), ...getReserve(state, 1), ...getReserve(state, 2)];
+  return units.reduce((sum, u) => sum + (u.owner === player ? 1 : -1) * remainingHealth(u) / FIGURE_HP, 0);
+}
+
+/** Finish the turn from here with quick Recruit orders (null: end it now) and value where that leaves us:
+ *  figures on the field, less the opponent's strongest immediate reply. Recruit keeps this cheap enough for phones. */
+function turnOutcome(next: GameState | null, start: GameState): number {
+  const me = start.currentPlayer;
+  let state = next ?? start;
+  // At most one order per regiment and per attack order; never rollouts within a rollout.
+  const orders = start.maxActionPoints + start.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === me).length, 0)
+    + getReserve(start, me).length;
+  for (let i = 0; next && i < orders && !checkWinCondition(state); i++) {
+    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 });
+    if (!step) break;
+    state = step.state;
+  }
+  const winner = checkWinCondition(state);
+  if (winner) return winner === me ? 1000 : -1000;
+  return standing(state, me) * 3 - replyRisk(state) * 3.6;
 }
