@@ -3,8 +3,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import type { PrimaryAction } from './renderer';
 import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
-import { getValidMoves, getValidGroupMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, chargeApproach, planRides, previewAttack, formSquare, squareFormers } from './actions';
+import { getValidMoves, getValidAttacks, canDeploy } from './rules';
+import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -39,6 +39,8 @@ import { setupRankedMenu } from './ranked-ui';
 import { rankedBattleNote, RankedError, rankedRequest } from './ranked';
 import type { RankedBattleView } from './ranked';
 import { coachGuidance, passEnemyTurn, TUTORIAL } from './tutorial';
+import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
+import type { AssaultPlan } from './assault-plan';
 
 let hoveredScenario: number | null = null;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -148,10 +150,6 @@ function inputLocked(): boolean {
     || (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat);
 }
 
-function samePos(a: Position, b: Position): boolean {
-  return a.col === b.col && a.row === b.row;
-}
-
 function clearSelection() {
   plannedMove = null; movePreview = null;
   plannedTarget = null;
@@ -167,113 +165,17 @@ function clearSelection() {
 }
 
 function recalcMoves(): void {
-  if (selectedUnitIds.length === 0 || selectedSquares.length === 0) {
-    validMoves = [];
-    return;
-  }
-  if (selectedUnitIds.length === 1) {
-    const onlyId = selectedUnitIds[0]!;
-    const onlySq = selectedSquares[0]!;
-    const onlyUnit = getSquare(state, onlySq)?.units.find(u => u.id === onlyId);
-    validMoves = onlyUnit ? getValidMoves(state, onlyUnit, onlySq) : [];
-    return;
-  }
-  // Multi-unit: only if all from same square
-  if (selectedSquares.length !== 1) {
-    validMoves = [];
-    return;
-  }
-  const sq = getSquare(state, selectedSquares[0]!);
-  if (!sq) { validMoves = []; return; }
-  const units = selectedUnitIds.map(id => sq.units.find(u => u.id === id)).filter((u): u is typeof sq.units[number] => !!u);
-  if (units.length !== selectedUnitIds.length) { validMoves = []; return; }
-  validMoves = getValidGroupMoves(state, units, selectedSquares[0]!);
+  validMoves = selectionMoves(state, selectedUnitIds, selectedSquares);
 }
 
 function recalcAttacks(): void {
-  chargeTargets = [];
-  assaultCandidates = plannedTarget ? candidatesFor(plannedTarget) : [];
-  if (selectedUnitIds.length === 0) { validAttacks = []; return; }
-
-  if (state.actionPoints <= 0) { validAttacks = []; return; }
-  // Union: only eligible units participate in the selected target’s attack.
-  // Each unit is checked against the square it's actually on
-  let result: Position[] | null = null;
-  for (const uid of selectedUnitIds) {
-    // Find which square this unit is on
-    const unitSq = selectedSquares.find(sq => {
-      const square = getSquare(state, sq);
-      return square?.units.some(u => u.id === uid);
-    });
-    if (!unitSq) continue;
-
-    const targets = getValidAttacks(state, unitSq, uid);
-    if (result === null) {
-      result = [...targets];
-    } else {
-      result.push(...targets.filter(t => !result!.some(r => samePos(r, t))));
-    }
-  }
-  validAttacks = result ?? [];
-  chargeTargets = state.grid.flat().map(sq => sq.position).filter(pos =>
-    !validAttacks.some(a => samePos(a, pos)) && !!planAssault(pos)?.rides.length);
+  assaultCandidates = plannedTarget ? candidatesFor(state, plannedTarget) : [];
+  ({ attacks: validAttacks, charges: chargeTargets } = selectionTargets(state, selectedUnitIds, selectedSquares));
 }
 
-interface AssaultPlan { state: GameState; squares: Position[]; ids: string[]; rides: Ride[] }
-
-let planCache: { state: GameState; selection: string; plans: Map<string, AssaultPlan | null> } | null = null;
-
-/** How the selected regiments would attack `target` with one order. Regiments already in range
- *  attack from where they stand; selected cavalry from any square may first ride one square to join. */
+/** How the current selection would attack `target` with one order. */
 function planAssault(target: Position): AssaultPlan | null {
-  // Previews, highlights, and the Launch button all ask for the same plans; reuse them until something changes.
-  const selection = `${selectedUnitIds.join()}|${selectedSquares.map(coordinate).join()}`;
-  if (planCache?.state !== state || planCache.selection !== selection) planCache = { state, selection, plans: new Map() };
-  const key = coordinate(target);
-  if (!planCache.plans.has(key)) planCache.plans.set(key, computeAssault(target));
-  return planCache.plans.get(key)!;
-}
-
-function computeAssault(target: Position): AssaultPlan | null {
-  if (state.actionPoints <= 0 || !getSquare(state, target)?.units.some(u => u.owner !== state.currentPlayer)) return null;
-  const located = selectedUnitIds.flatMap(id => {
-    const pos = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
-    return pos ? [{ id, pos }] : [];
-  });
-  const inRange = located.filter(e => getValidAttacks(state, e.pos, e.id).some(t => samePos(t, target)));
-  const squares = inRange.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i);
-  const ids = inRange.map(e => e.id);
-  const direct: AssaultPlan | null = ids.length ? { state, squares, ids, rides: [] } : null;
-  const riders = located.filter(e => !inRange.includes(e) && getSquare(state, e.pos)?.units.find(u => u.id === e.id)?.type === 'cavalry');
-  const groups = riders.map(e => e.pos).filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i)
-    .map(from => ({ from, ids: riders.filter(e => samePos(e.pos, from)).map(e => e.id) }));
-  const ridden = groups.length ? planRides(state, groups, target, { squares, ids }, true) : null;
-  if (!ridden) return direct;
-  // Riding only pays off when it adds damage; otherwise the cavalry stay free for other orders.
-  if (direct && previewAttack(ridden.moved, ridden.squares, target, ridden.ids).damagePoints <= previewAttack(state, squares, target, ids).damagePoints) return direct;
-  return { state: ridden.moved, squares: ridden.squares, ids: ridden.ids, rides: ridden.rides };
-}
-
-/** Why selected regiments take no part in the planned assault; they stay selected for other orders. */
-function excludedFromAssault(target: Position, plan: AssaultPlan | null): string[] {
-  return selectedUnitIds.filter(id => !plan?.ids.includes(id)).flatMap(id => {
-    const pos = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
-    const unit = pos && getSquare(state, pos)!.units.find(u => u.id === id);
-    if (!pos || !unit) return [];
-    // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
-    const reason = chargeApproach(state, [id], pos, target)
-      ? plan?.rides.length ? 'its ride adds no damage, or its approach tile is taken' : 'riding in adds no damage to this attack'
-      : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
-    return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
-  });
-}
-
-/** Ready regiments that could attack `target` this order, directly or by riding one square first. */
-function candidatesFor(target: Position): string[] {
-  if (state.actionPoints <= 0) return [];
-  return state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer && (
-    getValidAttacks(state, sq.position, u.id).some(t => samePos(t, target)) ||
-    !!chargeApproach(state, [u.id], sq.position, target))).map(u => u.id));
+  return planSelectionAssault(state, selectedUnitIds, selectedSquares, target);
 }
 
 function computeSquarePreviews(): void {
@@ -316,7 +218,7 @@ function computeSquarePreviews(): void {
       tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] }, 'pin');
   } else if (plannedTarget) {
     const plan = planAssault(plannedTarget);
-    const excluded = excludedFromAssault(plannedTarget, plan);
+    const excluded = excludedFromAssault(state, selectedUnitIds, selectedSquares, plannedTarget, plan);
     if (!plan) {
       const count = assaultCandidates.filter(id => !selectedUnitIds.includes(id)).length;
       setFeedback({ title: `Target ${coordinate(plannedTarget)} · ${selectedUnitIds.length ? 'selection cannot attack' : 'choose attackers'}`,
