@@ -179,12 +179,14 @@ export function computeSquarePreviews(): void {
           + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or the attack button below.`
           : 'No other ready regiment can reach this target.'),
         reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
-          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] }, 'pin');
+          'Cavalry and warriors one move away can join: they move one tile and attack in the same order.'], tags: [`${count} can join`, '1 attack order'] }, 'pin');
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
       const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
-      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 attack order`,
-        reasons: [`Cavalry ride one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      // Warriors on foot advance and strike; any cavalry among the movers ride and charge.
+      const onFoot = plan.rides.every(r => r.ids.every(id => getSquare(state, r.from)?.units.find(u => u.id === id)?.type === 'warriors'));
+      const withRide = plan.rides.length ? { ...feedback, title: `${onFoot ? 'Advance' : 'Ride'} to ${vias} and ${onFoot ? 'strike' : 'charge'} ${coordinate(plannedTarget)} · 1 attack order`,
+        reasons: [`${onFoot ? 'Warriors advance' : 'Cavalry ride'} one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: [onFoot ? 'Move + strike' : 'Move + charge', ...feedback.tags] } : feedback;
       setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide, 'pin');
     }
   } else if (selectedUnitIds.length) {

@@ -3,7 +3,7 @@ import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Uni
 import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
-import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
+import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
 
 function mapGrid(
@@ -416,7 +416,8 @@ const distance = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.ab
 /** One-square approaches for a cavalry formation that end next to the target. */
 function rideOptions(state: GameState, ids: string[], from: Position, target: Position): Ride[] {
   const units = ids.map(id => getSquare(state, from)?.units.find(u => u.id === id));
-  if (!units.length || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return [];
+  // Cavalry and Native warriors may both move one square and still attack.
+  if (!units.length || units.some(u => !u || !isFast(u) || u.owner !== state.currentPlayer)) return [];
   const destinations = units.length === 1 ? getValidMoves(state, units[0]!, from) : getValidGroupMoves(state, units as Unit[], from);
   return destinations.filter(via => distance(via, from) === 1 && distance(via, target) === 1).map(via => ({ ids, from, via }));
 }

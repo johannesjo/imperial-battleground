@@ -3,12 +3,13 @@ import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveUnit, mov
 import { computerStep } from '../ai';
 import { BRAVE_ID_PREFIX, defenceOrder, isBrave } from '../combat';
 import { assaultFeedback, unitName } from '../feedback';
+import { candidatesFor, planAssault } from '../assault-plan';
 import { volleyTime } from '../art';
 import { isFairInitialState } from '../online-core';
 import { BattleRecording, replayBattle } from '../commands';
 import { createDeploymentState, placeDeployment, quickDeployment } from '../deployment';
 import { createInitialState, createUnit, getSquare } from '../game-state';
-import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_ARMIES, hordeSpoils, startHorde } from '../horde';
+import { chooseHordeRoute, chooseHordeRoutes, dailySeed, hordeRandom, completeHordeWave, createHordeBattle, HORDE_ARMIES, hordeSpoils, startHorde } from '../horde';
 import { getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
 import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain } from '../terrain';
 import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY, SCENARIOS, assaultVerb } from '../types';
@@ -67,6 +68,18 @@ describe('Native warriors', () => {
     const forecast = assaultFeedback(state, [{ col: 1, row: 1 }], { col: 1, row: 2 }, [brave.id]);
     expect(forecast.reasons.some(r => r.startsWith('Mounted braves:'))).toBe(true);
     expect(forecast.reasons.some(r => r.startsWith('Defence order: musketeers → warriors → cavalry'))).toBe(true);
+  });
+
+  test('warriors two tiles away are planned to move one and strike in the same order', () => {
+    const warriors = createUnit('warriors', 1, 3);
+    const state = { ...field([[0, 0, warriors], [0, 2, createUnit('infantry', 2, 2)]], [[0, 1, 'woods']]), actionPoints: 2 };
+    const plan = planAssault(state, [warriors.id], [{ col: 0, row: 0 }], { col: 0, row: 2 });
+    expect(plan?.rides).toHaveLength(1);
+    expect(plan!.ids).toEqual([warriors.id]);
+    // From the wooded approach the strike is an ambush.
+    expect(plan!.rides[0]!.via).toEqual({ col: 0, row: 1 });
+    expect(previewAttack(plan!.state, plan!.squares, { col: 0, row: 2 }, plan!.ids).pools[0]!.modifiers).toContain(`ambush +${AMBUSH_POWER}`);
+    expect(candidatesFor(state, { col: 0, row: 2 })).toContain(warriors.id);
   });
 
   test('online guests reject a starting state that smuggles in mounted braves', () => {
@@ -136,6 +149,16 @@ describe('Native War Party in Horde', () => {
       .toEqual([['plain', 'plain', 'hill'], ['woods', 'woods', 'plain'], ['plain', 'plain', 'woods'], ['hill', 'plain', 'plain']]);
     // Already wooded flanks are kept, and the next free flanks are wooded instead.
     expect(frontierTerrain(CLASSIC_TERRAIN).slice(1, 3)).toEqual([['woods', 'plain', 'woods'], ['woods', 'plain', 'woods']]);
+  });
+
+  test('a daily seed offers exactly these routes (update deliberately: players on one day must share them)', () => {
+    // Recorded when the War Party joined the Horde armies. Any new army, or a change to how routes or
+    // their ground are drawn, changes this; ship it as a deliberate change to Daily March offers.
+    const run = startHorde(undefined, { commander: 'drillmaster', seed: dailySeed('2026-10-10') });
+    const offers = Array.from({ length: 9 }, (_, i) => chooseHordeRoutes({ ...run, wave: i + 2 }, hordeRandom({ ...run, wave: i + 2 }, 'routes'))
+      .map(plan => plan.army + (plan.forced ? '!' : '')));
+    expect(offers).toEqual([['columns', 'woods'], ['siege', 'columns'], ['woods', 'battery!'], ['battery', 'woods!'], ['woods', 'battery'],
+      ['woods', 'natives'], ['columns', 'cavalry!'], ['woods', 'columns'], ['cavalry!', 'battery!']]);
   });
 
   test('routes to the war party are drawn on frontier ground', () => {
