@@ -2,6 +2,8 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { unlink } from 'node:fs/promises';
 import { RULES_VERSION } from '../types';
+import { rankedBotDeployment, rankedBotTurn, rankedInitialState, refereeTurn } from '../ranked-referee';
+import { battleStart, verifyFormation } from '../online-core';
 
 let handle: (req: Request) => Promise<Response>;
 const user = { id: '11111111-1111-1111-1111-111111111111', is_anonymous: false, identities: [{ provider: 'google' }] };
@@ -13,7 +15,7 @@ const db = {
   from: (table: string) => {
     const query = Object.assign(Promise.resolve(fixtures[table]), {
       select: () => query, eq: () => query, maybeSingle: () => query, single: () => query,
-      order: () => query, or: () => query, limit: () => query, gt: () => query, is: () => query,
+      order: () => query, or: () => query, limit: () => query, gt: () => query, is: () => query, lt: () => query, range: () => query,
       update: (values: Record<string, unknown>) => { calls.push({ update: table, values }); return query; }, in: () => query,
     });
     return query;
@@ -51,6 +53,7 @@ beforeEach(() => {
     ib_deployments: { data: [], error: null },
     ib_turns: { data: { player: user.id, commands: [{ to: { row: 1, col: 1 }, type: 'move', ids: ['unit'] }], fingerprint: '12345678' }, error: null },
     ib_ranked_profiles: { data: null, error: null },
+    ib_ranked_bots: { data: null, error: null },
   };
   globalThis.fetch = originalFetch;
 });
@@ -141,7 +144,8 @@ test('Edge serves ladder read models for the signed-in player only', async () =>
   fixtures['rpc:ib_ranked_overview'] = { data: overview, error: null };
   const me = await request({ action: 'me', actor: 'someone-else' });
   expect(await me.json()).toEqual(overview);
-  expect(calls).toEqual([{ actor: user.id }]);
+  // Seating AI commanders first, then the caller's own overview.
+  expect(calls).toEqual([{}, { actor: user.id }]);
   calls.length = 0;
   fixtures['rpc:ib_ranked_leaderboard'] = { data: { players: [], you: null }, error: null };
   expect(await (await request({ action: 'leaderboard' })).json()).toEqual({ players: [], you: null });
@@ -164,7 +168,7 @@ test('Edge battle view validates the invite and refuses non-participants', async
 test('Edge tells clients on another rules version to update; reads work on any version', async () => {
   const turn = { action: 'turn', id: 'ranked', index: 1, turn: { seat: 2, commands: [{ type: 'endTurn' }], fingerprint: '12345678' } };
   for (const rules of [RULES_VERSION - 1, RULES_VERSION + 1]) {
-    for (const action of ['create', 'join', 'commit', 'reveal', 'turn']) {
+    for (const action of ['matchmake', 'join', 'commit', 'reveal', 'turn']) {
       const res = await request({ ...turn, action, scenario: 0, rules });
       expect(res.status).toBe(426);
       expect((await res.json()).error).toContain('update the app');
@@ -177,7 +181,25 @@ test('Edge tells clients on another rules version to update; reads work on any v
   expect((await request({ action: 'leaderboard', rules: undefined })).status).toBe(200);
 });
 
-test('Edge replaces a reused unjoined room from other rules with a fresh one', async () => {
+test('Edge refuses ranked invites and taking a seat by code, from any app version', async () => {
+  for (const rules of [RULES_VERSION, RULES_VERSION - 1]) {
+    const res = await request({ action: 'create', scenario: 0, rules });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain('random opponents');
+  }
+  fixtures.ib_matches = { data: { ...match, host_player: 'host', guest_player: null, status: 'open', matchmaking: true }, error: null };
+  expect((await request({ action: 'join', id: 'ranked' })).status).toBe(403);
+  // Even on other rules a stranger cannot void someone else's waiting battle.
+  fixtures.ib_matches = { data: { ...match, host_player: 'host', guest_player: null, status: 'open', initial_state: { rules: RULES_VERSION + 1 } }, error: null };
+  expect((await request({ action: 'join', id: 'ranked' })).status).toBe(403);
+  expect(calls).toHaveLength(0);
+  // Players still reopen their own battles.
+  fixtures.ib_matches = { data: match, error: null };
+  expect((await request({ action: 'join', id: 'ranked' })).status).toBe(200);
+  expect(calls.at(-1)).toMatchObject({ op: 'join', actor: user.id });
+});
+
+test('Edge replaces a reused waiting battle from other rules with a fresh one', async () => {
   let created = 0;
   const rpc = db.rpc;
   db.rpc = async (_name: string, args: Record<string, unknown>) => {
@@ -186,7 +208,7 @@ test('Edge replaces a reused unjoined room from other rules with a fresh one', a
     return { data: { ...match, id: `room0${created}`, status: 'open', initial_state: { rules: created === 1 ? RULES_VERSION + 1 : RULES_VERSION } }, error: null };
   };
   try {
-    const res = await request({ action: 'create', scenario: 0 });
+    const res = await request({ action: 'matchmake' });
     expect(res.status).toBe(200);
     expect((await res.json()).match.id).toBe('room02');
     expect(calls.filter(c => c.update)).toEqual([{ update: 'ib_matches', values: { status: 'abandoned' } }]);
@@ -235,4 +257,54 @@ test('Edge cancel withdraws only the host\'s own room, never through a rated res
   fixtures.ib_matches = { data: { ...match, host_player: 'host', guest_player: user.id }, error: null };
   expect((await request({ action: 'cancel', id: 'ranked' })).status).toBe(400);
   expect(calls).toEqual([]);
+});
+
+const bot = '00000000-0000-4000-8000-00000000a102';
+const botSeat = { player: bot, difficulty: 'veteran' };
+const seed = (digit: string) => `${'cd'.repeat(16)}${digit}${'0'.repeat(31)}`;
+const mutations = () => calls.filter(c => c.op) as Array<{ op: string; actor: string; m_id: string; payload: Record<string, unknown> }>;
+
+test('Edge AI commander deploys once its opponent has committed, with a secret but repeatable commitment', async () => {
+  const initial = rankedInitialState(0);
+  fixtures.ib_matches = { data: { ...match, guest_player: bot, turn_count: 0, initial_state: initial }, error: null };
+  fixtures.ib_ranked_bots = { data: botSeat, error: null };
+  // Nobody has committed yet: the AI waits, so its formation can never inform the player's.
+  fixtures.ib_deployments = { data: [], error: null };
+  fixtures['rpc:ib_ranked_match_view'] = { data: { seat: 1, status: 'active', opponent: { display_name: 'Old Guard (AI)', bot: true } }, error: null };
+  await request({ action: 'match', id: 'ranked' });
+  expect(mutations()).toHaveLength(0);
+  fixtures.ib_deployments = { data: [{ seat: 1, player: user.id, commit_hash: 'a'.repeat(64), formation: null }], error: null };
+  expect((await request({ action: 'commit', id: 'ranked', seat: 1, commitHash: 'a'.repeat(64) })).status).toBe(200);
+  const [own, commit, reveal] = mutations();
+  expect(own).toMatchObject({ op: 'commit', actor: user.id });
+  expect(commit).toMatchObject({ op: 'commit', actor: bot, m_id: 'ranked', payload: { seat: 2 } });
+  expect(reveal).toMatchObject({ op: 'reveal', actor: bot, m_id: 'ranked' });
+  expect(await verifyFormation(reveal!.payload.formation, reveal!.payload.salt, commit!.payload.commitHash as string)).toBe(true);
+  // A retry after the commitment landed reveals the same formation without committing again.
+  calls.length = 0;
+  fixtures.ib_deployments = { data: [{ seat: 1, commit_hash: 'a'.repeat(64), formation: null }, { seat: 2, commit_hash: commit!.payload.commitHash, formation: null }], error: null };
+  await request({ action: 'match', id: 'ranked' });
+  expect(mutations()).toEqual([reveal!]);
+});
+
+test('Edge AI commander answers a turn with one the referee accepts', async () => {
+  const initial = rankedInitialState(1);
+  const blue = (await rankedBotDeployment(initial, 1, seed('0'))).formation;
+  const red = (await rankedBotDeployment(initial, 2, seed('1'))).formation;
+  const opening = rankedBotTurn(battleStart(initial, blue, red), 'recruit');
+  fixtures.ib_matches = { data: { ...match, guest_player: bot, turn_count: 1, initial_state: initial }, error: null };
+  fixtures.ib_ranked_bots = { data: botSeat, error: null };
+  fixtures.ib_deployments = { data: [{ seat: 1, formation: blue }, { seat: 2, formation: red }], error: null };
+  fixtures.ib_turns = { data: [opening], error: null };
+  fixtures['rpc:ib_ranked_match_view'] = { data: { seat: 1, status: 'active', opponent: { display_name: 'Old Guard (AI)', bot: true } }, error: null };
+  await request({ action: 'match', id: 'ranked' });
+  const [turn] = mutations();
+  expect(turn).toMatchObject({ op: 'turn', actor: bot, m_id: 'ranked', payload: { index: 1 } });
+  const answer = { seat: 2 as const, commands: turn!.payload.commands as never, fingerprint: turn!.payload.fingerprint as string };
+  expect(turn!.payload.winner).toBe(refereeTurn(initial, blue, red, [opening], answer).winner);
+  // Not its move: nothing happens.
+  calls.length = 0;
+  fixtures.ib_matches = { data: { ...match, guest_player: bot, turn_count: 2, initial_state: initial }, error: null };
+  await request({ action: 'match', id: 'ranked' });
+  expect(mutations()).toHaveLength(0);
 });
