@@ -6,6 +6,7 @@ import type { BattleCommand } from './commands';
 import { getHomeRow } from './game-state';
 import { createDeploymentState, placeDeployment, readyDeployment, resetDeployment } from './deployment';
 import { SCENARIOS } from './types';
+import { BRAVE_ID_PREFIX } from './combat';
 import type { AttackResult, GameState, Player, Unit } from './types';
 
 export type { BattleCommand };
@@ -48,7 +49,8 @@ export function isFairInitialState(state: unknown, scenario: number): state is G
     const same = shape(candidate) === shape(reference);
     const count = candidate.p1Reserve.length + candidate.p2Reserve.length;
     ids.clear(); shape(candidate);
-    return same && ids.size === count && [...ids].every(id => id.length > 0 && id.length <= 100);
+    // Mounted braves are marked by id and are Horde-only; a host must not smuggle them in.
+    return same && ids.size === count && [...ids].every(id => id.length > 0 && id.length <= 100 && !id.startsWith(BRAVE_ID_PREFIX));
   } catch { return false; }
 }
 

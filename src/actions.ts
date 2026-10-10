@@ -1,9 +1,9 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
-import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
+import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
 
 function mapGrid(
@@ -239,7 +239,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
   const terrainNotes: string[] = cover ? [`${targetTerrain === 'farmhouse' ? 'Farmhouse' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
   if (targetTerrain === 'farmhouse') terrainNotes.push('Garrisoned musketeers never fall back from a farmhouse.');
-  const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number; modifiers: string[] }> = [];
+  const pools: Array<{ unitId: string; type: Unit['type']; brave?: true; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
@@ -264,6 +264,11 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
         } else if (charging) modifiers.push(targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
         if (square) { unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER); modifiers.push(`square −${SQUARE_CAVALRY_COVER}`); }
+      } else if (unit.type === 'warriors') {
+        // Warriors strike hardest from cover and struggle against volleys in the open.
+        const ambush = getSquare(state, { col: col!, row: row! })?.terrain === 'woods';
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, unitPower + (ambush ? AMBUSH_POWER : -OPEN_GROUND_PENALTY)));
+        modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
       if (cover) modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
@@ -272,7 +277,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
         unitPower += training;
         modifiers.push(`Horde rank & upgrades +${training}`);
       }
-      pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
+      pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true as const } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
   if (square && allAttackers.some(u => u.type === 'cavalry')) roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
@@ -280,6 +285,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
+  if (pools.some(p => p.modifiers.includes(`ambush +${AMBUSH_POWER}`))) roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
+  if (pools.some(p => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`))) roleNotes.push(`Open ground: warriors attacking from outside woods deal ${OPEN_GROUND_PENALTY} less damage per figure.`);
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const holds = (u: Unit) => isElite(u) || (targetTerrain === 'farmhouse' && u.type === 'infantry');
   const steady = defenders.filter(holds).length;
@@ -409,7 +416,8 @@ const distance = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.ab
 /** One-square approaches for a cavalry formation that end next to the target. */
 function rideOptions(state: GameState, ids: string[], from: Position, target: Position): Ride[] {
   const units = ids.map(id => getSquare(state, from)?.units.find(u => u.id === id));
-  if (!units.length || units.some(u => !u || u.type !== 'cavalry' || u.owner !== state.currentPlayer)) return [];
+  // Cavalry and Native warriors may both move one square and still attack.
+  if (!units.length || units.some(u => !u || !isFast(u) || u.owner !== state.currentPlayer)) return [];
   const destinations = units.length === 1 ? getValidMoves(state, units[0]!, from) : getValidGroupMoves(state, units as Unit[], from);
   return destinations.filter(via => distance(via, from) === 1 && distance(via, target) === 1).map(via => ({ ids, from, via }));
 }

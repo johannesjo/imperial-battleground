@@ -1,14 +1,14 @@
 import { createDeploymentState } from './deployment';
-import { CLASSIC_TERRAIN, randomTerrain, withTerrain, type TerrainMap } from './terrain';
+import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
-import { GUARD_ID_PREFIX } from './combat';
+import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
 import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
 
 export interface HordeRun {
   readonly wave: number;
   readonly army: Unit[];
-  readonly buffs: { power: Record<UnitType, number>; figures: number; orders?: number; guard?: boolean; barrage?: boolean; canister?: boolean };
+  readonly buffs: { power: Partial<Record<UnitType, number>>; figures: number; orders?: number; guard?: boolean; barrage?: boolean; canister?: boolean };
   /** The battle chosen for the current wave. */
   readonly plan?: HordePlan;
   /** The general chosen at the start of the run; runs without one keep the classic army and spoils. */
@@ -131,7 +131,7 @@ export function chooseHordeCommanders(seed?: number): HordeCommander[] {
   return shuffled(Object.values(HORDE_COMMANDERS), hordeRandom({ seed, wave: 0 }, 'start')).slice(0, COMMANDER_CHOICES);
 }
 
-export type HordeArmyId = 'line' | 'cavalry' | 'battery' | 'columns' | 'siege' | 'raiders' | 'woods';
+export type HordeArmyId = 'line' | 'cavalry' | 'battery' | 'columns' | 'siege' | 'raiders' | 'woods' | 'natives';
 
 export interface HordeArmy {
   readonly id: HordeArmyId;
@@ -146,6 +146,10 @@ export interface HordeArmy {
   readonly canister?: boolean;
   readonly openingOrders?: number;
   readonly dugIn?: boolean;
+  /** Fought on wooded frontier ground instead of an open field. */
+  readonly frontier?: boolean;
+  /** Its cavalry are mounted braves: never pinned by an enemy line. */
+  readonly braves?: boolean;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
@@ -164,6 +168,8 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
     pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', openingOrders: OPENING_BARRAGE_ORDERS },
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
     pattern: ['infantry', 'infantry', 'artillery', 'infantry', 'cavalry'], experience: 1, dugIn: true },
+  natives: { id: 'natives', title: 'Native War Party', description: 'Warbands ambush from woods, never pinned.',
+    pattern: ['warriors', 'warriors', 'cavalry', 'warriors'], captured: 'warriors', frontier: true, braves: true },
 };
 
 /** A dug-in army fights from woods across its whole home row; the rest of the field is unchanged. */
@@ -213,9 +219,9 @@ const replacementCount = (run: HordeRun) => run.commander && HORDE_COMMANDERS[ru
 const fallbackType = (run: HordeRun): UnitType => (run.commander && HORDE_COMMANDERS[run.commander].fallback) ?? 'infantry';
 const conscriptCount = (run: HordeRun) => (run.commander && HORDE_COMMANDERS[run.commander].conscripts) ?? 0;
 
-const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun' };
+const REGIMENT_NAMES: Record<UnitType, string> = { infantry: 'musketeer regiment', cavalry: 'cavalry regiment', artillery: 'field gun', warriors: 'native warband' };
 /** Each type as a body of troops, for the replacements fallback. */
-const TROOP_NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'field guns' };
+const TROOP_NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'field guns', warriors: 'native warriors' };
 export const regimentCount = (type: UnitType, count: number) => `${count} ${REGIMENT_NAMES[type]}${count === 1 ? '' : 's'}`;
 
 /** Everything a victory in the plan's battle brings, as plain gains so two routes compare at a glance.
@@ -227,7 +233,7 @@ export function hordeSpoils(run: HordeRun, plan: HordePlan): string[] {
   const fallback = TROOP_NAMES[fallbackType(run)];
   const replacements = !recruits ? [] : recruits === 1 ? [`+1 replacement (your first loss, else ${fallback})`] : [`+${recruits} replacements (your first losses, else ${fallback})`];
   return [...replacements, ...conscripts ? [`+${conscripts} one-figure conscript${conscripts === 1 ? '' : 's'}`] : [],
-    ...captured ? [`+1 captured ${REGIMENT_NAMES[captured]}`] : [], xp];
+    ...captured ? [`+1 ${captured === 'warriors' ? 'allied' : 'captured'} ${REGIMENT_NAMES[captured]}`] : [], xp];
 }
 
 export interface HordeCard {
@@ -259,7 +265,7 @@ const taken = (run: HordeRun, id: string) => isDoctrine(id) && !!run.buffs[id];
 
 function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   const maxLevel = Math.min(5, level + run.buffs.figures);
-  return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] };
+  return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] ?? 0 };
 }
 
 /** Healed back to full strength and ready for the next battle. */
@@ -295,7 +301,7 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
   // The ground is drawn the same way for every army, so a dug-in army never shifts later draws.
   const ground = (army: HordeArmyId) => {
     const terrain = randomTerrain({ symmetric: false }, random);
-    return HORDE_ARMIES[army].dugIn ? dugInTerrain(terrain) : terrain;
+    return HORDE_ARMIES[army].dugIn ? dugInTerrain(terrain) : HORDE_ARMIES[army].frontier ? frontierTerrain(terrain) : terrain;
   };
   return [
     { army: first, terrain: ground(first), ...march(isFinalWave(run)),
@@ -337,7 +343,7 @@ export function createHordeBattle(run: HordeRun): GameState {
     p2Reserve: state.p2Reserve.map((unit, i) => {
       const raider = marshal === 'raider' && unit.type === 'cavalry', level = raider ? Math.min(5, unit.level + 1) : unit.level;
       const experience = marshal === 'colonel' && i < COLONEL_ELITES ? ELITE_XP : isFinalWave(run) ? VETERAN_XP : undefined;
-      return { ...unit, level, maxLevel: level,
+      return { ...unit, ...enemy.braves && unit.type === 'cavalry' ? { id: `${BRAVE_ID_PREFIX}${unit.id}` } : {}, level, maxLevel: level,
         powerBonus: Math.floor((run.wave - 1) / 2) + (raider || (marshal === 'gunner' && unit.type === 'artillery') ? MARSHAL_POWER : 0),
         ...(experience ? { experience } : {}) };
     }) };
@@ -414,7 +420,7 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   const buffs = { ...run.buffs, power: { ...run.buffs.power }, orders: run.buffs.orders ?? 0, guard: run.buffs.guard ?? false };
   const type = (['infantry', 'cavalry', 'artillery'] as const).find(type => id === `${type}-power`);
   if (type) {
-    buffs.power[type] += CARD_POWER;
+    buffs.power[type] = (buffs.power[type] ?? 0) + CARD_POWER;
     army = army.map(unit => unit.type === type ? { ...unit, powerBonus: (unit.powerBonus ?? 0) + CARD_POWER } : unit);
   } else if (isDoctrine(id)) {
     buffs[id] = true;

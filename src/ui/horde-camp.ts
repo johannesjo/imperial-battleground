@@ -203,7 +203,7 @@ function showHordeCamp() {
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
-  const recruited = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
+  const recruited = (['infantry', 'warriors', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
     .filter(([, count]) => count).map(([type, count]) => `+${regimentCount(type, count)}`).join(' · ');
   document.getElementById('horde-summary')!.textContent = `${horde.commander ? `${commanderTitle(horde)} · ` : ''}Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {

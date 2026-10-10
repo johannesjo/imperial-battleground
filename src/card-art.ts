@@ -91,5 +91,6 @@ export function upgradeArt(id: string): HTMLCanvasElement | undefined {
 /** The enemy army waiting at the end of a route, in red. */
 export function enemyArt(army: HordeArmyId): HTMLCanvasElement {
   const pattern = HORDE_ARMIES[army].pattern;
-  return paint({ owner: 2, regiments: pattern.slice(0, 3).map(type => ({ type })) });
+  const native = HORDE_ARMIES[army].braves;
+  return paint({ owner: 2, regiments: pattern.slice(0, 3).map(type => ({ type, ...native && type === 'cavalry' ? { flair: 'native' as const } : {} })) });
 }

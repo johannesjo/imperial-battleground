@@ -46,10 +46,10 @@ export function getArtilleryPower(distance: number): number {
   return ARTILLERY_POWER[distance] ?? 0;
 }
 
-/** Stable formation order: musketeers screen cavalry, and both screen guns.
+/** Stable formation order: musketeers, then warriors, then cavalry screen guns.
  * Within a type, the order in the square (arrival order) breaks ties. */
 export function defenceOrder(units: readonly Unit[]): Unit[] {
-  const rank = { infantry: 0, cavalry: 1, artillery: 2 };
+  const rank = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
   return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
 }
 
@@ -65,6 +65,13 @@ export const isElite = (unit: Unit) => (unit.experience ?? 0) >= ELITE_XP;
 /** Guard regiments are marked by their id, so saves and replays need no new field. */
 export const GUARD_ID_PREFIX = 'guard-';
 export const isGuard = (unit: Unit) => unit.id.startsWith(GUARD_ID_PREFIX);
+
+/** Mounted braves are Native cavalry, marked by their id like the Guard. Only the Horde War Party
+ *  fields them; online guests reject starting states that use the prefix. */
+export const BRAVE_ID_PREFIX = 'brave-';
+export const isBrave = (unit: Unit) => unit.type === 'cavalry' && unit.id.startsWith(BRAVE_ID_PREFIX);
+/** Native troops, warriors and mounted braves, are never pinned by an enemy line. */
+export const isNative = (unit: Unit) => unit.type === 'warriors' || isBrave(unit);
 
 export const remainingHealth = (unit: Unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 

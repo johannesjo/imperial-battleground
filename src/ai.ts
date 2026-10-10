@@ -72,7 +72,7 @@ function coordinationValue(state: GameState): number {
       const threatened = enemy.some(target => target.units.some(u => u.type !== 'artillery') && distance(target.position, sq.position) <= 2);
       value += screened ? (threatened ? 2 : 0.6) : threatened ? -1 : 0;
     }
-    if (sq.units.some(u => u.type === 'cavalry')) for (const target of enemy) {
+    if (sq.units.some(u => u.type === 'cavalry' || u.type === 'warriors')) for (const target of enemy) {
       if (distance(sq.position, target.position) !== 1) continue;
       const otherDirection = own.some(ally => ally !== sq && distance(ally.position, target.position) === 1
         && ally.units.some(u => u.type !== 'artillery'));
@@ -148,7 +148,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number): 
         const danger = enemiesNearby.reduce((sum, sq) => sum + sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), 0);
         const attackGain = state.actionPoints ? bestAttack(moved) - previousAttack : 0;
         const terrainValue = (pos: Position) => getSquare(state, pos)?.terrain === 'hill' && unit.type === 'artillery' ? 1.8
-          : getSquare(state, pos)?.terrain === 'woods' ? 0.4 : getSquare(state, pos)?.terrain === 'farmhouse' ? 0.7 : 0;
+          : getSquare(state, pos)?.terrain === 'woods' ? (unit.type === 'warriors' ? 1.5 : 0.4) : getSquare(state, pos)?.terrain === 'farmhouse' ? 0.7 : 0;
         const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) &&
           square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
