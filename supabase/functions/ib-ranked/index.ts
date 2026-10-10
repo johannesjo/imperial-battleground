@@ -89,8 +89,9 @@ async function botSeed(id: string) {
   const mac = await crypto.subtle.sign('HMAC', key, encode(`ib-ranked-bot|${id}`));
   return Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2, '0')).join('');
 }
-/** Make whatever move the AI commander in battle `id` owes. It deploys only once its opponent has
- *  committed, and reveals straight away: by then nothing it shows can change their formation. */
+/** Make whatever move the AI commander in battle `id` owes. It commits only once its opponent has
+ *  committed, and reveals only once they have revealed: its formation can never inform theirs, and
+ *  nobody can look at it first and then decline to reveal, letting a battle they'd lose lapse unrated. */
 async function playBot(id: string) {
   const m = await checked(db.from('ib_matches').select('*').eq('id', id).eq('ranked', true).maybeSingle());
   if (!m || m.status !== 'active' || !m.guest_player) return;
@@ -106,7 +107,7 @@ async function playBot(id: string) {
     const { formation, salt, commitHash } = await rankedBotDeployment(m.initial_state, seat, await botSeed(id));
     if (own && own.commit_hash !== commitHash) throw new Error(`AI commitment for ${id} cannot be revealed`);
     if (!own) await act('commit', { seat, commitHash });
-    await act('reveal', { formation, salt });
+    if (other.formation) await act('reveal', { formation, salt });
     return;
   }
   if (!other?.formation || m.turn_count % 2 !== seat - 1) return;
@@ -114,7 +115,7 @@ async function playBot(id: string) {
   const blue = deployments[0].formation, red = deployments[1].formation;
   const state = reconstructBattle(m.initial_state, blue, red, rows);
   if (state.phase !== 'playing') return;
-  const turn = rankedBotTurn(state, bot.difficulty);
+  const turn = rankedBotTurn(state, bot.difficulty, await botSeed(id));
   const after = refereeTurn(m.initial_state, blue, red, rows, turn);
   await act('turn', { index: m.turn_count, commands: turn.commands, fingerprint: turn.fingerprint, winner: after.winner });
 }
@@ -239,8 +240,8 @@ Deno.serve(async req => {
     }
     const match = await checked(db.rpc('ib_ranked_mutate', { op: body.action, actor: uid, m_id: body.id, payload }));
     if (body.action === 'turn' && match.turn_count <= body.index) throw new RequestError('Match expired before this turn was accepted', 409);
-    // The AI commander answers a commitment or a turn.
-    if (body.action === 'commit' || body.action === 'turn') await background(() => playBot(body.id));
+    // The AI commander answers a commitment, a reveal or a turn.
+    if (body.action === 'commit' || body.action === 'reveal' || body.action === 'turn') await background(() => playBot(body.id));
     return response({ match });
   } catch (error) {
     const status = error instanceof RequestError ? error.status : 400;

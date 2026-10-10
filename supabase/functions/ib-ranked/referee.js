@@ -829,17 +829,18 @@ function coordinationValue(state) {
   }
   return value;
 }
-function computerStep(state, difficulty = "veteran") {
-  return planStep(state, AI_PROFILES[difficulty]);
+var AI_VARIETY = 0.6;
+function computerStep(state, difficulty = "veteran", random) {
+  return planStep(state, AI_PROFILES[difficulty], random);
 }
-function planStep(state, profile) {
+function planStep(state, profile, random) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
   const sources = own.map((sq) => sq.position);
   const enemyHome = getHomeRow(state.currentPlayer === 1 ? 2 : 1);
   const candidates = [];
   const offer = (score, action) => {
-    candidates.push({ score, action });
+    candidates.push({ score: score + (random ? (random() - 0.5) * AI_VARIETY : 0), action });
   };
   const bestAttack = strongestAttack;
   const squareValue = (pos) => {
@@ -1242,6 +1243,18 @@ function readyDeployment(state) {
   };
 }
 
+// src/random.ts
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
 // src/online-core.ts
 function seatForTurn(index) {
   return index % 2 === 0 ? 1 : 2;
@@ -1348,13 +1361,19 @@ async function rankedBotDeployment(initial, seat, seed) {
   placeFormation(initial, seat, formation);
   return { formation, salt, commitHash: await hashFormation(formation, salt) };
 }
-function rankedBotTurn(state, difficulty) {
+function rankedBotTurn(state, difficulty, seed) {
+  if (!/^[0-9a-f]{41,}$/.test(seed))
+    throw new Error("Invalid bot seed");
+  let hash = 2166136261;
+  for (const char of `${seed.slice(33)}|${state.turnNumber}|${state.currentPlayer}`)
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  const random = seeded(hash);
   const seat = state.currentPlayer;
   const recording = new BattleRecording;
   let current = state;
   try {
     for (let i = 0;i < 40 && current.phase === "playing"; i++) {
-      const step = computerStep(current, difficulty);
+      const step = computerStep(current, difficulty, random);
       if (!step)
         break;
       const winner = step.state.winner ?? checkWinCondition(step.state);
