@@ -87,10 +87,13 @@ test('horde camp', async ({ page }) => {
   await expect(camp).toBeVisible();
   await expectScreen(page, 'horde-camp');
   await expect(camp).toBeInViewport({ ratio: 1 });
-  await expectUnobstructed(page.locator('#horde-cards > button').first());
-  const leave = page.locator('#horde-leave');
-  await leave.scrollIntoViewIfNeeded();
-  await expectUnobstructed(leave);
+  // The camp opens at its top: the heading must show, not be scrolled away by focusing the first card.
+  await expectUnobstructed(page.locator('#horde-title'));
+  // Cards and buttons below may need a scroll on short screens, but must be reachable and uncovered.
+  for (const control of [page.locator('#horde-cards > button').first(), page.locator('#horde-leave')]) {
+    await control.scrollIntoViewIfNeeded();
+    await expectUnobstructed(control);
+  }
 });
 
 test('rules dialog', async ({ page }) => {
