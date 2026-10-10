@@ -1279,15 +1279,25 @@ function scenarioLayout(rc: RenderContext, count: number) {
   const wide = rc.width >= 900 && rc.height >= 600;
   if (wide) {
     const gap = 22, cardW = Math.min(300, (rc.width - 120 - gap * (count - 1)) / count);
-    return { wide, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
+    return { wide, heading: true, cardW, cardH: 252, gap, x: (rc.width - count * cardW - (count - 1) * gap) / 2,
       startY: Math.max(130, (rc.height - 252) / 2 + 10) };
   }
-  // Landscape phones leave little height: slimmer cards keep all of them in view.
-  const compact = rc.height < 420;
-  const cardW = Math.min(440, rc.width - 36), cardH = compact ? 52 : rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = compact ? 8 : 12;
+  const cardW = Math.min(440, rc.width - 36);
+  if (rc.height < 420) {
+    // Landscape phones leave little height: slim cards, shrinking (to a still legible 44px) and closing up until all
+    // of them fit above the frame's bottom edge. The heading gives way only when even that is not enough.
+    const bottom = 14, minH = 44, stack = (cardH: number, gap: number) => count * cardH + (count - 1) * gap;
+    const heading = rc.height - bottom - 54 >= stack(minH, 4);
+    const top = heading ? 54 : 16, room = rc.height - bottom - top;
+    const gap = room >= stack(52, 8) ? 8 : room >= stack(minH, 6) ? 6 : 4;
+    const cardH = Math.max(minH, Math.min(52, Math.floor((room - (count - 1) * gap) / count))), totalH = stack(cardH, gap);
+    return { wide, heading, cardW, cardH, gap, x: (rc.width - cardW) / 2,
+      startY: Math.max(top, Math.min((rc.height - totalH) / 2 + 16, rc.height - bottom - totalH)) };
+  }
+  const cardH = rc.height < 520 ? 64 : rc.height < 600 ? 76 : 92, gap = 12;
   const totalH = count * cardH + (count - 1) * gap;
-  return { wide, cardW, cardH, gap, x: (rc.width - cardW) / 2,
-    startY: compact ? Math.max(54, (rc.height - totalH) / 2 + 16) : rc.height < 520 ? 84 : Math.max(104, (rc.height - totalH) / 2 + 20) };
+  return { wide, heading: true, cardW, cardH, gap, x: (rc.width - cardW) / 2,
+    startY: rc.height < 520 ? 84 : Math.max(104, (rc.height - totalH) / 2 + 20) };
 }
 
 export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scenario[], hovered: number | null = null): void {
@@ -1297,14 +1307,18 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
   const shade = ctx.createRadialGradient(width / 2, height * 0.46, 20, width / 2, height * 0.46, Math.max(width, height) * 0.7);
   shade.addColorStop(0, '#142620a0'); shade.addColorStop(0.55, '#101c1bdf'); shade.addColorStop(1, '#070f12fa');
   ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
-  const { wide, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
+  const { wide, heading, cardW, cardH, gap, x: originX, startY } = scenarioLayout(rc, scenarios.length);
   // A section heading rather than a logo: the title screen owns the branding.
   ctx.strokeStyle = '#d5bd7d30'; ctx.lineWidth = 1; ctx.strokeRect(12.5, 12.5, width - 25, height - 25);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const headingY = startY - (wide ? 44 : 38);
-  ctx.font = themeFont(wide ? 26 : width < 380 ? 18 : 21, 'bold');
-  drawTextWithShadow(ctx, 'Choose your battle', width / 2, headingY, '#eed6a1', '#081311', 2);
-  drawDecorativeLine(ctx, width / 2 - (wide ? 110 : 80), headingY + (wide ? 22 : 18), wide ? 220 : 160);
+  if (heading) {
+    const headingY = startY - (wide ? 44 : 38);
+    ctx.font = themeFont(wide ? 26 : width < 380 ? 18 : 21, 'bold');
+    drawTextWithShadow(ctx, 'Choose your battle', width / 2, headingY, '#eed6a1', '#081311', 2);
+    drawDecorativeLine(ctx, width / 2 - (wide ? 110 : 80), headingY + (wide ? 22 : 18), wide ? 220 : 160);
+  }
+  // Cards slimmer than 52px draw their two lines of text closer together.
+  const squeeze = Math.min(0, cardH - 52) / 8;
   scenarios.forEach((scenario, i) => {
     const x = originX + (wide ? i * (cardW + gap) : 0);
     const y = startY + (wide ? 0 : i * (cardH + gap));
@@ -1336,9 +1350,9 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
     } else {
       drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, Math.min(79, cardH * 1.25));
       ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
-      ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9, cardW - 128);
+      ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9 - 2 * squeeze, cardW - 128);
       ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
-      ctx.fillText(scenario.description, x + 96, y + cardH / 2 + 15, cardW - 125);
+      ctx.fillText(scenario.description, x + 96, y + cardH / 2 + 15 + 4 * squeeze, cardW - 125);
       ctx.fillStyle = '#cdb782'; ctx.font = themeFont(23); ctx.textAlign = 'right'; ctx.fillText('›', x + cardW - 16, y + cardH / 2);
     }
   });
