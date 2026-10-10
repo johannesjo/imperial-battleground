@@ -3,7 +3,7 @@ import { getReserve, getHomeRow, getSquare } from './game-state';
 import { getValidMoves } from './rules';
 import { armyName } from './feedback';
 import type { AttackResult, GameState, Player } from './types';
-import { troopRank } from './horde';
+import { troopRank } from './ranks';
 
 export function armyTotals(state: GameState, player: Player) {
   const field = state.grid.flat().flatMap(sq => sq.units).filter(u => u.owner === player);
