@@ -20,7 +20,7 @@ import type { RankedViewState } from '../ranked-view';
 import { activeAnimation, animationEnd, beginAnimation, clearOrders, clearSelection, computeSquarePreviews, handOverTurn, recording, recordingFailed, returnToMenu, setOpeningState, setState, startBattle, state } from '../battle-controller';
 import { battleSound, setPlayMode } from './menus';
 import { setFeedback } from './command-panel';
-import { closeCamp, dropHorde } from './horde-camp';
+import { clearHordeRun, closeCamp } from './horde-camp';
 import { closeCampaignMap, dropCampaign } from './campaign-map';
 import { draw } from './view';
 
@@ -46,6 +46,8 @@ interface OnlineSession {
   error: string | null;
   stop: () => void;
   ranked: RankedViewState;
+  /** The log as last seen, and since when: an AI opponent that stays quiet is asked again (see nudgeIdleBot). */
+  idle: { key: string; since: number };
 }
 export let online: OnlineSession | null = null;
 let rankedMenu: ReturnType<typeof setupRankedMenu>;
@@ -139,7 +141,7 @@ function showInvite() {
   if (!online) return;
   if (online.match.matchmaking) {
     showOnlineDialog('Searching for an opponent',
-      'Waiting for a random opponent. If no player joins within a minute or two, an AI commander takes their place. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked.');
+      'Waiting for a random opponent. If no player joins, an AI commander usually takes their place within a minute or two. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked.');
     stopSearchButton.textContent = 'Stop searching';
     stopSearchButton.hidden = false;
     return;
@@ -220,10 +222,10 @@ function enterOnline(match: MatchRecord, seat: Player) {
   leaveOnline();
   // A join that completes behind a Horde or campaign screen must not leave it blocking the battle.
   closeCamp(); closeCampaignMap();
-  dropHorde(); dropCampaign(); setPlayMode(match.ranked ? 'ranked' : 'online');
+  clearHordeRun(); dropCampaign(); setPlayMode(match.ranked ? 'ranked' : 'online');
   setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
-    ranked: emptyRankedView() };
+    ranked: emptyRankedView(), idle: { key: '', since: 0 } };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
@@ -251,12 +253,29 @@ function onSnapshot(snapshot: MatchSnapshot) {
   session.latest = snapshot;
   session.match = snapshot.match;
   void loadRankedView(session);
+  nudgeIdleBot(session, snapshot);
   if (session.busy) return; // playOnlineTurns re-checks the latest snapshot when it finishes
   if (applyMatchStatus(session, snapshot)) return;
 
   if (session.phase !== 'battle' && session.phase !== 'over') { void syncDeployment(snapshot); return; }
   if (session.pending) { flushOnlineTurn(); return; }
   if (snapshot.turns.length > session.applied) void playOnlineTurns();
+}
+
+/** How long an AI opponent may stay quiet after our move before the server is asked again. */
+const BOT_NUDGE_MS = 30_000;
+/** An AI opponent answers each of our moves on the server. If that run failed, asking for the battle
+ *  makes the server retry it, rather than leave the player waiting until they reopen Ranked. */
+function nudgeIdleBot(session: OnlineSession, snapshot: MatchSnapshot) {
+  const key = `${snapshot.match.status}|${snapshot.turns.length}|${snapshot.deployments.map(d => `${d.seat}${d.formation ? 'r' : 'c'}`).join()}`;
+  const now = Date.now();
+  if (session.idle.key !== key) { session.idle = { key, since: now }; return; }
+  // Their turn in the battle, or deploying: our formation is sealed and theirs isn't, or ours is revealed and theirs isn't.
+  const mine = snapshot.deployments.find(d => d.seat === session.seat), theirs = snapshot.deployments.find(d => d.seat !== session.seat);
+  const theirMove = session.phase === 'battle' ? snapshot.turns.length % 2 !== session.seat - 1 : !!mine && (!theirs || (!!mine.formation && !theirs.formation));
+  if (!session.ranked.view?.opponent?.bot || snapshot.match.status !== 'active' || !theirMove || session.pending || now - session.idle.since < BOT_NUDGE_MS) return;
+  session.idle.since = now;
+  void rankedRequest('match', { id: session.id }).catch(() => { /* the next quiet poll asks again */ });
 }
 
 /** End the battle when the server says it is over but the turn log doesn't: a resignation or a

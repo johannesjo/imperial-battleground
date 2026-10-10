@@ -40,7 +40,8 @@ function replyRisk(state: GameState): number {
 
 export type AIDifficulty = 'recruit' | 'veteran' | 'marshal';
 
-/** How hard each level looks. Every level is deterministic: the same position always gets the same order. */
+/** How hard each level looks. Every level is deterministic: the same position always gets the same order,
+ *  unless the caller passes its own `random` (ranked AI commanders, so their play can't be learned by heart). */
 export interface AIProfile {
   /** Best-ranked candidates examined in full; the rest are dropped on their quick score alone. */
   readonly candidates: number;
@@ -82,12 +83,16 @@ function coordinationValue(state: GameState): number {
   return value;
 }
 
+/** How far apart two options' scores can be and still swap places under `random`: near-equal orders vary,
+ *  a clearly better one still wins. */
+export const AI_VARIETY = 0.6;
+
 /** Short beam search using exact combat outcomes and opponent replies. */
-export function computerStep(state: GameState, difficulty: AIDifficulty = 'veteran'): { state: GameState; attackResult?: AttackResult } | null {
-  return planStep(state, AI_PROFILES[difficulty]);
+export function computerStep(state: GameState, difficulty: AIDifficulty = 'veteran', random?: () => number): { state: GameState; attackResult?: AttackResult } | null {
+  return planStep(state, AI_PROFILES[difficulty], random);
 }
 
-function planStep(state: GameState, profile: AIProfile): { state: GameState; attackResult?: AttackResult } | null {
+function planStep(state: GameState, profile: AIProfile, random?: () => number): { state: GameState; attackResult?: AttackResult } | null {
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
@@ -95,7 +100,7 @@ function planStep(state: GameState, profile: AIProfile): { state: GameState; att
   type Action = () => { state: GameState; attackResult?: AttackResult };
   const candidates: Array<{ score: number; action: Action }> = [];
   const offer = (score: number, action: Action) => {
-    candidates.push({ score, action });
+    candidates.push({ score: score + (random ? (random() - 0.5) * AI_VARIETY : 0), action });
   };
   const bestAttack = strongestAttack;
   // What a square at pos is worth: riders in reach it blunts, less the guns in its column it draws.

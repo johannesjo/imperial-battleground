@@ -44,6 +44,28 @@ test('battle select', async ({ page }) => {
   await expect(page.locator('.difficulty-options button')).toHaveCount(3);
   for (const option of await page.locator('.difficulty-options button').all()) await expectUnobstructed(option);
   await expect(page.locator('#game')).toBeInViewport({ ratio: 0.9 });
+  // Every map card is whole on the canvas, on screen and uncovered, so each one can be tapped.
+  const problems = await page.evaluate(() => {
+    const hook = (window as unknown as { __ibScreens: { mapAt: (x: number, y: number) => number | null } }).__ibScreens;
+    const canvas = document.getElementById('game')!;
+    const bounds = canvas.getBoundingClientRect();
+    return [0, 1, 2].flatMap(index => {
+      const xs: number[] = [], ys: number[] = [];
+      // Past the canvas edges too: a card the canvas cuts off still hit-tests out there.
+      for (let y = -100; y < bounds.height + 300; y += 2) for (let x = 0; x < bounds.width; x += 4)
+        if (hook.mapAt(x, y) === index) { xs.push(x); ys.push(y); }
+      if (!ys.length) return [`map ${index}: no card`];
+      const top = Math.min(...ys), bottom = Math.max(...ys), left = Math.min(...xs), right = Math.max(...xs);
+      const found: string[] = [];
+      if (top < 0 || bottom >= bounds.height) found.push(`rows ${top}-${bottom} run past the ${Math.round(bounds.height)}px canvas`);
+      if (bottom - top < 40) found.push(`only ${bottom - top}px tall`);
+      if (bounds.top + top < 0 || bounds.top + bottom > innerHeight) found.push('off screen');
+      const middle = document.elementFromPoint(bounds.left + (left + right) / 2, bounds.top + (top + bottom) / 2);
+      if (middle && middle !== canvas) found.push(`covered by ${middle?.tagName.toLowerCase()}${middle?.id ? `#${middle.id}` : ''}`);
+      return found.map(problem => `map ${index}: ${problem}`);
+    });
+  });
+  expect(problems, 'every map card should be fully on the canvas and tappable').toEqual([]);
 });
 
 test('solo battle with a regiment selected', async ({ page }) => {

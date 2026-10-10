@@ -18,7 +18,7 @@ export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElemen
   const opponent = battle.opponent;
   // An older backend sends no state or opponent: show only what it knows.
   const who: Child[] = opponent ? ['vs ', name(opponent.display_name), ` · ${rankTitle(opponent.rating)} ${opponent.rating}`]
-    : battle.state === 'invite' ? [battle.matchmaking ? 'Random opponent · code ' : 'Open invite · code ', battle.id] : [`Code ${battle.id}`];
+    : battle.state === 'invite' ? [battle.matchmaking ? 'Random opponent · code ' : 'Withdrawn invite · code ', battle.id] : [`Code ${battle.id}`];
   const playing = battle.state === 'your_turn' || battle.state === 'their_turn';
   const details = [mapName(battle.scenario), playing && !battle.deploying && battle.turn_count !== undefined ? `turn ${battle.turn_count + 1}` : null, opponent ? battle.id : null]
     .filter(Boolean).join(' · ');

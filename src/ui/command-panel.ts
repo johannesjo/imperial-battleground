@@ -106,7 +106,8 @@ function updateArmyPanel() {
     const selected = selectedUnitIds.includes(unit.id);
     const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
     button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : unitName(unit)} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
-    if (horde) {
+    // Horde and campaign armies carry their experience from battle to battle.
+    if (horde || campaign) {
       const bonus = troopPowerBonus(unit);
       button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP)${bonus ? ` · +${bonus} damage` : ''}`;
     }
