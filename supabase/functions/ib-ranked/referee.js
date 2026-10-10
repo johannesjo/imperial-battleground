@@ -1418,12 +1418,12 @@ function rankedBotTurn(state, difficulty) {
   return { seat, commands, fingerprint: stateFingerprint(playTurn(state, seat, commands).state) };
 }
 export {
-  RANKED_SCENARIO_COUNT,
-  RULES_VERSION,
-  rankedBotDeployment,
-  rankedBotTurn,
-  rankedInitialState,
-  reconstructBattle,
+  validateRankedReveal,
   refereeTurn,
-  validateRankedReveal
+  reconstructBattle,
+  rankedInitialState,
+  rankedBotTurn,
+  rankedBotDeployment,
+  RULES_VERSION,
+  RANKED_SCENARIO_COUNT
 };
