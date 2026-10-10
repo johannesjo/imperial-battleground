@@ -63,15 +63,16 @@ Ranked matches carry the referee's `RULES_VERSION` in `initial_state.rules` (abs
 ## Verification
 
 - `bun test src/__tests__/ranked-edge.test.ts` exercises the actual Edge handler with mocked transport, covering transient errors, permanent validation failures, expired turn acknowledgments and JSONB retries.
+- `bun test src/__tests__/ranked-view.test.ts` covers the in-battle header's fetch and retry rules (`src/ranked-view.ts`): one request per status/guest/turn change, backoff and giving up after three failures, waiting for a pending retry, refetching a change made mid-request, and stopping once the player leaves.
 - `bun test src/__tests__/ranked-referee.test.ts` checks server initial states, commitment validation, illegal formations and authoritative turn replay.
-- `IB_RANKED_SQL_TEST=1 bun test src/__tests__/ranked-sql.test.ts` seeds pre-0003 results, then runs all three migrations against a disposable PostgreSQL 16 Docker container with Supabase-style default function privileges (no network, ports or host mounts). It checks client write rejection, casual compatibility, private profile access, ordered/idempotent turns, exactly-once Elo with provisional and mixed K, expiration, profile deletion, the 0003 backfill, reuse of rated match ids, voiding a match and the rules-bump migration, that no read model is executable by API roles, and the ladder read models (battle states through deployment, reveal, play and expiry, stakes, results, history without UUIDs, ranks). Requires local Docker access and the `postgres:16-alpine` image. Without Docker, `IB_RANKED_PG_URL=postgresql://postgres@localhost:5432/postgres` runs the same tests in a scratch database on an existing local PostgreSQL 16 server and drops it afterwards.
+- `IB_RANKED_SQL_TEST=1 bun test src/__tests__/ranked-sql.test.ts` seeds pre-0003 results, then runs the ranked migrations (0003 onwards, including the 0007 rules bump and 0008 matchmaking) against a disposable PostgreSQL 16 Docker container with Supabase-style default function privileges (no network, ports or host mounts). It checks client write rejection, casual compatibility, private profile access, ordered/idempotent turns, exactly-once Elo with provisional and mixed K, expiration, profile deletion, the 0003 backfill, reuse of rated match ids, voiding a match and the rules-bump migration, that no read model is executable by API roles, and the ladder read models (battle states through deployment, reveal, play and expiry, stakes, results, history without UUIDs, ranks). Requires local Docker access and the `postgres:16-alpine` image. Without Docker, `IB_RANKED_PG_URL=postgresql://postgres@localhost:5432/postgres` runs the same tests in a scratch database on an existing local PostgreSQL 16 server and drops it afterwards.
 - `bun run typecheck` and the full existing unit suite verify client compatibility.
 
 Google/Play Games credential exchanges and deployed Supabase/Realtime behavior require configured credentials and a physical Android device or suitable Play-enabled emulator. No remote migration or function deployment is performed by these tests. Play Games profile verification establishes the account and application association; device attestation and protection against collusion/alternate accounts are outside this implementation.
 
 ## Live setup status — 7 October 2026
 
-Historical snapshot; the October 8 update below supersedes the pending items.
+Historical snapshot; the October 8 and 10 updates below supersede the pending items.
 
 **Migration 0003 applied (later on 7 October 2026)** through the Supabase connector, as one migration named `ranked_ladder`. It created `ib_private.schema_migrations` with 0001/0002 recorded as pre-existing and 0003 with the file's SHA-256, so the GitHub deployment won't re-apply them. Verification afterwards:
 - All nine `ib_ranked_*` function bodies hash identically to a local PostgreSQL that applied the repository files.
@@ -116,3 +117,30 @@ External endpoint checks returned gateway 401 for missing/malformed bearer token
 With user approval, the `ib-ranked` legacy-secret gateway check was disabled. A live unauthenticated POST now reaches the handler and returns HTTP 401 `Google sign-in required`. The handler authentication regression test also rejects invalid, anonymous and non-Google sessions before mutations.
 
 The Google Web OAuth client is configured in Android, Supabase Google Auth and the `GOOGLE_WEB_CLIENT_ID` / `GOOGLE_WEB_CLIENT_SECRET` Edge Function secrets. Google Auth is enabled with nonce checking retained; live `/auth/v1/settings` confirms Google and anonymous sign-in are enabled. Live missing, malformed and anonymous-key ranked requests all return handler HTTP 401. Play Games server and Play/debug/local-release Android credentials are linked; required APIs and game metadata are configured. With explicit user approval, Google OAuth is now in production and Play Games is published. The owner account was added as an OAuth tester; Play Games already listed it as a tester. Google notes that Games publication can take a few hours to propagate. Device sign-in and two-account ranked play remain unverified; see [Android setup](android-ranked-setup.md).
+
+## Status — 10 October 2026
+
+Read-only checks of the live project (`puoxmqovckvfoqyihasl`) supersede the pending items above:
+
+- **Migrations:** `ib_private.schema_migrations` lists 0001–0008. The recorded checksums for 0003–0008 match the repository files. 0005 is applied, so `public.ib_seat(text,uuid)` is gone. 0005–0008 were recorded by the deployment workflow, so its `SUPABASE_DB_URL` secret works.
+- **Function:** `ib-ranked` is version 10 with `verify_jwt = false`, matching `supabase/config.toml`. The gateway JWT question is settled: the handler checks every token itself with `auth.getUser()`.
+- **Live use:** one verified ranked profile and one waiting matchmaking battle exist, so an authenticated Google session has reached the handler (`profile`, `matchmake`). No ranked result exists yet: no battle has been finished and rated.
+- **Cron:** the `ib-expire-abandoned-matches` job is active.
+- **Security advisor, `ib_` objects:** `ib_join_match` (casual join RPC), `ib_horde_daily_submit` and `ib_horde_daily_board` (the daily board is public on purpose and returns no player ids), and the anonymous-sign-in policies on `ib_matches`, `ib_deployments` and `ib_turns` are all by design. Everything else it reports belongs to 7 Seconds, the `cron` schema, or the project-wide leaked-password setting.
+- **Client:** the in-battle header's retry logic moved from `src/main.ts` to `src/ranked-view.ts` and is covered by `ranked-view.test.ts`.
+
+### Owner checklist
+
+These need dashboards or a device. Nothing here was changed on the live project.
+
+1. **GitHub → Settings → Environments → `supabase-production`:** under deployment branches, allow only `main`. Optionally add yourself as a required reviewer.
+2. **Supabase → Authentication → Attack Protection** (Auth settings): turn on leaked-password protection. Neither game uses passwords, so this only clears the advisor warning.
+3. **7-seconds repository, not here:** fix the advisor warnings on `matches`, `players`, `turns`, `touch_updated_at`, `matches_guard` (set a fixed `search_path`), and `expire_abandoned_matches`, `is_match_participant`, `team_for_player`, `touch_match_activity` (revoke `execute` from `anon`/`authenticated`, or move them out of `public`).
+4. **Two Android phones on the internal test track (`1.0.1 (4)` or newer), two tester accounts:** sign in to Ranked on both, then play one full ranked battle, one by invite or both via **Find random opponent**. Check:
+   - the in-battle opponent and stakes line;
+   - the result note with the Elo change;
+   - the battle in both players' history;
+   - both players' rank on the leaderboard.
+   Then run the remaining sign-in checks in `docs/android-ranked-setup.md` ("Build and device checks").
+5. **Live database, after step 4** (SQL editor, read-only): `select count(*) from ib_ranked_results;` should be at least 1. The waiting matchmaking battle left from earlier testing can stay. Its host can withdraw it by opening it from Ranked and choosing **Stop searching**, or it expires after 14 days.
+6. Close issue #9 when step 4 passes.
