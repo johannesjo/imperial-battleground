@@ -53,7 +53,7 @@ Use case: historical-scene. Asset type: quiet ground texture for a tactical batt
 
 ## Marching atlas
 
-Final asset: `public/art/troops-painted-march-v1.png` (1086×1448, transparent), generated and refined with the built-in image_gen tool. Two walking poses for every troop type and faction. The atlas is packed unevenly, so `MARCH_REGIONS` in `src/art.ts` records the actual source rectangles. Crops preserve aspect ratio, normalize the foot baseline, and match the idle figures’ body scale. The selected frame also supplies the moving shadow.
+Final asset: `troops-painted-march-v1.png` here (1086×1448, transparent), shipped as `public/art/troops-painted-march-v1.webp`, generated and refined with the built-in image_gen tool. Two walking poses for every troop type and faction. The atlas is packed unevenly, so `MARCH_REGIONS` in `src/art.ts` records the actual source rectangles. Crops preserve aspect ratio, normalize the foot baseline, and match the idle figures’ body scale. The selected frame also supplies the moving shadow.
 
 Initial prompt:
 
