@@ -9,7 +9,7 @@ import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
-import { UNIT_NAMES, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
+import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording } from './commands';
@@ -143,7 +143,7 @@ export function computeSquarePreviews(): void {
     for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
     const deployed = regimentEntries().filter(e => !e.reserve).length;
     const placing = deployMode && selectedUnitIds.length > 1, marshal = horde && hordeMarshal(horde);
-    setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${UNIT_NAMES[selected.unit.type]} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
+    setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${unitName(selected.unit)} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
       summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
         : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.`
         : marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
@@ -179,12 +179,14 @@ export function computeSquarePreviews(): void {
           + (count ? `${count} regiment${count === 1 ? '' : 's'} can join, marked on the field. Tap them to add, then tap the target again or the attack button below.`
           : 'No other ready regiment can reach this target.'),
         reasons: [...excluded, 'Nothing is selected for you, so regiments you leave out stay free to move or attack elsewhere.',
-          'Cavalry one ride away can join: they ride one tile and charge in the same order.'], tags: [`${count} can join`, '1 attack order'] }, 'pin');
+          'Cavalry and warriors one move away can join: they move one tile and attack in the same order.'], tags: [`${count} can join`, '1 attack order'] }, 'pin');
     } else {
       const feedback = assaultFeedback(plan.state, plan.squares, plannedTarget, plan.ids);
       const vias = [...new Set(plan.rides.map(r => coordinate(r.via)))].join(' and ');
-      const withRide = plan.rides.length ? { ...feedback, title: `Ride to ${vias} and charge ${coordinate(plannedTarget)} · 1 attack order`,
-        reasons: [`Cavalry ride one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: ['Move + charge', ...feedback.tags] } : feedback;
+      // Warriors on foot advance and strike; any cavalry among the movers ride and charge.
+      const onFoot = plan.rides.every(r => r.ids.every(id => getSquare(state, r.from)?.units.find(u => u.id === id)?.type === 'warriors'));
+      const withRide = plan.rides.length ? { ...feedback, title: `${onFoot ? 'Advance' : 'Ride'} to ${vias} and ${onFoot ? 'strike' : 'charge'} ${coordinate(plannedTarget)} · 1 attack order`,
+        reasons: [`${onFoot ? 'Warriors advance' : 'Cavalry ride'} one tile to ${vias}, then everyone attacks in the same order.`, ...feedback.reasons], tags: [onFoot ? 'Move + strike' : 'Move + charge', ...feedback.tags] } : feedback;
       setFeedback(excluded.length ? { ...withRide, reasons: [...excluded, ...withRide.reasons], tags: [`${excluded.length} selected sit out`, ...withRide.tags] } : withRide, 'pin');
     }
   } else if (selectedUnitIds.length) {
@@ -214,7 +216,7 @@ export function availableOrders(entry: ReturnType<typeof regimentEntries>[number
   if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
   if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
   return [getValidMoves(state, unit, position).length ? 'move' : '',
-    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : 'fire') : '',
+    state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : unit.type === 'warriors' ? 'strike' : 'fire') : '',
     squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : ''].filter(Boolean);
 }
 export function selectNextReady() {
@@ -538,7 +540,7 @@ export function handleAction(action: GameAction) {
         computeSquarePreviews();
         if (!assaultCandidates.length) {
           const enemyUnits = getSquare(state, pos)?.units ?? [];
-          const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${UNIT_NAMES[u.type]} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos) ?? 'Ready'}`));
+          const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${unitName(u)} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos) ?? 'Ready'}`));
           feedbackOverride = { title: `No attackers in range · ${enemyUnits.length} enemy regiments`, summary: 'No ready regiment can reach this target. See details for each regiment’s restriction.', reasons, tags: [] };
         }
         break;

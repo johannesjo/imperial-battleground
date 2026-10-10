@@ -5,10 +5,11 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PrimaryAction } from '../renderer';
 import { LANDSCAPE_PHONE_QUERY, battleButtons, setPrimaryAction } from '../renderer';
 import { IMPACT_TIME } from '../battle-animation';
-import { UNIT_NAMES, coordinate, armyName, selectionFeedback } from '../feedback';
+import { coordinate, armyName, poolName, selectionFeedback, unitName } from '../feedback';
 import type { Feedback } from '../feedback';
 import { replayBattle } from '../commands';
 import { getSquare } from '../game-state';
+import { isFast } from '../rules';
 import { defenceOrder, isGuard, remainingHealth } from '../combat';
 import { armyTotals, flagExposed } from '../battle-summary';
 import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank } from '../horde';
@@ -57,7 +58,7 @@ export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = n
   const breakdown = document.getElementById('attack-breakdown')!;
   document.body.classList.toggle('planning', !!plan);
   breakdown.hidden = !plan;
-  breakdown.textContent = plan?.pools?.map(p => `${UNIT_NAMES[p.type]} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
+  breakdown.textContent = plan?.pools?.map(p => `${poolName(p)} ${p.shots} × ${p.power}${p.modifiers.length ? ` (${p.modifiers.join(', ')})` : ''}`).join(' + ') ?? '';
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
   const marshal = horde && hordeMarshal(horde);
@@ -103,8 +104,8 @@ function updateArmyPanel() {
     const orders = availableOrders(entry);
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (unit.type !== 'cavalry' || unit.movedSquares !== 1)));
-    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : UNIT_NAMES[unit.type]} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
+    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
+    button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : unitName(unit)} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     if (horde) {
       const bonus = troopPowerBonus(unit);
       button.textContent += ` · ${troopRank(unit)} (${unit.experience ?? 0} XP)${bonus ? ` · +${bonus} damage` : ''}`;
