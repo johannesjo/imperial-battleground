@@ -51,7 +51,8 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PORT}/imperial-battleground/`,
     // Use the pre-installed browser when one is configured (PLAYWRIGHT_BROWSERS_PATH); never downloads on its own.
-    launchOptions: { env: { ...process.env, FONTCONFIG_FILE: `${fontDir}/fonts.conf` } },
+    // Software rendering without CPU-specific (AVX2 / AVX-512) paths: otherwise blurs and shadows differ by a few pixels between machines.
+    launchOptions: { args: ['--disable-gpu', '--disable-skia-runtime-opts', '--disable-lcd-text'], env: { ...process.env, FONTCONFIG_FILE: `${fontDir}/fonts.conf` } },
     locale: 'en-US',
     timezoneId: 'UTC',
     colorScheme: 'dark',
