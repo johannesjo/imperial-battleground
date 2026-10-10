@@ -38,6 +38,8 @@ import type { MatchRecord, MatchSnapshot } from './online-match';
 import { setupRankedMenu } from './ranked-ui';
 import { rankedBattleNote, RankedError, rankedRequest } from './ranked';
 import type { RankedBattleView } from './ranked';
+import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from './ranked-view';
+import type { RankedViewState } from './ranked-view';
 import { coachGuidance, passEnemyTurn, TUTORIAL } from './tutorial';
 
 let hoveredScenario: number | null = null;
@@ -1202,16 +1204,7 @@ interface OnlineSession {
   latest: MatchSnapshot | null;
   error: string | null;
   stop: () => void;
-  /** Ranked only: opponent, stakes and rated result, reloaded when the match status, seats or turn change. */
-  ranked: {
-    view: RankedBattleView | null;
-    /** The status|guest the view was last settled for: loaded, or given up on after three failures. */
-    key: string | null;
-    loading: boolean;
-    /** Consecutive failures for `failureKey`; a retry timer is pending while `retrying`. */
-    failures: number; failureKey: string | null; retrying: boolean;
-    resultText: string | null;
-  };
+  ranked: RankedViewState;
 }
 let online: OnlineSession | null = null;
 /** The referee runs other rules than this copy of the game (see RULES_VERSION): usually this copy is stale. */
@@ -1347,7 +1340,7 @@ function enterOnline(match: MatchRecord, seat: Player) {
   horde = null; solo = false; onlineMode = true; rankedMode = match.ranked;
   setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
-    ranked: { view: null, key: null, loading: false, failures: 0, failureKey: null, retrying: false, resultText: null } };
+    ranked: emptyRankedView() };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
@@ -1404,52 +1397,31 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   return true;
 }
 
-// Stakes come from both players' current ratings, which another ranked battle can change at any
-// time, so the view is also refreshed every turn, not only on status or seat changes.
-const rankedViewKey = (match: MatchRecord) => `${match.status}|${match.guestPlayer ?? ''}|${match.turnCount}`;
-
 /** The resignation/timeout dialog text. Ranked battles name the exact outcome once it is rated. */
 function showResultText(session: OnlineSession, winner: Player) {
   const { match, ranked } = session;
   let text = `${armyName(winner)} wins by resignation or timeout.`;
   if (ranked.view?.result) text = `${rankedBattleNote(ranked.view).text}.`;
-  else if (match.ranked) text += ranked.loading || ranked.key !== rankedViewKey(match) ? ' Updating your Elo…' : ' Open Ranked from the menu to see your new rating.';
+  else if (match.ranked) text += !rankedViewSettled(ranked, match) ? ' Updating your Elo…' : ' Open Ranked from the menu to see your new rating.';
   ranked.resultText = text;
   document.getElementById('online-text')!.textContent = text;
 }
 
-/** Fetch who this ranked battle is against and what it is worth, once per status, seat or turn change.
- *  Failures retry with backoff, so a blip at the end of a battle doesn't hide the rating change;
- *  snapshots arriving meanwhile wait for the pending retry rather than skipping the backoff. */
-async function loadRankedView(session: OnlineSession, retry = false) {
-  const { match, ranked } = session;
-  const key = rankedViewKey(match);
-  if (!match.ranked || ranked.loading || ranked.key === key || (ranked.retrying && !retry)) return;
-  if (ranked.failureKey !== key) { ranked.failureKey = key; ranked.failures = 0; }
-  ranked.loading = true;
-  let loaded = false;
-  try {
-    const { battle } = await rankedRequest<{ battle: RankedBattleView }>('match', { id: session.id });
-    if (online === session) ranked.view = battle;
-    loaded = true;
-  } catch { /* retried below */ }
-  ranked.loading = false;
-  if (online !== session) return;
-  if (loaded || ++ranked.failures >= 3) ranked.key = key;
-  else {
-    ranked.retrying = true;
-    setTimeout(() => {
-      ranked.retrying = false;
-      if (online === session) void loadRankedView(session, true);
-    }, 2000 * 2 ** ranked.failures);
-  }
-  // Only touch the dialog while it still shows this battle's result, not a later join or invite.
-  const text = document.getElementById('online-text')!;
-  const winner = statusWinner(session.match.status);
-  if (onlineDialog.open && winner && ranked.resultText !== null && text.textContent === ranked.resultText) showResultText(session, winner);
-  draw();
-  // The match may have changed while this request was in flight.
-  if (ranked.key === key && rankedViewKey(session.match) !== key) void loadRankedView(session);
+/** Fetch who this ranked battle is against and what it is worth; see ranked-view.ts for the retries. */
+function loadRankedView(session: OnlineSession) {
+  return loadRankedViewState(session.ranked, {
+    match: () => session.match,
+    active: () => online === session,
+    fetch: async () => (await rankedRequest<{ battle: RankedBattleView }>('match', { id: session.id })).battle,
+    schedule: (run, delayMs) => { setTimeout(run, delayMs); },
+    changed: () => {
+      // Only touch the dialog while it still shows this battle's result, not a later join or invite.
+      const text = document.getElementById('online-text')!;
+      const winner = statusWinner(session.match.status);
+      if (onlineDialog.open && winner && session.ranked.resultText !== null && text.textContent === session.ranked.resultText) showResultText(session, winner);
+      draw();
+    },
+  });
 }
 
 /** Replace local play with the logged battle after its first `turnCount` turns. Throws on a
@@ -2222,7 +2194,7 @@ function draw(syncControls = true) {
     const rankedNote = document.getElementById('ranked-match-note')!;
     rankedNote.hidden = !online?.match.ranked;
     if (online?.match.ranked) {
-      const settled = online.ranked.key === rankedViewKey(online.match) && !online.ranked.loading;
+      const settled = rankedViewSettled(online.ranked, online.match);
       const note = rankedBattleNote(online.ranked.view, online.match.status, !settled);
       rankedNote.textContent = note.text;
       rankedNote.title = note.text;
