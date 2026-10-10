@@ -46,8 +46,6 @@ var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
-var MAX_EXTRA_ORDERS = 2;
-var OPENING_BARRAGE_ORDERS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
 var MAX_POWER = 36;
@@ -78,6 +76,70 @@ var CANISTER_POWER = 16;
 var SQUARE_CAVALRY_COVER = 12;
 var SQUARE_GUN_POWER = 10;
 var ARTILLERY_VULNERABILITY_POWER = 4;
+
+// src/combat.ts
+function calculateBonuses(attackersBySquare) {
+  const bonuses = [];
+  const allAttackers = [...attackersBySquare.values()].flat();
+  const types = new Set(allAttackers.map((u) => u.type));
+  if (types.size >= 3) {
+    bonuses.push("combined-arms-3");
+  } else if (types.size === 2) {
+    bonuses.push("combined-arms-2");
+  }
+  const cols = new Set(attackersBySquare.keys());
+  if (cols.size >= 3) {
+    bonuses.push("flanking-3");
+  } else if (cols.size >= 2) {
+    bonuses.push("flanking-2");
+  }
+  const hasChargingCav = allAttackers.some((u) => u.type === "cavalry" && u.hasMoved && u.movedSquares === 1);
+  if (hasChargingCav) {
+    bonuses.push("cavalry-charge");
+  }
+  return bonuses;
+}
+function calculatePower(bonuses) {
+  const bonusTotal = bonuses.reduce((sum, b) => sum + BONUS_VALUES[b], 0);
+  const raw = BASE_POWER + bonusTotal;
+  return Math.max(MIN_POWER, Math.min(MAX_POWER, raw));
+}
+function getArtilleryPower(distance) {
+  return ARTILLERY_POWER[distance] ?? 0;
+}
+function defenceOrder(units) {
+  const rank = { infantry: 0, cavalry: 1, artillery: 2 };
+  return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
+}
+var figureHp = (unit) => {
+  const experience = unit.experience ?? 0;
+  return FIGURE_HP + (experience >= ELITE_XP ? ELITE_FIGURE_HP : experience >= VETERAN_XP ? VETERAN_FIGURE_HP : 0);
+};
+var isElite = (unit) => (unit.experience ?? 0) >= ELITE_XP;
+var remainingHealth = (unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
+function distributeDamage(points, defenders) {
+  let remaining = points;
+  const result = [];
+  for (const unit of defenceOrder(defenders)) {
+    const healthDamage = Math.min(remaining, remainingHealth(unit));
+    if (healthDamage <= 0)
+      break;
+    const health = remainingHealth(unit) - healthDamage;
+    const hp = figureHp(unit);
+    const level = Math.ceil(health / hp);
+    result.push({
+      unitId: unit.id,
+      healthDamage,
+      damage: unit.level - level,
+      remainingHealth: health,
+      wounds: level * hp - health,
+      figureHp: hp,
+      destroyed: health === 0
+    });
+    remaining -= healthDamage;
+  }
+  return result;
+}
 
 // src/game-state.ts
 var nextId = 0;
@@ -170,122 +232,6 @@ function createBattleState(scenario) {
     state = { ...state, grid, [player === 1 ? "p1Reserve" : "p2Reserve"]: army.filter((u) => !deployed.includes(u)) };
   }
   return state;
-}
-
-// src/deployment.ts
-function editable(state) {
-  return state.phase === "deployment" && !state.deploymentReady?.includes(state.currentPlayer);
-}
-function army(state) {
-  return [...getReserve(state, state.currentPlayer), ...state.grid.flat().flatMap((sq) => sq.units).filter((u) => u.owner === state.currentPlayer)].sort((a, b) => b.level - a.level || a.id.localeCompare(b.id));
-}
-function updateFormation(state, reserves, place) {
-  return {
-    ...state,
-    [state.currentPlayer === 1 ? "p1Reserve" : "p2Reserve"]: reserves,
-    grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: place(sq.units, sq.position) })))
-  };
-}
-function resetDeployment(state) {
-  if (!editable(state))
-    return state;
-  return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
-}
-function createDeploymentState(scenario) {
-  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
-  state = resetDeployment(state);
-  state = resetDeployment({ ...state, currentPlayer: 2 });
-  return { ...state, currentPlayer: 1 };
-}
-function placeDeployment(state, id, to) {
-  if (!editable(state) || to.row !== getHomeRow(state.currentPlayer))
-    return state;
-  const target = getSquare(state, to), unit = army(state).find((u) => u.id === id);
-  if (!unit || !target || target.units.length >= 3 || target.units.some((u) => u.owner !== unit.owner || u.id === id))
-    return state;
-  return updateFormation(state, getReserve(state, state.currentPlayer).filter((u) => u.id !== id), (units, pos) => {
-    const remaining = units.filter((u) => u.id !== id);
-    return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
-  });
-}
-function canReadyDeployment(state) {
-  return editable(state) && state.grid.flat().some((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
-}
-function readyDeployment(state) {
-  if (!canReadyDeployment(state))
-    return state;
-  const ready = [...state.deploymentReady ?? [], state.currentPlayer];
-  return {
-    ...state,
-    deploymentReady: ready,
-    selectedSquare: null,
-    currentPlayer: ready.length === 2 ? 1 : state.currentPlayer === 1 ? 2 : 1,
-    phase: ready.length === 2 ? "handoff" : "deployment-handoff"
-  };
-}
-
-// src/combat.ts
-function calculateBonuses(attackersBySquare) {
-  const bonuses = [];
-  const allAttackers = [...attackersBySquare.values()].flat();
-  const types = new Set(allAttackers.map((u) => u.type));
-  if (types.size >= 3) {
-    bonuses.push("combined-arms-3");
-  } else if (types.size === 2) {
-    bonuses.push("combined-arms-2");
-  }
-  const cols = new Set(attackersBySquare.keys());
-  if (cols.size >= 3) {
-    bonuses.push("flanking-3");
-  } else if (cols.size >= 2) {
-    bonuses.push("flanking-2");
-  }
-  const hasChargingCav = allAttackers.some((u) => u.type === "cavalry" && u.hasMoved && u.movedSquares === 1);
-  if (hasChargingCav) {
-    bonuses.push("cavalry-charge");
-  }
-  return bonuses;
-}
-function calculatePower(bonuses) {
-  const bonusTotal = bonuses.reduce((sum, b) => sum + BONUS_VALUES[b], 0);
-  const raw = BASE_POWER + bonusTotal;
-  return Math.max(MIN_POWER, Math.min(MAX_POWER, raw));
-}
-function getArtilleryPower(distance) {
-  return ARTILLERY_POWER[distance] ?? 0;
-}
-function defenceOrder(units) {
-  const rank = { infantry: 0, cavalry: 1, artillery: 2 };
-  return [...units].sort((a, b) => rank[a.type] - rank[b.type]);
-}
-var figureHp = (unit) => {
-  const experience = unit.experience ?? 0;
-  return FIGURE_HP + (experience >= ELITE_XP ? ELITE_FIGURE_HP : experience >= VETERAN_XP ? VETERAN_FIGURE_HP : 0);
-};
-var isElite = (unit) => (unit.experience ?? 0) >= ELITE_XP;
-var remainingHealth = (unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
-function distributeDamage(points, defenders) {
-  let remaining = points;
-  const result = [];
-  for (const unit of defenceOrder(defenders)) {
-    const healthDamage = Math.min(remaining, remainingHealth(unit));
-    if (healthDamage <= 0)
-      break;
-    const health = remainingHealth(unit) - healthDamage;
-    const hp = figureHp(unit);
-    const level = Math.ceil(health / hp);
-    result.push({
-      unitId: unit.id,
-      healthDamage,
-      damage: unit.level - level,
-      remainingHealth: health,
-      wounds: level * hp - health,
-      figureHp: hp,
-      destroyed: health === 0
-    });
-    remaining -= healthDamage;
-  }
-  return result;
 }
 
 // src/rules.ts
@@ -447,91 +393,7 @@ function isEngaged(state, pos, owner) {
   return ORTHOGONAL.some((d) => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })?.units.some((u) => u.owner !== owner && u.type !== "artillery"));
 }
 
-// src/horde.ts
-var CARD_POWER = 3;
-var regiments = (type, level, count) => Array.from({ length: count }, () => ({ type, level }));
-var HORDE_COMMANDERS = {
-  drillmaster: {
-    id: "drillmaster",
-    title: "The Drillmaster",
-    description: `Musketeers, cavalry and a field gun. Musketeers start drilled: +${CARD_POWER} damage per figure.`,
-    army: SCENARIOS[0].army,
-    power: { infantry: CARD_POWER }
-  },
-  cavalry: {
-    id: "cavalry",
-    title: "Cavalry General",
-    description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and a musketeer regiment, no guns. With no losses, replacements are cavalry.`,
-    army: [{ type: "infantry", level: 2 }, ...regiments("cavalry", 2, 2)],
-    power: { cavalry: CARD_POWER },
-    fallback: "cavalry"
-  },
-  gunner: {
-    id: "gunner",
-    title: "Master Gunner",
-    description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns.`,
-    army: [...regiments("infantry", 2, 2), ...regiments("artillery", 2, 2)],
-    canister: true,
-    fallback: "artillery"
-  },
-  levy: {
-    id: "levy",
-    title: "Levée en Masse",
-    description: "Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.",
-    army: [...regiments("infantry", 1, 8), { type: "artillery", level: 2 }],
-    conscripts: 1
-  },
-  guard: {
-    id: "guard",
-    title: "Old Guard",
-    description: "Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements after victories: only captured regiments and reinforcement cards add regiments.",
-    army: [{ type: "cavalry", level: 3, xp: ELITE_XP, guard: true }, { type: "infantry", level: 3, xp: VETERAN_XP }, { type: "artillery", level: 2, xp: VETERAN_XP }],
-    replacements: false
-  }
-};
-var MARSHAL_POWER = 4;
-var COLONEL_ELITES = 2;
-var HORDE_MARSHALS = {
-  gunner: {
-    id: "gunner",
-    name: "Marshal Valcourt",
-    epithet: "the Gunner",
-    description: `His guns fire canister (${CANISTER_POWER} damage at range 1) and deal +${MARSHAL_POWER} damage per figure.`
-  },
-  hammer: {
-    id: "hammer",
-    name: "General Adler",
-    epithet: "the Hammer",
-    description: `+${OPENING_BARRAGE_ORDERS} attack orders on his first turn.`
-  },
-  anvil: { id: "anvil", name: "Marshal Brandt", epithet: "the Anvil", description: "+1 attack order every turn." },
-  raider: {
-    id: "raider",
-    name: "Count Orsini",
-    epithet: "the Raider",
-    description: `His cavalry ride with +1 figure (max 5) and +${MARSHAL_POWER} damage per figure.`
-  },
-  colonel: {
-    id: "colonel",
-    name: "The Grey Colonel",
-    epithet: "of the Old Guard",
-    description: `${COLONEL_ELITES} of his regiments are Elites: +${ELITE_POWER} damage and +${ELITE_FIGURE_HP} health per figure, and they never fall back.`
-  }
-};
-var CARDS = [
-  { id: "infantry-power", title: "Drilled Musketeers", description: "+3 damage per figure for all musketeers, new recruits too." },
-  { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
-  { id: "artillery-power", title: "Improved Guns", description: "+3 damage per figure for all guns, new recruits too." },
-  { id: "figures", title: "Expanded Regiments", description: "+1 figure for every regiment, new recruits too. Max 5 figures." },
-  { id: "infantry-reinforcements", title: "Fresh Musketeers", description: "2 musketeer regiments join." },
-  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "1 cavalry and 1 field gun join." },
-  { id: "orders", title: "Staff Officers", description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
-  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "An Elite heavy cavalry regiment joins. Once per run." },
-  { id: "artillery-reinforcements", title: "Grand Battery", description: "2 field guns join." },
-  { id: "conscript-reinforcements", title: "Conscription", description: "3 one-figure musketeer regiments join. Numbers, not quality." },
-  { id: "barrage", title: "Opening Barrage", description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
-  { id: "canister", title: "Canister Shot", description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` }
-];
+// src/ranks.ts
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
   return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
@@ -907,6 +769,150 @@ function checkWinCondition(state) {
   return null;
 }
 
+// src/ai.ts
+function strongestAttack(state) {
+  if (!state.actionPoints)
+    return 0;
+  const squares = state.grid.flat();
+  const sources = squares.filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer)).map((sq) => sq.position);
+  return Math.max(0, ...squares.filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer)).map((sq) => Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
+}
+function artilleryPotential(state, id, from) {
+  const ready = {
+    ...state,
+    actionPoints: state.maxActionPoints,
+    grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: sq.units.map((u) => u.id === id ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 } : u) })))
+  };
+  return Math.max(0, ...ready.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer)).map((sq) => Math.min(sq.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0), previewAttack(ready, [from], sq.position, [id]).damage)));
+}
+function replyRisk(state) {
+  const reply = confirmHandoff(endTurn(state));
+  let risk = strongestAttack(reply);
+  for (const sq of reply.grid.flat()) {
+    for (const unit of sq.units.filter((u) => u.owner === reply.currentPlayer)) {
+      for (const to of getValidMoves(reply, unit, sq.position)) {
+        const moved = moveUnit(reply, unit.id, sq.position, to);
+        if (checkWinCondition(moved) === reply.currentPlayer)
+          return 1000;
+        risk = Math.max(risk, strongestAttack(moved));
+      }
+    }
+  }
+  return risk;
+}
+function coordinationValue(state) {
+  const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
+  const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
+  const distance = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+  let value = 0;
+  for (const sq of own) {
+    if (sq.units.some((u) => u.type === "artillery")) {
+      const screened = own.some((guard) => guard.units.some((u) => u.type === "infantry") && guard.position.col === sq.position.col && (guard.position.row === sq.position.row || guard.position.row === sq.position.row + (state.currentPlayer === 1 ? 1 : -1)));
+      const threatened = enemy.some((target) => target.units.some((u) => u.type !== "artillery") && distance(target.position, sq.position) <= 2);
+      value += screened ? threatened ? 2 : 0.6 : threatened ? -1 : 0;
+    }
+    if (sq.units.some((u) => u.type === "cavalry"))
+      for (const target of enemy) {
+        if (distance(sq.position, target.position) !== 1)
+          continue;
+        const otherDirection = own.some((ally) => ally !== sq && distance(ally.position, target.position) === 1 && ally.units.some((u) => u.type !== "artillery"));
+        if (otherDirection)
+          value += 1.4;
+        if (target.units.every((u) => u.type === "artillery"))
+          value += 0.8;
+      }
+  }
+  return value;
+}
+function computerStep(state, difficulty = "veteran") {
+  const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
+  const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
+  const sources = own.map((sq) => sq.position);
+  const enemyHome = getHomeRow(state.currentPlayer === 1 ? 2 : 1);
+  const candidates = [];
+  const offer = (score, action) => {
+    candidates.push({ score, action });
+  };
+  const bestAttack = strongestAttack;
+  const squareValue = (pos) => {
+    const riders = enemy.filter((sq) => Math.abs(sq.position.col - pos.col) + Math.abs(sq.position.row - pos.row) <= 2).flatMap((sq) => sq.units).filter((u) => u.type === "cavalry").reduce((n, u) => n + u.level, 0);
+    const guns = enemy.filter((sq) => sq.position.col === pos.col).flatMap((sq) => sq.units).filter((u) => u.type === "artillery").reduce((n, u) => n + u.level, 0);
+    return riders ? (riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 : 0;
+  };
+  const previousAttack = bestAttack(state);
+  const previousCoordination = coordinationValue(state);
+  for (const target of enemy) {
+    const groups = [
+      { sources, ids: undefined },
+      ...sources.map((source) => ({ sources: [source], ids: undefined })),
+      ...own.flatMap((sq) => sq.units.map((unit) => ({ sources: [sq.position], ids: [unit.id] })))
+    ];
+    const considered = new Set;
+    for (const group of groups) {
+      const plan = previewAttack(state, group.sources, target.position, group.ids);
+      const key = plan.pools.map((p) => p.unitId).sort().join(",");
+      if (considered.has(key))
+        continue;
+      considered.add(key);
+      if (state.actionPoints > 0 && plan.totalShots > 0) {
+        const hp = target.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
+        const flagThreat = target.position.row === getHomeRow(state.currentPlayer) + (state.currentPlayer === 1 ? 1 : -1);
+        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08, () => attackSquare(state, group.sources, target.position, group.ids));
+      }
+    }
+  }
+  for (const square of own) {
+    for (const unit of square.units) {
+      const artillery = unit.type === "artillery";
+      const previousPotential = artillery ? artilleryPotential(state, unit.id, square.position) : 0;
+      for (const to of getValidMoves(state, unit, square.position)) {
+        const moved = moveUnit(state, unit.id, square.position, to);
+        if (checkWinCondition(moved) === state.currentPlayer)
+          return { state: moved };
+        const distance = (pos) => artillery ? Math.min(3, ...enemy.map((sq) => Math.abs(sq.position.col - pos.col))) : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
+        const progress = distance(square.position) - distance(to);
+        const enemiesNearby = enemy.filter((sq) => Math.abs(sq.position.row - to.row) + Math.abs(sq.position.col - to.col) === 1);
+        const support = getSquare(moved, to).units.reduce((sum, u) => sum + u.level, 0);
+        const danger = enemiesNearby.reduce((sum, sq) => sum + sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), 0);
+        const attackGain = state.actionPoints ? bestAttack(moved) - previousAttack : 0;
+        const terrainValue = (pos) => getSquare(state, pos)?.terrain === "hill" && unit.type === "artillery" ? 1.8 : getSquare(state, pos)?.terrain === "woods" ? 0.4 : getSquare(state, pos)?.terrain === "farmhouse" ? 0.7 : 0;
+        const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) && square.units.length === 1 && enemy.some((sq) => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
+        const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
+        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (difficulty === "veteran" ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position) - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
+      }
+    }
+  }
+  for (const square of own) {
+    const value = squareValue(square.position);
+    if (!value || !squareFormers(state, square.position).length)
+      continue;
+    offer(value - 0.6, () => ({ state: formSquare(state, square.position) }));
+  }
+  const reserve = getReserve(state, state.currentPlayer);
+  for (const unit of reserve) {
+    for (let col = 0;col < 3; col++) {
+      const to = { col, row: getHomeRow(state.currentPlayer) };
+      if (canDeploy(state, state.currentPlayer, to)) {
+        const guardingFlag = col === 1 && !getSquare(state, to).units.length;
+        offer(guardingFlag ? 5 : 0.5, () => ({ state: deployUnit(state, unit.id, to) }));
+      }
+    }
+  }
+  const risk = (next) => difficulty === "veteran" ? replyRisk(next) * 1.2 : 0;
+  let bestScore = -risk(state) + strongestAttack(state) * 0.7;
+  let chosen = null;
+  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, difficulty === "veteran" ? 12 : 3)) {
+    let score = candidate.score;
+    const projected = candidate.action().state;
+    score += checkWinCondition(projected) === state.currentPlayer ? 1000 : strongestAttack(projected) * 0.7 - risk(projected);
+    if (score > bestScore + 0.01) {
+      bestScore = score;
+      chosen = candidate.action;
+    }
+  }
+  return chosen?.() ?? null;
+}
+
 // src/commands.ts
 var object = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 var integer = (value, min, max) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
@@ -1023,10 +1029,187 @@ function applyBattleCommand(state, value, expectedSequence) {
     next = { ...next, phase: "game-over", winner };
   return { state: next, attackResult };
 }
+class BattleRecording {
+  initial = null;
+  commands = [];
+  fingerprints = [];
+  get hasCommands() {
+    return this.commands.length > 0;
+  }
+  get commandCount() {
+    return this.commands.length;
+  }
+  commandsFrom(start) {
+    return structuredClone(this.commands.slice(start).map((e) => e.command));
+  }
+  reset() {
+    this.initial = null;
+    this.commands = [];
+    this.fingerprints = [];
+  }
+  rewind(state) {
+    const index = this.fingerprints.lastIndexOf(stateFingerprint(state));
+    if (index < 0) {
+      this.reset();
+      return;
+    }
+    this.commands.length = index;
+    this.fingerprints.length = index + 1;
+  }
+  capture(before, after, attack) {
+    if (!["playing", "handoff"].includes(before.phase) || stateFingerprint(before) === stateFingerprint(after))
+      return;
+    if (!this.initial) {
+      if (before.phase !== "playing")
+        return;
+      this.initial = structuredClone({ ...before, selectedSquare: null, combatLog: [] });
+      this.fingerprints = [stateFingerprint(before)];
+    }
+    let command;
+    if (attack)
+      command = { type: "attack", ids: attack.attackerIds, target: attack.targetSquare };
+    else if (before.phase === "handoff")
+      command = { type: "continue" };
+    else if (before.currentPlayer !== after.currentPlayer)
+      command = { type: "endTurn" };
+    else {
+      const moved = after.grid.flat().flatMap((sq) => sq.units.map((unit) => ({
+        unit,
+        to: sq.position,
+        from: before.grid.flat().find((old) => old.units.some((u) => u.id === unit.id))?.position
+      }))).filter((p) => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
+      const first = moved[0];
+      if (moved.length > 1 && moved.every((p) => !p.from)) {
+        const last = moved.reduce((step, p) => {
+          const next = deployUnit(step, p.unit.id, p.to);
+          this.capture(step, next);
+          return next;
+        }, before);
+        if (stateFingerprint(last) !== stateFingerprint(after))
+          throw new Error("Command outcome differs from live battle");
+        return;
+      }
+      if (first)
+        command = first.from ? { type: "move", ids: moved.map((p) => p.unit.id), from: first.from, to: first.to } : { type: "deploy", id: first.unit.id, to: first.to };
+      else if (after.phase === "game-over")
+        command = { type: "concede" };
+      else if (after.actionPoints < before.actionPoints) {
+        const formed = after.grid.flat().find((sq) => sq.units.some((u) => u.square && !before.grid.flat().some((old) => old.units.some((v) => v.id === u.id && v.square))));
+        if (!formed)
+          throw new Error("Unrecognized battle transition");
+        command = { type: "square", at: formed.position };
+      } else
+        throw new Error("Unrecognized battle transition");
+    }
+    const envelope = commandEnvelope(before, this.commands.length, command);
+    if (this.fingerprints.at(-1) !== envelope.before)
+      throw new Error("Unrecorded battle transition");
+    const resolved = applyBattleCommand(before, envelope, this.commands.length).state;
+    if (stateFingerprint(resolved) !== stateFingerprint(after))
+      throw new Error("Command outcome differs from live battle");
+    this.commands.push(envelope);
+    this.fingerprints.push(stateFingerprint(after));
+  }
+  export() {
+    if (!this.initial)
+      return null;
+    return structuredClone({ version: 2, rules: RULES_VERSION, initial: this.initial, commands: this.commands, final: this.fingerprints.at(-1) });
+  }
+}
+
+// src/deployment.ts
+function editable(state) {
+  return state.phase === "deployment" && !state.deploymentReady?.includes(state.currentPlayer);
+}
+function army(state) {
+  return [...getReserve(state, state.currentPlayer), ...state.grid.flat().flatMap((sq) => sq.units).filter((u) => u.owner === state.currentPlayer)].sort((a, b) => b.level - a.level || a.id.localeCompare(b.id));
+}
+function updateFormation(state, reserves, place) {
+  return {
+    ...state,
+    [state.currentPlayer === 1 ? "p1Reserve" : "p2Reserve"]: reserves,
+    grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: place(sq.units, sq.position) })))
+  };
+}
+function resetDeployment(state) {
+  if (!editable(state))
+    return state;
+  return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
+}
+function createDeploymentState(scenario) {
+  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
+  state = resetDeployment(state);
+  state = resetDeployment({ ...state, currentPlayer: 2 });
+  return { ...state, currentPlayer: 1 };
+}
+function placeDeployment(state, id, to) {
+  if (!editable(state) || to.row !== getHomeRow(state.currentPlayer))
+    return state;
+  const target = getSquare(state, to), unit = army(state).find((u) => u.id === id);
+  if (!unit || !target || target.units.length >= 3 || target.units.some((u) => u.owner !== unit.owner || u.id === id))
+    return state;
+  return updateFormation(state, getReserve(state, state.currentPlayer).filter((u) => u.id !== id), (units, pos) => {
+    const remaining = units.filter((u) => u.id !== id);
+    return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
+  });
+}
+function quickDeployment(state) {
+  if (!editable(state))
+    return state;
+  let next = resetDeployment(state);
+  const troops = army(next), queues = ["infantry", "cavalry", "artillery"].map((type) => troops.filter((u) => u.type === type));
+  const row = getHomeRow(state.currentPlayer);
+  const hill = (col) => getSquare(state, { col, row })?.terrain === "hill";
+  for (let rank = 0;rank < 3; rank++)
+    for (const [type, queue] of queues.entries()) {
+      const unit = queue[rank];
+      if (!unit)
+        continue;
+      const preferred = (type === 0 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map((col) => state.currentPlayer === 1 ? col : 2 - col);
+      if (type === 2)
+        preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
+      for (let offset = 0;offset < 3; offset++) {
+        const col = preferred[(rank + offset) % 3];
+        const placed = placeDeployment(next, unit.id, { col, row });
+        if (placed !== next) {
+          next = placed;
+          break;
+        }
+      }
+    }
+  for (const unit of getReserve(next, next.currentPlayer))
+    for (const col of [1, 0, 2]) {
+      const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer) });
+      if (placed !== next) {
+        next = placed;
+        break;
+      }
+    }
+  return next;
+}
+function canReadyDeployment(state) {
+  return editable(state) && state.grid.flat().some((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
+}
+function readyDeployment(state) {
+  if (!canReadyDeployment(state))
+    return state;
+  const ready = [...state.deploymentReady ?? [], state.currentPlayer];
+  return {
+    ...state,
+    deploymentReady: ready,
+    selectedSquare: null,
+    currentPlayer: ready.length === 2 ? 1 : state.currentPlayer === 1 ? 2 : 1,
+    phase: ready.length === 2 ? "handoff" : "deployment-handoff"
+  };
+}
 
 // src/online-core.ts
 function seatForTurn(index) {
   return index % 2 === 0 ? 1 : 2;
+}
+function extractFormation(state, player) {
+  const row = getHomeRow(player);
+  return state.grid[row].flatMap((sq) => sq.units.filter((u) => u.owner === player).map((u) => ({ id: u.id, col: sq.position.col })));
 }
 function validFormation(value) {
   return Array.isArray(value) && value.length > 0 && value.length <= 9 && value.every((p) => !!p && typeof p === "object" && typeof p.id === "string" && p.id.length > 0 && p.id.length <= 100 && Number.isInteger(p.col) && p.col >= 0 && p.col <= 2);
@@ -1056,13 +1239,19 @@ function battleStart(initial, blue, red) {
   return confirmHandoff({ ...afterRed, selectedSquare: null, combatLog: [] });
 }
 function applyTurn(state, turn) {
-  if (state.phase !== "playing" || state.currentPlayer !== turn.seat)
+  const played = playTurn(state, turn.seat, turn.commands);
+  if (stateFingerprint(played.state) !== turn.fingerprint)
+    throw new Error("Turn outcome does not match its fingerprint");
+  return played;
+}
+function playTurn(state, seat, commands) {
+  if (state.phase !== "playing" || state.currentPlayer !== seat)
     throw new Error("Not this seat's turn");
-  if (!Array.isArray(turn.commands) || turn.commands.length === 0 || turn.commands.length > 200)
+  if (!Array.isArray(commands) || commands.length === 0 || commands.length > 200)
     throw new Error("Invalid turn");
   const steps = [];
   let current = state;
-  for (const [i, command] of turn.commands.entries()) {
+  for (const [i, command] of commands.entries()) {
     if (current.phase !== "playing")
       throw new Error("Orders after the turn ended");
     if (command?.type === "continue" || command?.type === "concede")
@@ -1070,14 +1259,12 @@ function applyTurn(state, turn) {
     const { state: next, attackResult } = applyBattleCommand(current, commandEnvelope(current, 0, command), 0);
     steps.push({ before: current, after: next, attack: attackResult });
     current = next.phase === "handoff" ? confirmHandoff(next) : next;
-    const last = i === turn.commands.length - 1;
+    const last = i === commands.length - 1;
     if (!last && (command.type === "endTurn" || current.phase === "game-over"))
       throw new Error("Orders after the turn ended");
     if (last && command.type !== "endTurn" && current.phase !== "game-over")
       throw new Error("Turn was not finished");
   }
-  if (stateFingerprint(current) !== turn.fingerprint)
-    throw new Error("Turn outcome does not match its fingerprint");
   return { state: current, steps };
 }
 function reconstructBattle(initial, blue, red, turns) {
@@ -1113,10 +1300,44 @@ async function validateRankedReveal(initial, seat, formation, salt, hash) {
 function refereeTurn(initial, blue, red, turns, proposed) {
   return applyTurn(reconstructBattle(initial, blue, red, turns), proposed).state;
 }
+async function rankedBotDeployment(initial, seat, seed) {
+  if (!/^[0-9a-f]{33,}$/.test(seed))
+    throw new Error("Invalid bot seed");
+  const salt = seed.slice(0, 32);
+  const mirror = parseInt(seed[32], 16) % 2 === 1;
+  const formation = extractFormation(quickDeployment({ ...initial, currentPlayer: seat }), seat).map(({ id, col }) => ({ id, col: mirror ? 2 - col : col }));
+  placeFormation(initial, seat, formation);
+  return { formation, salt, commitHash: await hashFormation(formation, salt) };
+}
+function rankedBotTurn(state, difficulty) {
+  const seat = state.currentPlayer;
+  const recording = new BattleRecording;
+  let current = state;
+  try {
+    for (let i = 0;i < 40 && current.phase === "playing"; i++) {
+      const step = computerStep(current, difficulty);
+      if (!step)
+        break;
+      const winner = step.state.winner ?? checkWinCondition(step.state);
+      const next = winner ? { ...step.state, phase: "game-over", winner } : step.state;
+      recording.capture(current, next, step.attackResult);
+      current = next;
+    }
+  } catch (error) {
+    console.error("AI order not recordable", error);
+  }
+  const commands = recording.commandsFrom(0);
+  if (current.phase === "playing")
+    commands.push({ type: "endTurn" });
+  return { seat, commands, fingerprint: stateFingerprint(playTurn(state, seat, commands).state) };
+}
 export {
   validateRankedReveal,
   refereeTurn,
+  reconstructBattle,
   rankedInitialState,
+  rankedBotTurn,
+  rankedBotDeployment,
   RULES_VERSION,
   RANKED_SCENARIO_COUNT
 };

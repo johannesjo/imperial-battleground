@@ -28,6 +28,9 @@ import { assaultVerb, GRID_COLS, SCENARIOS } from './types';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, troopPowerBonus, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, isFinalWave, hordeWaveName, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses } from './horde';
 import type { HordeCommanderId, HordePlan, HordeRun } from './horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from './horde-save';
+import { CAMPAIGN_BATTLES, CAMPAIGN_TITLE, campaignArmySummary, campaignComplete, campaignObjective, campaignRanks, completeCampaignBattle, createCampaignBattle, currentCampaignBattle, startCampaign, type CampaignBattle, type CampaignRun } from './campaign';
+import { loadCampaignSave, writeCampaignSave } from './campaign-save';
+import type { TerrainMap } from './terrain';
 import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from './daily';
 import { randomTerrain, withTerrain } from './terrain';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from './online';
@@ -38,6 +41,8 @@ import type { MatchRecord, MatchSnapshot } from './online-match';
 import { setupRankedMenu } from './ranked-ui';
 import { rankedBattleNote, RankedError, rankedRequest } from './ranked';
 import type { RankedBattleView } from './ranked';
+import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from './ranked-view';
+import type { RankedViewState } from './ranked-view';
 import { coachGuidance, passEnemyTurn, TUTORIAL } from './tutorial';
 
 let hoveredScenario: number | null = null;
@@ -88,6 +93,9 @@ let lastEvent: Feedback | null = null;
 let animationPhase = '';
 let solo = true;
 let horde: HordeRun | null = null;
+/** The campaign in progress; its battles reuse waveSettled to show the result once. */
+let campaign: CampaignRun | null = null;
+let campaignSaved = true;
 /** The guided tutorial: which drill is open, the assaults resolved in it so far, and the pending move to the next drill. */
 let tutorial: { index: number; attacks: AttackResult[]; complete: boolean; advance?: ReturnType<typeof setTimeout> } | null = null;
 let waveSettled = false;
@@ -383,10 +391,10 @@ function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = null) {
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
   const marshal = horde && hordeMarshal(horde);
-  commandTitle.textContent = `${horde ? `${hordeWaveName(horde.wave)}${marshal ? ` · ${marshal.name}` : ''}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${campaign && !campaignComplete(campaign) ? `Battle ${campaign.battle + 1}/${CAMPAIGN_BATTLES.length} · ` : ''}${horde ? `${hordeWaveName(horde.wave)}${marshal ? ` · ${marshal.name}` : ''}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
-  if (horde && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
-  if (horde && !hordeSaved) status.textContent += ' Autosave unavailable on this device; keep the game open.';
+  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
+  if ((horde && !hordeSaved) || (campaign && !campaignSaved)) status.textContent += ' Autosave unavailable on this device; keep the game open.';
   const key = note ? `${note}\n${commandTitle.textContent}\n${status.textContent}` : '';
   if (key !== noteKey) {
     noteKey = key; clearTimeout(noteTimer);
@@ -628,7 +636,7 @@ function startLesson(index: number) {
   leaveOnline();
   if (tutorial) clearTimeout(tutorial.advance);
   tutorial = { index, attacks: [], complete: false };
-  horde = null; dailyDay = null; boardRun = false; solo = true; onlineMode = false; rankedMode = false; choosingMap = false;
+  horde = null; campaign = null; dailyDay = null; boardRun = false; solo = true; onlineMode = false; rankedMode = false; choosingMap = false;
   // Drills are not real battles: nothing to record or save as a replay.
   recording.reset(); recordingFailed = true; strongestAssault = null; queuedCharge = null; announcedWinner = null;
   battleSound.cue('ready');
@@ -769,7 +777,7 @@ document.getElementById('complete-battle')!.onclick = () => {
   tutorial = null;
   tutorialDoneDialog.close();
   leaveOnline();
-  horde = null; solo = true; onlineMode = false; rankedMode = false;
+  horde = null; campaign = null; solo = true; onlineMode = false; rankedMode = false;
   opponent = 'recruit';
   // The smallest battle against the gentler opponent: one regiment of each kind.
   startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })));
@@ -871,7 +879,7 @@ function checkpointHorde(stage: HordeSave['stage']) {
 function openHorde(daily: boolean) {
   const save = daily ? savedDaily : savedHorde;
   if (!save) { showHordeCommanders(daily); return; }
-  leaveOnline(); solo = true; onlineMode = false; rankedMode = false;
+  leaveOnline(); solo = true; onlineMode = false; rankedMode = false; campaign = null;
   horde = save.run; dailyDay = save.dailyDay; boardRun = save.boardRun;
   campReport = save.report; campSummary = save.summary;
   opponent = save.difficulty;
@@ -898,7 +906,7 @@ function pauseHorde() {
   hordeCamp.close(); horde = null; dailyDay = null; boardRun = false;
   state = createInitialState(); lastEvent = null; clearSelection(); draw();
 }
-document.getElementById('horde-pause')!.onclick = pauseHorde;
+document.getElementById('horde-pause')!.onclick = () => { if (campaign) leaveCampaign(); else pauseHorde(); };
 document.getElementById('horde-camp-pause')!.onclick = pauseHorde;
 document.getElementById('horde-abort')!.onclick = () => {
   if (!horde || activeAnimation || computerRunning || !window.confirm('Abandon this Horde run? Its autosave will be deleted.')) return;
@@ -942,7 +950,7 @@ function showHordeCommanders(daily: boolean) {
 function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
   leaveOnline();
-  solo = true; onlineMode = false; rankedMode = false;
+  solo = true; onlineMode = false; rankedMode = false; campaign = null;
   opponent = dailyDay ? 'veteran' : settings.difficulty;
   horde = startHorde(undefined, { commander, seed: seed ?? Math.floor(Math.random() * 0x100000000) });
   campReport = []; campSummary = '';
@@ -1079,7 +1087,7 @@ function showHordeReward() {
   if (!hordeCamp.open) hordeCamp.showModal();
 }
 /** A miniature of the field, enemy home row on top, as blue sees it. */
-function terrainSketch(plan: HordePlan): HTMLElement {
+function terrainSketch(plan: { terrain: TerrainMap }): HTMLElement {
   const sketch = document.createElement('div');
   sketch.className = 'route-map';
   sketch.setAttribute('aria-hidden', 'true');
@@ -1090,7 +1098,7 @@ function terrainSketch(plan: HordePlan): HTMLElement {
   }
   return sketch;
 }
-function terrainSummary(plan: HordePlan): string {
+function terrainSummary(plan: { terrain: TerrainMap }): string {
   const count = (terrain: string) => plan.terrain.flat().filter(t => t === terrain).length;
   const woods = count('woods'), hills = count('hill'), farmhouses = count('farmhouse');
   const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`,
@@ -1210,12 +1218,136 @@ document.getElementById('horde-leave')!.onclick = () => {
   state = createInitialState(); lastEvent = null;
   clearSelection(); draw();
 };
+
+const campaignDialog = document.getElementById('campaign') as HTMLDialogElement;
+campaignDialog.addEventListener('cancel', event => event.preventDefault());
+const campaignButton = document.getElementById('start-campaign') as HTMLButtonElement;
+let savedCampaign = loadCampaignSave();
+/** Short lines about the last victory, kept with the save. */
+let campaignReport: string[] = [];
+/** Horde and campaign screens are modal: the battlefield ignores input while one is open. */
+function modeDialogOpen() { return hordeCamp.open || campaignDialog.open; }
+function checkpointCampaign() {
+  if (!campaign) return;
+  savedCampaign = { version: 1, run: campaign, difficulty: opponent, report: campaignReport };
+  campaignSaved = writeCampaignSave(savedCampaign);
+}
+/** Opening the map only previews a new campaign; it is saved once the first march begins or on restart. */
+function newCampaign(save = true) {
+  campaign = startCampaign(); campaignReport = [];
+  opponent = settings.difficulty;
+  if (save) checkpointCampaign();
+}
+function openCampaign() {
+  leaveOnline();
+  horde = null; dailyDay = null; boardRun = false; solo = true; onlineMode = false; rankedMode = false; choosingMap = false;
+  if (savedCampaign) {
+    campaign = savedCampaign.run; campaignReport = savedCampaign.report;
+    opponent = savedCampaign.difficulty;
+  } else newCampaign(false);
+  showCampaignMap(campaignComplete(campaign!) ? 'complete' : 'map');
+  draw();
+}
+function leaveCampaign() {
+  if (activeAnimation || computerRunning) return;
+  if (!campaignSaved && !window.confirm('Autosave is unavailable. Leave anyway? This campaign may be lost when you close the game.')) return;
+  campaignDialog.close(); campaign = null;
+  state = createInitialState(); lastEvent = null; clearSelection(); draw();
+}
+const TROOPS = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns' } as const;
+const TROOP = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'gun' } as const;
+function enemySummary(battle: CampaignBattle): string {
+  const types = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, battle.enemy.filter(u => u.type === type).length] as const)
+    .filter(([, count]) => count).map(([type, count]) => `${count} ${count === 1 ? TROOP[type] : TROOPS[type]}`).join(', ');
+  const elites = battle.enemy.filter(u => (u.xp ?? 0) >= 6).length;
+  return `${types}${elites ? ` · ${elites} Elite` : ''}`;
+}
+function campaignReward(battle: CampaignBattle): string {
+  if (battle === CAMPAIGN_BATTLES.at(-1)) return 'Victory in the war';
+  const joining = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, battle.reinforcements.filter(t => t === type).length] as const)
+    .filter(([, count]) => count).map(([type, count]) => `+${count} ${count === 1 ? TROOP[type] : TROOPS[type]}`);
+  return [...joining, `+${battle.experience} XP`].join(' · ');
+}
+/** The campaign map: battles won, the next one in full, and those still ahead. */
+function showCampaignMap(screen: 'map' | 'defeat' | 'complete', report = campaignReport) {
+  if (!campaign) return;
+  const run = campaign, current = currentCampaignBattle(run);
+  campaignDialog.dataset.screen = screen;
+  document.getElementById('campaign-kicker')!.textContent = `Campaign · ${CAMPAIGN_TITLE}`;
+  document.getElementById('campaign-title')!.textContent = !current ? 'The war is won'
+    : `Battle ${run.battle + 1} of ${CAMPAIGN_BATTLES.length}${screen === 'defeat' ? ' lost' : ''}`;
+  document.getElementById('campaign-summary')!.textContent = !current ? `All ${CAMPAIGN_BATTLES.length} battles won · ${campaignArmySummary(run)}`
+    : screen === 'defeat' ? 'Your army is restored to how it marched in. Try again.' : `Your army: ${campaignArmySummary(run)}`;
+  const reportLine = document.getElementById('campaign-report')!;
+  reportLine.hidden = !report.length;
+  reportLine.textContent = report.join('\n');
+  document.getElementById('campaign-battles')!.replaceChildren(...CAMPAIGN_BATTLES.map((battle, i) => {
+    const item = document.createElement('li');
+    item.className = i < run.battle ? 'done' : i === run.battle ? 'current' : 'locked';
+    const step = document.createElement('span'); step.className = 'step'; step.textContent = i < run.battle ? '✓' : String(i + 1);
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = battle.title;
+    item.append(step, name);
+    if (battle === current) {
+      const detail = document.createElement('div'); detail.className = 'detail';
+      const story = document.createElement('p'); story.textContent = battle.story;
+      const row = document.createElement('div'); row.className = 'detail-row';
+      const facts = document.createElement('dl');
+      const fact = (label: string, text: string) => {
+        const term = document.createElement('dt'), value = document.createElement('dd');
+        term.textContent = label; value.textContent = text; facts.append(term, value);
+      };
+      fact('Goal', campaignObjective(battle));
+      fact('Enemy', enemySummary(battle));
+      fact('Ground', terrainSummary(battle));
+      fact('Reward', campaignReward(battle));
+      row.append(terrainSketch(battle), facts);
+      detail.append(story, row);
+      item.append(detail);
+    }
+    return item;
+  }));
+  const march = document.getElementById('campaign-march')!;
+  march.textContent = !current ? 'New campaign' : screen === 'defeat' ? 'Retry battle →' : 'March to battle →';
+  document.getElementById('campaign-restart')!.hidden = !current;
+  if (!campaignDialog.open) campaignDialog.showModal();
+  campaignDialog.scrollTop = 0;
+  march.focus({ preventScroll: true });
+}
+function showCampaignResult() {
+  if (!campaign) return;
+  waveSettled = true;
+  const before = campaign, battle = currentCampaignBattle(before);
+  if (!battle) return;
+  if (state.winner !== 1) { showCampaignMap('defeat', [victoryReason(state)]); return; }
+  campaign = completeCampaignBattle(before, state);
+  const lost = campaign.lost - before.lost;
+  const promoted = campaignRanks(campaign.army.filter(unit => {
+    const previous = before.army.find(u => u.id === unit.id);
+    return previous && troopRank(previous) !== troopRank(unit);
+  }));
+  const joined = campaignReward(battle).split(' · ').filter(part => !part.endsWith('XP'));
+  const gains = [...promoted ? [`Promoted: ${promoted}`] : [], ...joined.length && !campaignComplete(campaign) ? [`Joined: ${joined.join(', ')}`] : []];
+  campaignReport = [`Victory at ${battle.title} · ${lost ? `${lost} regiment${lost === 1 ? '' : 's'} lost` : 'no losses'}`, ...gains.length ? [gains.join(' · ')] : []];
+  checkpointCampaign();
+  showCampaignMap(campaignComplete(campaign) ? 'complete' : 'map');
+}
+campaignButton.onclick = openCampaign;
+document.getElementById('campaign-march')!.onclick = () => {
+  if (!campaign || !campaignDialog.open) return;
+  if (campaignComplete(campaign)) { newCampaign(); showCampaignMap('map'); draw(); return; }
+  checkpointCampaign();
+  campaignDialog.close();
+  startBattle(createCampaignBattle(campaign));
+  draw();
+};
+document.getElementById('campaign-exit')!.onclick = leaveCampaign;
+document.getElementById('campaign-restart')!.onclick = () => {
+  if (!campaign || !window.confirm('Restart the campaign? Your army and progress will be lost.')) return;
+  newCampaign(); showCampaignMap('map'); draw();
+};
 // --- Online matches ---
 // Declared before any online code can run, since leaving a ranked battle refreshes its count.
-const rankedMenu = setupRankedMenu(() => {
-  rankedMode = true; onlineMode = true; solo = false; choosingMap = true;
-  hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
-}, id => joinOnline(id, true), matchmakeRanked);
+const rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
 // The durable log is the source of truth: deployment commitments, then one row per turn. This screen
 // plays its own seat; the opponent's turns are replayed through the command authority and animated
 // like the computer's.
@@ -1237,16 +1369,7 @@ interface OnlineSession {
   latest: MatchSnapshot | null;
   error: string | null;
   stop: () => void;
-  /** Ranked only: opponent, stakes and rated result, reloaded when the match status, seats or turn change. */
-  ranked: {
-    view: RankedBattleView | null;
-    /** The status|guest the view was last settled for: loaded, or given up on after three failures. */
-    key: string | null;
-    loading: boolean;
-    /** Consecutive failures for `failureKey`; a retry timer is pending while `retrying`. */
-    failures: number; failureKey: string | null; retrying: boolean;
-    resultText: string | null;
-  };
+  ranked: RankedViewState;
 }
 let online: OnlineSession | null = null;
 /** The referee runs other rules than this copy of the game (see RULES_VERSION): usually this copy is stale. */
@@ -1269,15 +1392,19 @@ function showInvite() {
   if (!online) return;
   if (online.match.matchmaking) {
     showOnlineDialog('Searching for an opponent',
-      `Ranked battle ${online.id} is waiting for a random opponent: the next player who taps Find random opponent joins it. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked. You can also share this link or code with a friend.`,
-      matchShareUrl(online.id, true));
+      'Waiting for a random opponent. If no player joins within a minute or two, an AI commander takes their place. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked.');
+    stopSearchButton.textContent = 'Stop searching';
     stopSearchButton.hidden = false;
     return;
   }
-  const text = online.match.ranked
-    ? `Ranked battle ${online.id}: your friend opens Ranked in the Android app and pastes this link or code. You command Blue and move first. Wins and losses affect Elo; a turn left idle for 14 days is a loss.`
-    : 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.';
-  showOnlineDialog(online.match.ranked ? 'Ranked invite' : 'Invite your opponent', text, matchShareUrl(online.id, online.match.ranked));
+  // An unjoined ranked invite from before invites were withdrawn: nobody can join it any more.
+  if (online.match.ranked) {
+    showOnlineDialog('Invite withdrawn', 'Ranked battles are now only against random opponents, so nobody can join this invite. Cancel it, then tap Find random opponent in Ranked.');
+    stopSearchButton.textContent = 'Cancel invite';
+    stopSearchButton.hidden = false;
+    return;
+  }
+  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
 }
 inviteButton.onclick = showInvite;
 const leaveButton = document.getElementById('online-leave') as HTMLButtonElement;
@@ -1291,7 +1418,7 @@ function exitOnline() {
   activeAnimation = null; lastEvent = null;
   clearSelection(); draw();
 }
-// Withdraws a waiting matchmaking battle. The server refuses once someone has joined, so this can
+// Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
 // never become a rated resignation; a battle joined meanwhile simply carries on.
 stopSearchButton.onclick = async () => {
   const session = online;
@@ -1340,7 +1467,7 @@ async function hostOnline(scenario: number) {
   showOnlineDialog('Raising the battle…', 'Creating an online battle.');
   const initial = createDeploymentState(SCENARIOS[scenario]!);
   let match: MatchRecord | null;
-  try { match = await createMatch(scenario, initial, rankedMode); }
+  try { match = await createMatch(scenario, initial); }
   catch (error) { showOnlineDialog('Could not create the battle', error instanceof Error ? error.message : 'Try again.'); return; }
   if (!match) { showOnlineDialog('Could not create the battle', 'Online play is unavailable right now. Check your connection and try again.'); return; }
   enterOnline(match, 1);
@@ -1375,10 +1502,12 @@ async function joinOnline(id: string, ranked = false) {
 
 function enterOnline(match: MatchRecord, seat: Player) {
   leaveOnline();
-  horde = null; solo = false; onlineMode = true; rankedMode = match.ranked;
+  // A join that completes behind a Horde or campaign screen must not leave it blocking the battle.
+  hordeCamp.close(); campaignDialog.close();
+  horde = null; campaign = null; solo = false; onlineMode = true; rankedMode = match.ranked;
   setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
-    ranked: { view: null, key: null, loading: false, failures: 0, failureKey: null, retrying: false, resultText: null } };
+    ranked: emptyRankedView() };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
@@ -1435,52 +1564,31 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
   return true;
 }
 
-// Stakes come from both players' current ratings, which another ranked battle can change at any
-// time, so the view is also refreshed every turn, not only on status or seat changes.
-const rankedViewKey = (match: MatchRecord) => `${match.status}|${match.guestPlayer ?? ''}|${match.turnCount}`;
-
 /** The resignation/timeout dialog text. Ranked battles name the exact outcome once it is rated. */
 function showResultText(session: OnlineSession, winner: Player) {
   const { match, ranked } = session;
   let text = `${armyName(winner)} wins by resignation or timeout.`;
   if (ranked.view?.result) text = `${rankedBattleNote(ranked.view).text}.`;
-  else if (match.ranked) text += ranked.loading || ranked.key !== rankedViewKey(match) ? ' Updating your Elo…' : ' Open Ranked from the menu to see your new rating.';
+  else if (match.ranked) text += !rankedViewSettled(ranked, match) ? ' Updating your Elo…' : ' Open Ranked from the menu to see your new rating.';
   ranked.resultText = text;
   document.getElementById('online-text')!.textContent = text;
 }
 
-/** Fetch who this ranked battle is against and what it is worth, once per status, seat or turn change.
- *  Failures retry with backoff, so a blip at the end of a battle doesn't hide the rating change;
- *  snapshots arriving meanwhile wait for the pending retry rather than skipping the backoff. */
-async function loadRankedView(session: OnlineSession, retry = false) {
-  const { match, ranked } = session;
-  const key = rankedViewKey(match);
-  if (!match.ranked || ranked.loading || ranked.key === key || (ranked.retrying && !retry)) return;
-  if (ranked.failureKey !== key) { ranked.failureKey = key; ranked.failures = 0; }
-  ranked.loading = true;
-  let loaded = false;
-  try {
-    const { battle } = await rankedRequest<{ battle: RankedBattleView }>('match', { id: session.id });
-    if (online === session) ranked.view = battle;
-    loaded = true;
-  } catch { /* retried below */ }
-  ranked.loading = false;
-  if (online !== session) return;
-  if (loaded || ++ranked.failures >= 3) ranked.key = key;
-  else {
-    ranked.retrying = true;
-    setTimeout(() => {
-      ranked.retrying = false;
-      if (online === session) void loadRankedView(session, true);
-    }, 2000 * 2 ** ranked.failures);
-  }
-  // Only touch the dialog while it still shows this battle's result, not a later join or invite.
-  const text = document.getElementById('online-text')!;
-  const winner = statusWinner(session.match.status);
-  if (onlineDialog.open && winner && ranked.resultText !== null && text.textContent === ranked.resultText) showResultText(session, winner);
-  draw();
-  // The match may have changed while this request was in flight.
-  if (ranked.key === key && rankedViewKey(session.match) !== key) void loadRankedView(session);
+/** Fetch who this ranked battle is against and what it is worth; see ranked-view.ts for the retries. */
+function loadRankedView(session: OnlineSession) {
+  return loadRankedViewState(session.ranked, {
+    match: () => session.match,
+    active: () => online === session,
+    fetch: async () => (await rankedRequest<{ battle: RankedBattleView }>('match', { id: session.id })).battle,
+    schedule: (run, delayMs) => { setTimeout(run, delayMs); },
+    changed: () => {
+      // Only touch the dialog while it still shows this battle's result, not a later join or invite.
+      const text = document.getElementById('online-text')!;
+      const winner = statusWinner(session.match.status);
+      if (onlineDialog.open && winner && session.ranked.resultText !== null && text.textContent === session.ranked.resultText) showResultText(session, winner);
+      draw();
+    },
+  });
 }
 
 /** Replace local play with the logged battle after its first `turnCount` turns. Throws on a
@@ -1786,11 +1894,11 @@ function handleAction(action: GameAction) {
     if (at) handleAction({ type: 'selectGrid', ...at, unitIndex: -1 });
     return;
   }
-  if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !hordeCamp.open) {
+  if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !modeDialogOpen()) {
     resignOnline(online); return;
   }
   if (action.type !== 'retreat' && skipAnimation()) return;
-  if (inputLocked() || activeAnimation || hordeCamp.open) return;
+  if (inputLocked() || activeAnimation || modeDialogOpen()) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
   else if (action.type === 'tap') battleSound.cue('cancel');
@@ -1801,7 +1909,7 @@ function handleAction(action: GameAction) {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null && onlineMode) void hostOnline(idx);
       else if (idx != null) {
-        horde = null;
+        horde = null; campaign = null;
         // Local battles vary the ground; online battles keep the classic field both sides verify.
         startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
       }
@@ -1821,7 +1929,7 @@ function handleAction(action: GameAction) {
         else exitTutorial();
         return;
       }
-      horde = null;
+      horde = null; campaign = null;
       leaveOnline();
       state = createInitialState();
       activeAnimation = null;
@@ -2054,7 +2162,8 @@ function handleAction(action: GameAction) {
 
     case 'retreat': {
       if (tutorial) { exitTutorial(); return; }
-      if (!window.confirm(horde ? 'Concede and abandon this Horde run? Its autosave will be deleted.' : 'Concede this battle?')) break;
+      if (!window.confirm(horde ? 'Concede and abandon this Horde run? Its autosave will be deleted.'
+        : campaign ? 'Concede this battle? You can retry it from the campaign map.' : 'Concede this battle?')) break;
       const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
       state = { ...state, phase: 'game-over', winner };
       recordTransition(beforeAction, state);
@@ -2121,7 +2230,7 @@ function skipAnimation(): boolean {
 /** The local player has spent every attack order, or no regiment can do anything more. */
 /** What the main button does while an attack or move is lined up, if anything. */
 function primaryAction(): PrimaryAction | null {
-  if (state.phase !== 'playing' || activeAnimation || inputLocked() || hordeCamp.open) return null;
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen()) return null;
   // A target nobody can reach leaves the button as END TURN: there is nothing to carry out.
   if (plannedTarget && (assaultCandidates.length || selectedUnitIds.length)) {
     const plan = squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`);
@@ -2137,7 +2246,7 @@ function primaryAction(): PrimaryAction | null {
   return null;
 }
 function endTurnSuggested(): boolean {
-  if (state.phase !== 'playing' || activeAnimation || inputLocked() || hordeCamp.open) return false;
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen()) return false;
   return state.actionPoints <= 0 || !regimentEntries().some(entry => availableOrders(entry).length);
 }
 let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null = null;
@@ -2231,9 +2340,15 @@ function draw(syncControls = true) {
     hordeButton.querySelector('.mode-text > span')!.textContent = savedHorde
       ? (savedHorde.stage === 'battle' ? 'Autosaved · restart from the beginning of this wave' : 'Autosaved · continue choosing your next upgrade or battle')
       : 'Survive 10 escalating waves · upgrade your army after every victory';
+    const next = savedCampaign && currentCampaignBattle(savedCampaign.run);
+    campaignButton.querySelector('strong')!.textContent = !savedCampaign ? 'Campaign'
+      : next ? `Continue Campaign · ${savedCampaign.run.battle + 1}/${CAMPAIGN_BATTLES.length}` : 'Campaign won';
+    campaignButton.querySelector('.mode-text > span')!.textContent = next ? `Autosaved · next: ${next.title}`
+      : savedCampaign ? 'Play the five battles again' : `${CAMPAIGN_BATTLES.length} linked battles · your army carries over`;
     for (const id of ['horde-pause', 'horde-abort']) {
       const button = document.getElementById(id) as HTMLButtonElement;
-      button.hidden = !horde || state.phase === 'game-over' || state.phase === 'scenario-select';
+      button.hidden = !(horde || (campaign && id === 'horde-pause')) || state.phase === 'game-over' || state.phase === 'scenario-select';
+      button.title = campaign ? 'Continue from the start of this battle' : id === 'horde-pause' ? 'Continue from the start of this wave' : '';
       button.disabled = !!activeAnimation || computerRunning;
     }
     const bestBadge = document.getElementById('horde-best-badge')!;
@@ -2248,12 +2363,12 @@ function draw(syncControls = true) {
       rc = createRenderContext(canvas, state.phase === 'deployment');
     }
     document.getElementById('mode-hint')!.textContent = onlineMode
-      ? rankedMode ? 'Ranked · Choose a map to invite an Android opponent' : 'Multiplayer · Choose a map to invite a friend'
+      ? 'Multiplayer · Choose a map to invite a friend'
       : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
     const rankedNote = document.getElementById('ranked-match-note')!;
     rankedNote.hidden = !online?.match.ranked;
     if (online?.match.ranked) {
-      const settled = online.ranked.key === rankedViewKey(online.match) && !online.ranked.loading;
+      const settled = rankedViewSettled(online.ranked, online.match);
       const note = rankedBattleNote(online.ranked.view, online.match.status, !settled);
       rankedNote.textContent = note.text;
       rankedNote.title = note.text;
@@ -2320,6 +2435,7 @@ function draw(syncControls = true) {
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
     renderGameOver(rc, state.winner, victoryReason(state), localArmy() !== null && state.winner !== localArmy());
     if (horde && !computerRunning && !waveSettled) showHordeCamp();
+    if (campaign && !computerRunning && !waveSettled) showCampaignResult();
     return;
   }
   render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : [], endTurnSuggested());
@@ -2339,7 +2455,7 @@ void rankedMenu.check();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) void rankedMenu.check(); });
 const sharedMatch = matchIdFromUrl();
 if (sharedMatch) {
-  if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open(sharedMatch);
+  if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open();
   else void joinOnline(sharedMatch);
 } else if (!tutorialSeen()) startLesson(tutorialProgress()); // First launch: straight into the first drill.
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);

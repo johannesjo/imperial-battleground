@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { applyHordeCard, chooseHordeRoutes, startHorde } from '../horde';
+import { applyHordeCard, chooseHordeRoutes, createHordeBattle, startHorde } from '../horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from '../horde-save';
 import { createUnit } from '../game-state';
 
@@ -69,6 +69,34 @@ test('damaged, future-version and unavailable storage do not crash the game', ()
   expect(loadHordeSave(false, blocked)).toBeNull();
   expect(writeHordeSave(false, checkpoint(), blocked)).toBe(false);
   expect(writeHordeSave(false, null, blocked)).toBe(false);
+});
+
+test('autosaves written before the new enemy armies still load and play', () => {
+  const storage = memory(), terrain: string[][] = [['plain', 'plain', 'hill'], ['woods', 'plain', 'plain'], ['plain', 'plain', 'woods'], ['hill', 'plain', 'plain']];
+  const unit = (id: string, type: string) => ({ id, type, owner: 1, level: 2, maxLevel: 2, experience: 1, powerBonus: 3,
+    wounds: 0, hasMoved: false, hasAttacked: false, movedSquares: 0 });
+  // Shape of a checkpoint as stored before this change, keys and all.
+  const old = { version: 1, stage: 'route', dailyDay: '2026-10-09', boardRun: true, difficulty: 'veteran', report: ['Won'], summary: 'Camp',
+    run: { wave: 4, army: [unit('1-infantry-77', 'infantry'), unit('1-cavalry-78', 'cavalry')], commander: 'drillmaster', seed: 99,
+      marshals: ['hammer', 'colonel'], lost: 2, buffs: { power: { infantry: 3, cavalry: 0, artillery: 0 }, figures: 0, orders: 0, guard: false },
+      plan: { army: 'columns', terrain, forced: true } } };
+  storage.setItem('ib-daily-save', JSON.stringify(old));
+  const loaded = loadHordeSave(true, storage)!;
+  expect(loaded).toEqual(old as unknown as HordeSave);
+  const battle = createHordeBattle(loaded.run);
+  expect(battle.grid.map(row => row.map(square => square.terrain as string))).toEqual(terrain);
+  expect(battle.canister).toBeUndefined();
+  expect(battle.openingOrders).toBeUndefined();
+});
+
+test('route checkpoints facing each new enemy army round-trip', () => {
+  const storage = memory();
+  for (const army of ['siege', 'raiders', 'woods'] as const) {
+    const run = startHorde(undefined, { commander: 'levy', seed: 7 });
+    const save = checkpoint({ run: { ...run, plan: { ...run.plan!, army } }, stage: 'battle' });
+    writeHordeSave(false, save, storage);
+    expect(loadHordeSave(false, storage)).toEqual(save);
+  }
 });
 
 test('a Horde run keeps the Marshal opponent it was started against', () => {
