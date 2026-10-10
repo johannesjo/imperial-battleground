@@ -118,12 +118,12 @@ export async function loadArt(): Promise<void> {
   const atlas = new Image();
   const motion = new Image();
   const march = new Image();
-  const directional = ['troops-painted-directions-v1.png', 'troops-painted-directions-march-v1.png', 'troops-painted-directions-passing-v1.png'].map(path => ({ path, image: new Image() }));
+  const directional = ['troops-painted-directions-v1.webp', 'troops-painted-directions-march-v1.webp', 'troops-painted-directions-passing-v1.webp'].map(path => ({ path, image: new Image() }));
   const results = await Promise.allSettled([
-    load(terrain, 'battlefield-painted-v2.png'),
-    load(atlas, 'troops-painted-v1.png'),
-    load(motion, 'troops-painted-motion-v1.png'),
-    load(march, 'troops-painted-march-v1.png'),
+    load(terrain, 'battlefield-painted-v2.webp'),
+    load(atlas, 'troops-painted-v1.webp'),
+    load(motion, 'troops-painted-motion-v1.webp'),
+    load(march, 'troops-painted-march-v1.webp'),
     ...directional.map(asset => load(asset.image, asset.path)),
   ]);
   if (results[0]!.status === 'fulfilled') {
