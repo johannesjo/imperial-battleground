@@ -9,7 +9,7 @@ import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRec
 import { battleReport, battleHighlights } from '../battle-summary';
 import { enemyArt, upgradeArt } from '../card-art';
 import { activeAnimation, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
-import { difficulty, setDifficulty, setPlayMode } from './menus';
+import { opponent, setOpponent, setPlayMode, settings } from './menus';
 import { leaveOnline } from './online-play';
 import { campaign, dropCampaign, leaveCampaign } from './campaign-map';
 import { draw } from './view';
@@ -52,7 +52,7 @@ export function resetWave() {
 function checkpointHorde(stage: HordeSave['stage']) {
   if (!horde) return;
   const save: HordeSave = { version: 1, run: horde, stage, dailyDay, boardRun,
-    difficulty: difficulty(),
+    difficulty: opponent,
     report: campReport, summary: campSummary };
   if (dailyDay) savedDaily = save; else savedHorde = save;
   hordeSaved = writeHordeSave(!!dailyDay, save);
@@ -63,7 +63,7 @@ function openHorde(daily: boolean) {
   leaveOnline(); setPlayMode('solo'); dropCampaign();
   horde = save.run; dailyDay = save.dailyDay; boardRun = save.boardRun;
   campReport = save.report; campSummary = save.summary;
-  setDifficulty(save.difficulty);
+  setOpponent(save.difficulty);
   hideBoard();
   if (save.stage === 'battle') startBattle(createHordeBattle(horde));
   else {
@@ -125,6 +125,7 @@ function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
   leaveOnline();
   setPlayMode('solo'); dropCampaign();
+  setOpponent(dailyDay ? 'veteran' : settings.difficulty);
   horde = startHorde(undefined, { commander, seed: seed ?? Math.floor(Math.random() * 0x100000000) });
   campReport = []; campSummary = '';
   boardRun = !!dailyDay && dailyCounts(dailyDay);

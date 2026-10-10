@@ -25,7 +25,7 @@ import { randomTerrain, withTerrain } from './terrain';
 import { passEnemyTurn, TUTORIAL } from './tutorial';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
-import { battleSound, choosingMap, difficulty, onlineMode, setChoosingMap, settings, solo } from './ui/menus';
+import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, settings, solo } from './ui/menus';
 import { closeCommands, setFeedback } from './ui/command-panel';
 import { campOpen, dailyDay, dropHorde, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
@@ -355,8 +355,8 @@ async function runComputer() {
       await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
       if (tutorial) break;
       const before = state;
-      // Daily runs share one board, so they always face the Hard opponent.
-      const next = computerStep(state, dailyDay ? 'veteran' : difficulty());
+      // Daily runs share one board, so they always face the Veteran opponent.
+      const next = computerStep(state, dailyDay ? 'veteran' : opponent);
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();

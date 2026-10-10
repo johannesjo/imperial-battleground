@@ -5,7 +5,7 @@ import { loadCampaignSave, writeCampaignSave } from '../campaign-save';
 import { troopRank } from '../horde';
 import { victoryReason } from '../battle-summary';
 import { activeAnimation, computerRunning, returnToMenu, startBattle, state } from '../battle-controller';
-import { difficulty, setChoosingMap, setDifficulty, setPlayMode } from './menus';
+import { opponent, setChoosingMap, setOpponent, setPlayMode, settings } from './menus';
 import { clearHordeRun, settleWave, terrainSketch, terrainSummary, waveSettled } from './horde-camp';
 import { leaveOnline } from './online-play';
 import { draw } from './view';
@@ -26,12 +26,13 @@ export function dropCampaign() { campaign = null; }
 
 function checkpointCampaign() {
   if (!campaign) return;
-  savedCampaign = { version: 1, run: campaign, difficulty: difficulty(), report: campaignReport };
+  savedCampaign = { version: 1, run: campaign, difficulty: opponent, report: campaignReport };
   campaignSaved = writeCampaignSave(savedCampaign);
 }
 /** Opening the map only previews a new campaign; it is saved once the first march begins or on restart. */
 function newCampaign(save = true) {
   campaign = startCampaign(); campaignReport = [];
+  setOpponent(settings.difficulty);
   if (save) checkpointCampaign();
 }
 function openCampaign() {
@@ -39,7 +40,7 @@ function openCampaign() {
   clearHordeRun(); setPlayMode('solo'); setChoosingMap(false);
   if (savedCampaign) {
     campaign = savedCampaign.run; campaignReport = savedCampaign.report;
-    setDifficulty(savedCampaign.difficulty);
+    setOpponent(savedCampaign.difficulty);
   } else newCampaign(false);
   showCampaignMap(campaignComplete(campaign!) ? 'complete' : 'map');
   draw();

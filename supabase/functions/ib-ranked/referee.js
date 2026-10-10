@@ -800,6 +800,11 @@ function replyRisk(state) {
   }
   return risk;
 }
+var AI_PROFILES = {
+  recruit: { candidates: 3, replies: false, coordination: false, rollouts: 0 },
+  veteran: { candidates: 12, replies: true, coordination: true, rollouts: 0 },
+  marshal: { candidates: 12, replies: true, coordination: true, rollouts: 3 }
+};
 function coordinationValue(state) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
@@ -825,6 +830,9 @@ function coordinationValue(state) {
   return value;
 }
 function computerStep(state, difficulty = "veteran") {
+  return planStep(state, AI_PROFILES[difficulty]);
+}
+function planStep(state, profile) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
   const sources = own.map((sq) => sq.position);
@@ -878,7 +886,7 @@ function computerStep(state, difficulty = "veteran") {
         const terrainValue = (pos) => getSquare(state, pos)?.terrain === "hill" && unit.type === "artillery" ? 1.8 : getSquare(state, pos)?.terrain === "woods" ? 0.4 : getSquare(state, pos)?.terrain === "farmhouse" ? 0.7 : 0;
         const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) && square.units.length === 1 && enemy.some((sq) => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
-        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (difficulty === "veteran" ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position) - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
+        offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (profile.coordination ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position) - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
       }
     }
   }
@@ -898,19 +906,50 @@ function computerStep(state, difficulty = "veteran") {
       }
     }
   }
-  const risk = (next) => difficulty === "veteran" ? replyRisk(next) * 1.2 : 0;
+  const risk = (next) => profile.replies ? replyRisk(next) * 1.2 : 0;
   let bestScore = -risk(state) + strongestAttack(state) * 0.7;
   let chosen = null;
-  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, difficulty === "veteran" ? 12 : 3)) {
+  const ranked = [{ score: bestScore, action: null, projected: null }];
+  for (const candidate of candidates.sort((a, b) => b.score - a.score).slice(0, profile.candidates)) {
     let score = candidate.score;
     const projected = candidate.action().state;
     score += checkWinCondition(projected) === state.currentPlayer ? 1000 : strongestAttack(projected) * 0.7 - risk(projected);
+    ranked.push({ score, action: candidate.action, projected });
     if (score > bestScore + 0.01) {
       bestScore = score;
       chosen = candidate.action;
     }
   }
+  if (profile.rollouts && ranked.length > 1 && bestScore < 500) {
+    let best = -Infinity;
+    for (const option of ranked.sort((a, b) => b.score - a.score).slice(0, profile.rollouts)) {
+      const value = turnOutcome(option.projected, state);
+      if (value > best + 0.01) {
+        best = value;
+        chosen = option.action;
+      }
+    }
+  }
   return chosen?.() ?? null;
+}
+function standing(state, player) {
+  const units = [...state.grid.flat().flatMap((sq) => sq.units), ...getReserve(state, 1), ...getReserve(state, 2)];
+  return units.reduce((sum, u) => sum + (u.owner === player ? 1 : -1) * remainingHealth(u) / FIGURE_HP, 0);
+}
+function turnOutcome(next, start) {
+  const me = start.currentPlayer;
+  let state = next ?? start;
+  const orders = start.maxActionPoints + start.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === me).length, 0) + getReserve(start, me).length;
+  for (let i = 0;next && i < orders && !checkWinCondition(state); i++) {
+    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 });
+    if (!step)
+      break;
+    state = step.state;
+  }
+  const winner = checkWinCondition(state);
+  if (winner)
+    return winner === me ? 1000 : -1000;
+  return standing(state, me) * 3 - replyRisk(state) * 3.6;
 }
 
 // src/commands.ts

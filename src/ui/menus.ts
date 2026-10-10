@@ -18,12 +18,15 @@ export let rankedMode = false;
 export let choosingMap = false;
 export let hoveredScenario: number | null = null;
 export const settings = loadSettings();
+/** The computer's level in the battle being set up or fought: the saved choice, a resumed Horde run's own
+ *  level, or Recruit for the battle that follows the tutorial. The Daily March ignores it. */
+export let opponent: AIDifficulty = settings.difficulty;
 export const battleSound = new BattleSound();
 let sound = false;
 
 const playMenu = document.getElementById('play-menu')!;
-const difficultySelect = document.getElementById('difficulty') as HTMLSelectElement;
 const soundButton = document.getElementById('sound') as HTMLButtonElement;
+const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
 
 export function setPlayMode(mode: PlayMode) {
   solo = mode === 'solo';
@@ -31,12 +34,12 @@ export function setPlayMode(mode: PlayMode) {
   rankedMode = mode === 'ranked';
 }
 export function setChoosingMap(choosing: boolean) { choosingMap = choosing; }
-export function difficulty(): AIDifficulty { return difficultySelect.value as AIDifficulty; }
-export function setDifficulty(value: AIDifficulty) { difficultySelect.value = value; }
+export function setOpponent(level: AIDifficulty) { opponent = level; }
 
 /** Moves on from the play menu to choosing a map for `mode`. */
 export function chooseMap(mode: PlayMode) {
   setPlayMode(mode);
+  opponent = settings.difficulty;
   choosingMap = true;
   hoveredScenario = null;
   draw();
@@ -53,7 +56,23 @@ export function syncMenus(): boolean {
     ? 'Multiplayer · Choose a map to invite a friend'
     : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
+  syncDifficulty();
   return choosingMode;
+}
+
+function chooseDifficulty(level: AIDifficulty) {
+  opponent = settings.difficulty = level;
+  saveSettings(settings);
+  draw();
+}
+/** Shows the active level: checked state, one tab stop for the group, and its one-line description. */
+function syncDifficulty() {
+  for (const button of difficultyButtons) {
+    const checked = button.dataset.difficulty === opponent;
+    button.setAttribute('aria-checked', String(checked));
+    button.tabIndex = checked ? 0 : -1;
+    if (checked) document.getElementById('difficulty-note')!.textContent = button.dataset.note ?? '';
+  }
 }
 
 export function setupMenus() {
@@ -108,6 +127,18 @@ export function setupMenus() {
   };
   settingToggle('quick-battles', 'quickBattles', 'Quick battles');
   settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
+  difficultyButtons.forEach((button, index) => {
+    button.onclick = () => chooseDifficulty(button.dataset.difficulty as AIDifficulty);
+    button.onkeydown = event => {
+      const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const next = difficultyButtons[(index + step + difficultyButtons.length) % difficultyButtons.length]!;
+      chooseDifficulty(next.dataset.difficulty as AIDifficulty);
+      next.focus();
+    };
+  });
+  syncDifficulty();
   document.addEventListener('visibilitychange', () => { if (document.hidden) battleSound.stop(); else battleSound.resume(); });
   document.addEventListener('pointerdown', () => battleSound.resume());
   document.addEventListener('click', event => {
@@ -117,7 +148,7 @@ export function setupMenus() {
   });
 }
 
-function settingToggle(id: string, key: keyof typeof settings, label: string) {
+function settingToggle(id: string, key: 'quickBattles' | 'autoEndTurn', label: string) {
   const button = document.getElementById(id) as HTMLButtonElement;
   const sync = () => {
     button.textContent = `${label} ${settings[key] ? 'on' : 'off'}`;

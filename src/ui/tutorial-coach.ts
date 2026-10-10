@@ -10,7 +10,7 @@ import { randomTerrain, withTerrain } from '../terrain';
 import { SCENARIOS } from '../types';
 import { coachGuidance, TUTORIAL } from '../tutorial';
 import { activeAnimation, plannedMove, plannedTarget, queuedCharge, returnToMenu, selectedUnitIds, startBattle, startDrill, state } from '../battle-controller';
-import { battleSound, setChoosingMap, setDifficulty, setPlayMode } from './menus';
+import { battleSound, setChoosingMap, setOpponent, setPlayMode } from './menus';
 import { commandPanel, launchButton, moveButton, undoButton } from './command-panel';
 import { clearHordeRun, dropHorde } from './horde-camp';
 import { dropCampaign } from './campaign-map';
@@ -191,7 +191,7 @@ export function setupTutorial() {
     tutorialDoneDialog.close();
     leaveOnline();
     dropHorde(); dropCampaign(); setPlayMode('solo');
-    setDifficulty('recruit');
+    setOpponent('recruit');
     // The smallest battle against the gentler opponent: one regiment of each kind.
     startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })));
     draw();
