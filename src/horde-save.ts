@@ -46,7 +46,7 @@ export function validArmy(army: unknown): army is HordeRun['army'] {
   const ids = new Set<string>();
   return Array.isArray(army) && army.length > 0 && army.length <= 24 && army.every(u => {
     if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || ids.has(u.id) || u.owner !== 1
-        || !['infantry', 'cavalry', 'artillery'].includes(String(u.type)) || !number(u.level, 1, 5)
+        || !['infantry', 'cavalry', 'artillery', 'warriors'].includes(String(u.type)) || !number(u.level, 1, 5)
         || !number(u.maxLevel, Number(u.level), 5) || !number(u.experience, 0, 100) || !number(u.powerBonus, 0, 100)
         || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !number(u.movedSquares, 0, 2)) return false;
     ids.add(u.id); return true;

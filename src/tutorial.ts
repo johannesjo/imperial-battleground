@@ -71,7 +71,7 @@ export function passEnemyTurn(state: GameState): GameState {
 }
 
 interface Entry { readonly unit: Unit; readonly at: Position }
-const NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns' };
+const NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns', warriors: 'warriors' };
 
 function blue(state: GameState, ...types: UnitType[]): Entry[] {
   return state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === 1 && (!types.length || types.includes(u.type))).map(unit => ({ unit, at: sq.position })));

@@ -1,9 +1,9 @@
 import { previewAttack, attackSquare, moveUnit, moveUnits, deployUnits, checkWinCondition } from './actions';
 import { getSquare, getReserve } from './game-state';
-import { movementRoute, getValidAttacks } from './rules';
+import { movementRoute, getValidAttacks, isFast } from './rules';
 import { flagExposed } from './battle-summary';
 import type { GameState, Position } from './types';
-import { FARMHOUSE_COVER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, FARMHOUSE_COVER, OPEN_GROUND_PENALTY, WOODS_COVER } from './types';
 
 /** Preview and execution use the same pure resolver, including retreat capacity. */
 export function forecastAttack(state: GameState, sources: Position[], target: Position, ids?: string[]) {
@@ -34,10 +34,12 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   const notes = units.map(unit => {
     if (!from) return 'Reinforcements can act next turn.';
     if (unit.advance) return 'Advance into the cleared tile. It cannot attack again this turn.';
-    if (unit.type !== 'cavalry') return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
-    if (distance === 2) return 'Two-tile march: cavalry cannot attack this turn.';
-    if (state.actionPoints === 0) return 'Cavalry moves one tile, but no attack orders remain.';
+    if (!isFast(unit)) return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
+    const warriors = unit.type === 'warriors';
+    if (distance === 2) return `Two-tile march: ${warriors ? 'warriors' : 'cavalry'} cannot attack this turn.`;
+    if (state.actionPoints === 0) return `${warriors ? 'Warriors move' : 'Cavalry moves'} one tile, but no attack orders remain.`;
     const targets = getValidAttacks(after, to, unit.id);
+    if (warriors) return `Warriors can still strike${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${getSquare(after, to)?.terrain === 'woods' ? `Ambush from woods: +${AMBUSH_POWER} per figure.` : `Open ground: −${OPEN_GROUND_PENALTY} per figure.`}`;
     const bonus = getSquare(after, to)?.terrain === 'woods' ? 'Woods prevent the charge bonus.' : '+6 per rider against targets outside woods and farmhouses.';
     return `Cavalry can still charge${targets.length ? ` (${targets.length} target${targets.length === 1 ? '' : 's'} in reach)` : ', but no enemy is in reach'}. ${bonus}`;
   });

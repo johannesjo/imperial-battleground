@@ -67,7 +67,7 @@ function drawSquareGround(ctx: CanvasRenderingContext2D, owner: Player, size: nu
 export const IMPACT_TIME = 0.48;
 export const MUSKET_FLIGHT = 0.045;
 // Muskets fire a coordinated salvo; slower cannonballs launch earlier to arrive with it.
-export const volleyTime = (regiment: number, figure: number, type: UnitType) => type === 'infantry'
+export const volleyTime = (regiment: number, figure: number, type: UnitType) => type === 'infantry' || type === 'warriors'
   ? IMPACT_TIME - MUSKET_FLIGHT : 0.18 + (regiment % 3) * 0.025 + figure * 0.015;
 export type TroopFacing = 'north' | 'south' | 'east' | 'west';
 export interface FigureMotion { kind: 'march' | 'attack'; progress: number; volleyIndex: number }
@@ -169,6 +169,11 @@ export async function loadArt(): Promise<void> {
       cacheSprite(`${index < 2 ? 1 : 2}-${types[column]}-${atlas === 0 ? 0 : atlas + 1}-${index % 2 ? 'south' : 'north'}`, sprite);
     }));
   });
+  // Placeholder Native warriors until they have their own painted atlas (see PAINTED-ARTWORK.md).
+  for (const [key, sprite] of [...sprites]) {
+    const match = /^([12])-infantry-(.+)$/.exec(key);
+    if (match) cacheSprite(`${match[1]}-warriors-${match[2]}`, warpaint(sprite));
+  }
   artRevision++;
   for (const result of results) {
     if (result.status === 'rejected') console.warn(result.reason);
@@ -190,15 +195,68 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.restore();
 }
 
+/** Placeholder Native dress from the musketeer and cavalry sprites: breeches, belts, gaiters and
+ *  boots become buckskin leggings and moccasins, the hat dark hair; the team-coloured coat stays so
+ *  the sides remain clear, and so do chestnut horses. Feathers mark the head. */
+function warpaint(source: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas'); out.width = source.width; out.height = source.height;
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(source, 0, 0);
+  const image = ctx.getImageData(0, 0, out.width, out.height), px = image.data, scale = out.width / 256;
+  // The head is the first row with a wide opaque run, so a raised sabre or musket tip doesn't count.
+  let head: { y: number; x: number } | null = null;
+  for (let y = 0; y < out.height && !head; y++) {
+    let run = 0;
+    for (let x = 0; x < out.width; x++) {
+      run = px[(y * out.width + x) * 4 + 3]! >= 128 ? run + 1 : 0;
+      if (run >= 12 * scale) { head = { y, x: x - run / 2 }; break; }
+    }
+  }
+  const hair = (head?.y ?? 0) + 20 * scale;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3]! < 8) continue;
+    const r = px[i]!, g = px[i + 1]!, b = px[i + 2]!;
+    const light = (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+    // Navy and crimson coats keep the team colour, chestnut and bay horses their coat.
+    if (b - Math.max(r, g) > 10 || (r - g > 70 && r - b > 70) || (r > g && g > b && r - b > 50 && light < 0.55)) continue;
+    const y = Math.floor(i / 4 / out.width);
+    // Dark hair under the hat line; elsewhere every other tone becomes tanned hide.
+    const [tr, tg, tb] = y < hair && light < 0.4 ? [44, 30, 22] : [116 + 130 * light, 76 + 100 * light, 42 + 60 * light];
+    px[i] = r + (tr - r) * 0.85; px[i + 1] = g + (tg - g) * 0.85; px[i + 2] = b + (tb - b) * 0.85;
+  }
+  ctx.putImageData(image, 0, 0);
+  if (head) {
+    // Two eagle feathers, white with dark tips, tied at the crown.
+    for (const tilt of [0.45, -0.1]) {
+      ctx.save();
+      ctx.translate(head.x, head.y + 7 * scale); ctx.rotate(tilt);
+      ctx.fillStyle = '#f3ead6'; ctx.strokeStyle = '#3a2a1c'; ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath(); ctx.ellipse(0, -15 * scale, 4.5 * scale, 16 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#2b2018';
+      ctx.beginPath(); ctx.ellipse(0, -27 * scale, 3.5 * scale, 5 * scale, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+  return out;
+}
+
+const nativeDress = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+function painted(sprite: HTMLCanvasElement): HTMLCanvasElement {
+  let out = nativeDress.get(sprite);
+  if (!out) { out = warpaint(sprite); nativeDress.set(sprite, out); }
+  return out;
+}
+
 /** Horde honours: Elites glow; the Guard also wears gilded armour and carries a standard. */
-export type RegimentFlair = 'elite' | 'guard';
+/** 'native' paints cavalry as mounted braves, with the same placeholder dress as the warriors. */
+export type RegimentFlair = 'elite' | 'guard' | 'native';
 
 const gilded = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 const haloed = { elite: new WeakMap<HTMLCanvasElement, HTMLCanvasElement>(), guard: new WeakMap<HTMLCanvasElement, HTMLCanvasElement>() };
 const HALO_PAD = 32;
 
 /** Bakes the honour glow around a sprite once, so frames draw one image instead of a live shadow blur. */
-function honoured(sprite: HTMLCanvasElement, flair: RegimentFlair): HTMLCanvasElement {
+function honoured(sprite: HTMLCanvasElement, flair: 'elite' | 'guard'): HTMLCanvasElement {
   let out = haloed[flair].get(sprite);
   if (out) return out;
   out = document.createElement('canvas'); out.width = sprite.width + HALO_PAD * 2; out.height = sprite.height + HALO_PAD * 2;
@@ -351,10 +409,10 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
     }
     const sprite = sprites.get(`${owner}-${type}-${frame}${view}`) ?? sprites.get(`${owner}-${type}-0${view}`) ?? sprites.get(`${owner}-${type}-${frame}`) ?? sprites.get(`${owner}-${type}-0`);
     if (forecast && i >= forecast.remaining) ctx.globalAlpha *= 0.5;
-    if (sprite && flair && !fallen) {
+    if (sprite && flair && flair !== 'native' && !fallen) {
       const pad = HALO_PAD / sprite.width * figureSize;
       ctx.drawImage(honoured(sprite, flair), -Math.round(figureSize / 2) - pad, -Math.round(figureSize / 2) - pad, figureSize + pad * 2, figureSize + pad * 2);
-    } else if (sprite) ctx.drawImage(flair === 'guard' ? gild(sprite) : sprite, -Math.round(figureSize / 2), -Math.round(figureSize / 2), figureSize, figureSize);
+    } else if (sprite) ctx.drawImage(flair === 'guard' ? gild(sprite) : flair === 'native' ? painted(sprite) : sprite, -Math.round(figureSize / 2), -Math.round(figureSize / 2), figureSize, figureSize);
     else {
       ctx.fillStyle = owner === 1 ? '#72bce5' : '#ed826a';
       ctx.fillRect(-figureSize / 4, -figureSize / 4, figureSize / 2, figureSize / 2);
