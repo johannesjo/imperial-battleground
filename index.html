@@ -176,7 +176,8 @@
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
     .mode-card.daily:has(+ .campaign) { margin-bottom: 8px; }
-    #campaign { width: 520px; max-width: min(520px, 96vw); max-height: 96dvh; padding: 16px 16px 0; overflow-y: auto; }
+    /* Edge-to-edge on Android: keep the pinned March button clear of the system bars. */
+    #campaign { width: 520px; max-width: min(520px, 96vw); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); padding: 16px 16px 0; overflow-y: auto; }
     #campaign-kicker { margin: 0; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #c9b98e; }
     #campaign h2 { font-size: 21px; margin-bottom: 6px; padding-bottom: 6px; }
     #campaign-summary { margin-bottom: 8px; font-size: 14px; color: #f1dfb9; }

@@ -1199,9 +1199,10 @@ function checkpointCampaign() {
   savedCampaign = { version: 1, run: campaign, difficulty: difficultySelect.value as AIDifficulty, report: campaignReport };
   campaignSaved = writeCampaignSave(savedCampaign);
 }
-function newCampaign() {
+/** Opening the map only previews a new campaign; it is saved once the first march begins or on restart. */
+function newCampaign(save = true) {
   campaign = startCampaign(); campaignReport = [];
-  checkpointCampaign();
+  if (save) checkpointCampaign();
 }
 function openCampaign() {
   leaveOnline();
@@ -1209,7 +1210,7 @@ function openCampaign() {
   if (savedCampaign) {
     campaign = savedCampaign.run; campaignReport = savedCampaign.report;
     difficultySelect.value = savedCampaign.difficulty;
-  } else newCampaign();
+  } else newCampaign(false);
   showCampaignMap(campaignComplete(campaign!) ? 'complete' : 'map');
   draw();
 }
@@ -1223,7 +1224,7 @@ const TROOPS = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns' }
 const TROOP = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'gun' } as const;
 function enemySummary(battle: CampaignBattle): string {
   const types = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, battle.enemy.filter(u => u.type === type).length] as const)
-    .filter(([, count]) => count).map(([type, count]) => `${count} ${TROOPS[type]}`).join(', ');
+    .filter(([, count]) => count).map(([type, count]) => `${count} ${count === 1 ? TROOP[type] : TROOPS[type]}`).join(', ');
   const elites = battle.enemy.filter(u => (u.xp ?? 0) >= 6).length;
   return `${types}${elites ? ` · ${elites} Elite` : ''}`;
 }
@@ -1300,6 +1301,7 @@ campaignButton.onclick = openCampaign;
 document.getElementById('campaign-march')!.onclick = () => {
   if (!campaign || !campaignDialog.open) return;
   if (campaignComplete(campaign)) { newCampaign(); showCampaignMap('map'); draw(); return; }
+  checkpointCampaign();
   campaignDialog.close();
   startBattle(createCampaignBattle(campaign));
   draw();
@@ -1474,6 +1476,8 @@ async function joinOnline(id: string, ranked = false) {
 
 function enterOnline(match: MatchRecord, seat: Player) {
   leaveOnline();
+  // A join that completes behind a Horde or campaign screen must not leave it blocking the battle.
+  hordeCamp.close(); campaignDialog.close();
   horde = null; campaign = null; solo = false; onlineMode = true; rankedMode = match.ranked;
   setMatchInUrl(match.id, match.ranked);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
