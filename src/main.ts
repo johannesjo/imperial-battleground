@@ -10,6 +10,7 @@ import { canvas, draw, observeStage, rc, setupView } from './ui/view';
 import { setupCommandPanel } from './ui/command-panel';
 import { setupTutorial, startLesson, tutorialProgress, tutorialSeen } from './ui/tutorial-coach';
 import { setupHordeCamp } from './ui/horde-camp';
+import { setupCampaign } from './ui/campaign-map';
 import { openSharedMatch, setupOnline, watchRankedBattles } from './ui/online-play';
 
 setupMenus();
@@ -17,6 +18,7 @@ setupView();
 setupCommandPanel();
 setupTutorial();
 setupHordeCamp();
+setupCampaign();
 setupOnline();
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({

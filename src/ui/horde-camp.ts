@@ -1,19 +1,22 @@
 // src/ui/horde-camp.ts
 // Horde runs between battles: the commander choice, the camp after each wave (upgrade, then route),
 // defeat and the final result, autosaves, and the Daily March board.
-import type { HordeCommanderId, HordePlan, HordeRun } from '../horde';
+import type { HordeCommanderId, HordeRun } from '../horde';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, isFinalWave, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses } from '../horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from '../horde-save';
+import type { TerrainMap } from '../terrain';
 import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from '../daily';
 import { battleReport, battleHighlights } from '../battle-summary';
 import { enemyArt, upgradeArt } from '../card-art';
 import { activeAnimation, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
 import { difficulty, setDifficulty, setPlayMode } from './menus';
 import { leaveOnline } from './online-play';
+import { campaign, dropCampaign, leaveCampaign } from './campaign-map';
 import { draw } from './view';
 
 export let horde: HordeRun | null = null;
-let waveSettled = false;
+/** The battle's result has been shown (camp or campaign map), so it is not shown again. */
+export let waveSettled = false;
 let bestHordeScore = 0;
 /** The UTC day of the daily run in progress, or null for an ordinary run. */
 export let dailyDay: string | null = null;
@@ -35,6 +38,8 @@ let campReport: string[] = [], campSummary = '';
 
 /** The camp dialog is up: the board takes no orders. */
 export function campOpen(): boolean { return hordeCamp.open; }
+export function closeCamp() { hordeCamp.close(); }
+export function settleWave() { waveSettled = true; }
 /** Leaves any Horde run; its autosave stays for Continue. */
 export function dropHorde() { horde = null; }
 export function clearHordeRun() { horde = null; dailyDay = null; boardRun = false; }
@@ -55,7 +60,7 @@ function checkpointHorde(stage: HordeSave['stage']) {
 function openHorde(daily: boolean) {
   const save = daily ? savedDaily : savedHorde;
   if (!save) { showHordeCommanders(daily); return; }
-  leaveOnline(); setPlayMode('solo');
+  leaveOnline(); setPlayMode('solo'); dropCampaign();
   horde = save.run; dailyDay = save.dailyDay; boardRun = save.boardRun;
   campReport = save.report; campSummary = save.summary;
   setDifficulty(save.difficulty);
@@ -119,7 +124,7 @@ function showHordeCommanders(daily: boolean) {
 function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
   leaveOnline();
-  setPlayMode('solo');
+  setPlayMode('solo'); dropCampaign();
   horde = startHorde(undefined, { commander, seed: seed ?? Math.floor(Math.random() * 0x100000000) });
   campReport = []; campSummary = '';
   boardRun = !!dailyDay && dailyCounts(dailyDay);
@@ -234,7 +239,7 @@ function showHordeReward() {
   if (!hordeCamp.open) hordeCamp.showModal();
 }
 /** A miniature of the field, enemy home row on top, as blue sees it. */
-function terrainSketch(plan: HordePlan): HTMLElement {
+export function terrainSketch(plan: { terrain: TerrainMap }): HTMLElement {
   const sketch = document.createElement('div');
   sketch.className = 'route-map';
   sketch.setAttribute('aria-hidden', 'true');
@@ -245,7 +250,7 @@ function terrainSketch(plan: HordePlan): HTMLElement {
   }
   return sketch;
 }
-function terrainSummary(plan: HordePlan): string {
+export function terrainSummary(plan: { terrain: TerrainMap }): string {
   const count = (terrain: string) => plan.terrain.flat().filter(t => t === terrain).length;
   const woods = count('woods'), hills = count('hill'), farmhouses = count('farmhouse');
   const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`,
@@ -368,7 +373,8 @@ export function syncHordeControls() {
     : 'Survive 10 escalating waves · upgrade your army after every victory';
   for (const id of ['horde-pause', 'horde-abort']) {
     const button = document.getElementById(id) as HTMLButtonElement;
-    button.hidden = !horde || state.phase === 'game-over' || state.phase === 'scenario-select';
+    button.hidden = !(horde || (campaign && id === 'horde-pause')) || state.phase === 'game-over' || state.phase === 'scenario-select';
+    button.title = campaign ? 'Continue from the start of this battle' : id === 'horde-pause' ? 'Continue from the start of this wave' : '';
     button.disabled = !!activeAnimation || computerRunning;
   }
   const bestBadge = document.getElementById('horde-best-badge')!;
@@ -378,7 +384,7 @@ export function syncHordeControls() {
 
 export function setupHordeCamp() {
   hordeCamp.addEventListener('cancel', event => event.preventDefault());
-  document.getElementById('horde-pause')!.onclick = pauseHorde;
+  document.getElementById('horde-pause')!.onclick = () => { if (campaign) leaveCampaign(); else pauseHorde(); };
   document.getElementById('horde-camp-pause')!.onclick = pauseHorde;
   document.getElementById('horde-abort')!.onclick = () => {
     if (!horde || activeAnimation || computerRunning || !window.confirm('Abandon this Horde run? Its autosave will be deleted.')) return;

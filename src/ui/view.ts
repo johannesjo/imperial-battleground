@@ -10,6 +10,7 @@ import { activeAnimation, animationProgress, announceResult, assaultCandidates, 
 import { choosingMap, hoveredScenario, syncMenus } from './menus';
 import { syncCommandBar } from './command-panel';
 import { campAfterBattle, syncHordeControls } from './horde-camp';
+import { campaignAfterBattle, syncCampaignButton } from './campaign-map';
 import { syncTutorial, tutorial } from './tutorial-coach';
 import { syncRankedNote } from './online-play';
 
@@ -97,6 +98,7 @@ export function draw(syncControls = true) {
     if (state.phase !== 'scenario-select') canvas.style.cursor = 'default';
     const choosingMode = syncMenus();
     syncHordeControls();
+    syncCampaignButton();
     const stage = document.getElementById('stage')!;
     if (stage.hidden !== choosingMode) {
       stage.hidden = choosingMode;
@@ -121,6 +123,7 @@ export function draw(syncControls = true) {
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
     renderGameOver(rc, state.winner, victoryReason(state), localArmy() !== null && state.winner !== localArmy());
     campAfterBattle();
+    campaignAfterBattle();
     return;
   }
   render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : [], endTurnSuggested());

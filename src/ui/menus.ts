@@ -50,7 +50,7 @@ export function syncMenus(): boolean {
   playMenu.hidden = !choosingMode;
   document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
   document.getElementById('mode-hint')!.textContent = onlineMode
-    ? rankedMode ? 'Ranked · Choose a map to invite an Android opponent' : 'Multiplayer · Choose a map to invite a friend'
+    ? 'Multiplayer · Choose a map to invite a friend'
     : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
   return choosingMode;

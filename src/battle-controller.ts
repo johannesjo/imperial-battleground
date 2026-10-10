@@ -28,6 +28,7 @@ import type { AssaultPlan } from './assault-plan';
 import { battleSound, choosingMap, difficulty, onlineMode, setChoosingMap, settings, solo } from './ui/menus';
 import { closeCommands, setFeedback } from './ui/command-panel';
 import { campOpen, dailyDay, dropHorde, horde, hordeConceded, resetWave } from './ui/horde-camp';
+import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
 import { dropTutorial, exitTutorial, heldBack, noteTutorialAttack, showTutorialComplete, startLesson, tutorial, tutorialHold } from './ui/tutorial-coach';
 import { hostOnline, leaveOnline, online, onlineWaitFeedback, resignOnline, sealFormation, sendOnlineTurn } from './ui/online-play';
 import { draw, needsAnimation, rc, startAnimLoop } from './ui/view';
@@ -83,6 +84,9 @@ export function isFlipped(): boolean {
 export function localArmy(): Player | null {
   return online ? online.seat : solo ? 1 : null;
 }
+
+/** Horde and campaign screens are modal: the battlefield ignores input while one is open. */
+export function modeDialogOpen() { return campOpen() || campaignMapOpen(); }
 
 /** Orders come from elsewhere: the computer is thinking, or the online opponent holds the turn. */
 export function inputLocked(): boolean {
@@ -372,11 +376,11 @@ export function handleAction(action: GameAction) {
     if (at) handleAction({ type: 'selectGrid', ...at, unitIndex: -1 });
     return;
   }
-  if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !campOpen()) {
+  if (action.type === 'retreat' && online?.phase === 'battle' && state.phase === 'playing' && !modeDialogOpen()) {
     resignOnline(online); return;
   }
   if (action.type !== 'retreat' && skipAnimation()) return;
-  if (inputLocked() || activeAnimation || campOpen()) return;
+  if (inputLocked() || activeAnimation || modeDialogOpen()) return;
   const beforeAction = state;
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
   else if (action.type === 'tap') battleSound.cue('cancel');
@@ -387,7 +391,7 @@ export function handleAction(action: GameAction) {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null && onlineMode) void hostOnline(idx);
       else if (idx != null) {
-        dropHorde();
+        dropHorde(); dropCampaign();
         // Local battles vary the ground; online battles keep the classic field both sides verify.
         startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
       }
@@ -407,7 +411,7 @@ export function handleAction(action: GameAction) {
         else exitTutorial();
         return;
       }
-      dropHorde();
+      dropHorde(); dropCampaign();
       leaveOnline();
       returnToMenu();
     }
@@ -634,7 +638,8 @@ export function handleAction(action: GameAction) {
 
     case 'retreat': {
       if (tutorial) { exitTutorial(); return; }
-      if (!window.confirm(horde ? 'Concede and abandon this Horde run? Its autosave will be deleted.' : 'Concede this battle?')) break;
+      if (!window.confirm(horde ? 'Concede and abandon this Horde run? Its autosave will be deleted.'
+        : campaign ? 'Concede this battle? You can retry it from the campaign map.' : 'Concede this battle?')) break;
       const winner: 1 | 2 = state.currentPlayer === 1 ? 2 : 1;
       state = { ...state, phase: 'game-over', winner };
       recordTransition(beforeAction, state);
@@ -728,7 +733,7 @@ export function narrateAnimation() {
 }
 /** The local player has spent every attack order, or no regiment can do anything more. */
 export function endTurnSuggested(): boolean {
-  if (state.phase !== 'playing' || activeAnimation || inputLocked() || campOpen()) return false;
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen()) return false;
   return state.actionPoints <= 0 || !regimentEntries().some(entry => availableOrders(entry).length);
 }
 let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null = null;

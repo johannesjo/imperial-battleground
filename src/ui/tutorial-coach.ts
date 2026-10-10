@@ -13,6 +13,7 @@ import { activeAnimation, plannedMove, plannedTarget, queuedCharge, returnToMenu
 import { battleSound, setChoosingMap, setDifficulty, setPlayMode } from './menus';
 import { commandPanel, launchButton, moveButton, undoButton } from './command-panel';
 import { clearHordeRun, dropHorde } from './horde-camp';
+import { dropCampaign } from './campaign-map';
 import { leaveOnline } from './online-play';
 import { canvas, draw, rc, startAnimLoop } from './view';
 
@@ -45,7 +46,7 @@ export function startLesson(index: number) {
   leaveOnline();
   if (tutorial) clearTimeout(tutorial.advance);
   tutorial = { index, attacks: [], complete: false };
-  clearHordeRun(); setPlayMode('solo'); setChoosingMap(false);
+  clearHordeRun(); dropCampaign(); setPlayMode('solo'); setChoosingMap(false);
   // Drills are not real battles: nothing to record or save as a replay.
   startDrill(TUTORIAL[index]!.setup());
   draw(); startAnimLoop();
@@ -189,7 +190,7 @@ export function setupTutorial() {
     tutorial = null;
     tutorialDoneDialog.close();
     leaveOnline();
-    dropHorde(); setPlayMode('solo');
+    dropHorde(); dropCampaign(); setPlayMode('solo');
     setDifficulty('recruit');
     // The smallest battle against the gentler opponent: one regiment of each kind.
     startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })));

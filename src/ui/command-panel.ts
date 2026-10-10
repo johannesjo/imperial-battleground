@@ -12,9 +12,11 @@ import { getSquare } from '../game-state';
 import { defenceOrder, isGuard, remainingHealth } from '../combat';
 import { armyTotals, flagExposed } from '../battle-summary';
 import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank } from '../horde';
+import { CAMPAIGN_BATTLES, campaignComplete } from '../campaign';
 import { assaultVerb } from '../types';
-import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
-import { campOpen, horde, hordeSaved } from './horde-camp';
+import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
+import { horde, hordeSaved } from './horde-camp';
+import { campaign, campaignSaved } from './campaign-map';
 import { tutorial, tutorialGuidance, tutorialHold } from './tutorial-coach';
 import { syncOnlineButtons } from './online-play';
 import { canvas, draw, rc } from './view';
@@ -59,10 +61,10 @@ export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = n
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
   const marshal = horde && hordeMarshal(horde);
-  commandTitle.textContent = `${horde ? `${hordeWaveName(horde.wave)}${marshal ? ` · ${marshal.name}` : ''}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
+  commandTitle.textContent = `${campaign && !campaignComplete(campaign) ? `Battle ${campaign.battle + 1}/${CAMPAIGN_BATTLES.length} · ` : ''}${horde ? `${hordeWaveName(horde.wave)}${marshal ? ` · ${marshal.name}` : ''}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
   status.textContent = feedback.summary;
-  if (horde && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
-  if (horde && !hordeSaved) status.textContent += ' Autosave unavailable on this device; keep the game open.';
+  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
+  if ((horde && !hordeSaved) || (campaign && !campaignSaved)) status.textContent += ' Autosave unavailable on this device; keep the game open.';
   const key = note ? `${note}\n${commandTitle.textContent}\n${status.textContent}` : '';
   if (key !== noteKey) {
     noteKey = key; clearTimeout(noteTimer);
@@ -140,7 +142,7 @@ export function closeCommands() {
 
 /** What the main button does while an attack or move is lined up, if anything. */
 function primaryAction(): PrimaryAction | null {
-  if (state.phase !== 'playing' || activeAnimation || inputLocked() || campOpen()) return null;
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen()) return null;
   // A target nobody can reach leaves the button as END TURN: there is nothing to carry out.
   if (plannedTarget && (assaultCandidates.length || selectedUnitIds.length)) {
     const plan = squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`);
