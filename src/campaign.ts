@@ -45,7 +45,7 @@ export const CAMPAIGN_BATTLES: readonly CampaignBattle[] = [
   { id: 'forest', title: 'The Forest Road', objective: 'capture',
     story: 'Count Orsini\'s riders lurk in the trees. Break them before they reach our guns.',
     terrain: [['plain', 'plain', 'hill'], ['woods', 'plain', 'woods'], ['woods', 'plain', 'woods'], ['plain', 'plain', 'plain']],
-    enemy: [r('cavalry', 3), r('cavalry', 2), r('cavalry', 2), r('cavalry', 2), r('infantry', 2), r('artillery', 2)],
+    enemy: [r('cavalry', 3), r('cavalry', 2), r('cavalry', 2), r('infantry', 2), r('artillery', 2)],
     experience: 1, reinforcements: ['cavalry'] },
   { id: 'heights', title: 'The Heights of Saint-Aubin', objective: 'capture',
     story: 'Red\'s guns crown the ridge. Storm it and seize their standard.',
