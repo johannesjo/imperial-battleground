@@ -1,7 +1,7 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
 import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
 import { troopPowerBonus } from './ranks';
@@ -239,7 +239,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
   const terrainNotes: string[] = cover ? [`${targetTerrain === 'farmhouse' ? 'Farmhouse' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
   if (targetTerrain === 'farmhouse') terrainNotes.push('Garrisoned musketeers never fall back from a farmhouse.');
-  const pools: Array<{ unitId: string; type: Unit['type']; shots: number; power: number; distance: number; modifiers: string[] }> = [];
+  const pools: Array<{ unitId: string; type: Unit['type']; brave?: true; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
@@ -277,7 +277,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
         unitPower += training;
         modifiers.push(`Horde rank & upgrades +${training}`);
       }
-      pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
+      pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true as const } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
   if (square && allAttackers.some(u => u.type === 'cavalry')) roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);

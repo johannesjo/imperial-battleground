@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveUnit, moveUnits, previewAttack } from '../actions';
 import { computerStep } from '../ai';
 import { BRAVE_ID_PREFIX, defenceOrder, isBrave } from '../combat';
-import { unitName } from '../feedback';
+import { assaultFeedback, unitName } from '../feedback';
+import { volleyTime } from '../art';
 import { isFairInitialState } from '../online-core';
 import { BattleRecording, replayBattle } from '../commands';
 import { createDeploymentState, placeDeployment, quickDeployment } from '../deployment';
@@ -10,7 +11,7 @@ import { createInitialState, createUnit, getSquare } from '../game-state';
 import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_ARMIES, hordeSpoils, startHorde } from '../horde';
 import { getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
 import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain } from '../terrain';
-import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY, SCENARIOS } from '../types';
+import { AMBUSH_POWER, BASE_POWER, OPEN_GROUND_PENALTY, SCENARIOS, assaultVerb } from '../types';
 import type { GameState, GridRow, Square, Unit } from '../types';
 
 function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
@@ -55,6 +56,17 @@ describe('Native warriors', () => {
     expect(unitName(cavalry)).toBe('Cavalry');
     // An infantry regiment with the prefix is not a brave.
     expect(isBrave({ ...createUnit('infantry', 1, 2), id: `${BRAVE_ID_PREFIX}y` })).toBe(false);
+  });
+
+  test('assaults and forecasts name native troops correctly', () => {
+    expect(assaultVerb(['warriors'])).toBe('ATTACK');
+    expect(assaultVerb(['infantry', 'artillery'])).toBe('FIRE');
+    expect(volleyTime(0, 0, 'warriors')).toBe(volleyTime(0, 0, 'infantry'));
+    const brave = { ...createUnit('cavalry', 1, 2), id: `${BRAVE_ID_PREFIX}z` };
+    const state = field([[1, 1, brave], [1, 2, createUnit('warriors', 2, 2)]]);
+    const forecast = assaultFeedback(state, [{ col: 1, row: 1 }], { col: 1, row: 2 }, [brave.id]);
+    expect(forecast.reasons.some(r => r.startsWith('Mounted braves:'))).toBe(true);
+    expect(forecast.reasons.some(r => r.startsWith('Defence order: musketeers → warriors → cavalry'))).toBe(true);
   });
 
   test('online guests reject a starting state that smuggles in mounted braves', () => {

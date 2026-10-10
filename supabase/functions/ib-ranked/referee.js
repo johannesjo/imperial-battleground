@@ -629,7 +629,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
         unitPower += training;
         modifiers.push(`Horde rank & upgrades +${training}`);
       }
-      pools.push({ unitId: unit.id, type: unit.type, distance, shots: unit.level, power: unitPower, modifiers });
+      pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }
   }
   if (square && allAttackers.some((u) => u.type === "cavalry"))

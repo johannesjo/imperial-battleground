@@ -67,7 +67,7 @@ function drawSquareGround(ctx: CanvasRenderingContext2D, owner: Player, size: nu
 export const IMPACT_TIME = 0.48;
 export const MUSKET_FLIGHT = 0.045;
 // Muskets fire a coordinated salvo; slower cannonballs launch earlier to arrive with it.
-export const volleyTime = (regiment: number, figure: number, type: UnitType) => type === 'infantry'
+export const volleyTime = (regiment: number, figure: number, type: UnitType) => type === 'infantry' || type === 'warriors'
   ? IMPACT_TIME - MUSKET_FLIGHT : 0.18 + (regiment % 3) * 0.025 + figure * 0.015;
 export type TroopFacing = 'north' | 'south' | 'east' | 'west';
 export interface FigureMotion { kind: 'march' | 'attack'; progress: number; volleyIndex: number }

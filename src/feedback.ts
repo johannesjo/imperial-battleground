@@ -9,6 +9,8 @@ export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', ca
 const WARRIOR_ROLE = `Ambush: move up to two tiles and strike after moving one. +${AMBUSH_POWER} damage per figure attacking from woods, −${OPEN_GROUND_PENALTY} from open ground. Never pinned: they slip out of and along an enemy line. Cannot form square or hold a farmhouse.`;
 /** Display name of one regiment; mounted braves are cavalry by type. */
 export const unitName = (unit: Unit): string => isBrave(unit) ? 'Mounted braves' : UNIT_NAMES[unit.type];
+/** Display name of an attacking regiment's pool. */
+export const poolName = (pool: { type: UnitType; brave?: true }): string => pool.brave ? 'Mounted braves' : UNIT_NAMES[pool.type];
 export interface Feedback { title: string; summary: string; reasons: string[]; tags: string[] }
 export const coordinate = (p: Position) => `${String.fromCharCode(65 + p.col)}${p.row + 1}`;
 export const armyName = (player: number) => player === 1 ? 'Blue army' : 'Red army';
@@ -80,8 +82,8 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     if (plan.bonuses.length && plan.pools.some(p => p.type === 'artillery')) reasons.push('Guns ignore these bonuses and use their own range-based damage.');
     reasons.push(`Base musketeer and cavalry damage per figure: ${plan.power} (capped at 36, never below 2), before charge, square and Horde bonuses. Each regiment's total follows.`);
   }
-  for (const pool of plan.pools) reasons.push(`${UNIT_NAMES[pool.type]}: ${pool.shots} × ${pool.power} = ${pool.shots * pool.power} damage${pool.type === 'artillery' ? ` at range ${pool.distance}` : ''}${pool.modifiers.length ? ` (${pool.modifiers.join(', ')})` : ''}.`);
-  reasons.push('Defence order: musketeers → cavalry → guns. Within a type, arrival order breaks ties. Damage spills to the next regiment only after the front regiment is destroyed.');
+  for (const pool of plan.pools) reasons.push(`${poolName(pool)}: ${pool.shots} × ${pool.power} = ${pool.shots * pool.power} damage${pool.type === 'artillery' ? ` at range ${pool.distance}` : ''}${pool.modifiers.length ? ` (${pool.modifiers.join(', ')})` : ''}.`);
+  reasons.push(`Defence order: musketeers → ${plan.defenders.some(u => u.type === 'warriors') ? 'warriors → ' : ''}cavalry → guns. Within a type, arrival order breaks ties. Damage spills to the next regiment only after the front regiment is destroyed.`);
   for (const [index, unit] of defenceOrder(plan.defenders).entries()) {
     const outcome = plan.unitDamage.find(d => d.unitId === unit.id);
     reasons.push(`${index + 1}. ${unitName(unit)}: ${remainingHealth(unit)} → ${outcome?.remainingHealth ?? remainingHealth(unit)} health; ${outcome?.damage ?? 0} figure${outcome?.damage === 1 ? '' : 's'} lost${outcome?.destroyed ? ' — destroyed' : ''}.`);

@@ -6,7 +6,7 @@ import { getSquare } from './game-state';
 import { getValidMoves, getValidGroupMoves, getValidAttacks } from './rules';
 import { chargeApproach, planRides, previewAttack } from './actions';
 import type { Ride } from './actions';
-import { UNIT_NAMES, coordinate, attackRestriction } from './feedback';
+import { coordinate, attackRestriction, unitName } from './feedback';
 
 export function samePos(a: Position, b: Position): boolean {
   return a.col === b.col && a.row === b.row;
@@ -104,7 +104,7 @@ export function excludedFromAssault(state: GameState, selectedUnitIds: string[],
     const reason = chargeApproach(state, [id], pos, target)
       ? plan?.rides.length ? 'its ride adds no damage, or its approach tile is taken' : 'riding in adds no damage to this attack'
       : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
-    return [`Sits out: ${UNIT_NAMES[unit.type]} at ${coordinate(pos)} — ${reason}.`];
+    return [`Sits out: ${unitName(unit)} at ${coordinate(pos)} — ${reason}.`];
   });
 }
 

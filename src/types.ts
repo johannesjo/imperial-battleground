@@ -10,7 +10,8 @@ export type UnitType = 'infantry' | 'cavalry' | 'artillery' | 'warriors';
 export function assaultVerb(types: readonly UnitType[]): 'FIRE' | 'CHARGE' | 'ATTACK' {
   if (!types.length) return 'ATTACK';
   if (types.every(t => t === 'cavalry')) return 'CHARGE';
-  return types.includes('cavalry') ? 'ATTACK' : 'FIRE';
+  // Warriors strike with musket, bow and tomahawk: neither a volley nor a charge.
+  return types.includes('cavalry') || types.includes('warriors') ? 'ATTACK' : 'FIRE';
 }
 
 export interface Unit {
@@ -245,6 +246,6 @@ export interface SquarePreview {
   readonly unitDamage?: AttackResult['unitDamage'];
   readonly retreatMoves?: Array<{ unitId: string; to: Position }>;
   readonly retreatGhosts?: Array<{ unit: Unit; to: Position; slotIndex: number; formationSize: number }>;
-  readonly pools?: Array<{ unitId: string; type: UnitType; shots: number; power: number; modifiers: string[] }>;
+  readonly pools?: Array<{ unitId: string; type: UnitType; brave?: true; shots: number; power: number; modifiers: string[] }>;
   readonly damagePoints?: number;
 }
