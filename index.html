@@ -452,12 +452,6 @@
     #ranked-dialog .ranked-primary { width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 15px; font-weight: 700; letter-spacing: .3px;
       background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; text-shadow: 0 1px #fff3; }
     #ranked-dialog .ranked-primary:hover:not(:disabled) { background: #eddaa9; color: #17221b; }
-    #ranked-join-row { display: flex; gap: 8px; margin-bottom: 4px; }
-    #ranked-invite { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--edge); background: #080f0d80; color: #f3dab0;
-      font: 14px ui-monospace, monospace; }
-    #ranked-invite::placeholder { color: #8e978a; font-family: system-ui, sans-serif; }
-    #ranked-invite:focus-visible { outline: 2px solid #eed08b; outline-offset: 1px; }
-    #ranked-join { min-width: 72px; font-size: 14px; }
     /* Profile card: Elo medallion, record chips and progress to the next title. */
     #ranked-account:not(:empty) { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; margin-bottom: 14px; padding: 14px; border-radius: 8px;
       border: 1px solid #cfb37766; background: radial-gradient(ellipse at 0 0, #cfb37722, transparent 60%), #0b1311a0; box-shadow: inset 0 1px #e8d29b18; }
@@ -799,16 +793,11 @@
       <ul id="ranked-intro" aria-label="About ranked">
         <li><strong>Rated battles</strong><span>Beat stronger commanders for bigger Elo gains</span></li>
         <li><strong>Nine ranks</strong><span>Everyone starts at 1200 as a Sergeant</span></li>
-        <li><strong>Take your time</strong><span>Random opponent or invite · up to 14 days per turn</span></li>
+        <li><strong>Take your time</strong><span>Random opponents · up to 14 days per turn</span></li>
       </ul>
       <div id="ranked-account"></div>
       <button id="ranked-sign-in" class="ranked-primary">Sign in with Google</button>
       <button id="ranked-matchmake" class="ranked-primary" hidden>Find random opponent</button>
-      <button id="ranked-create" class="ranked-primary" hidden>Invite ranked opponent</button>
-      <div id="ranked-join-row" hidden>
-        <input id="ranked-invite" aria-label="Ranked invite link or code" placeholder="Invite link or 6-character code" autocomplete="off" spellcheck="false">
-        <button id="ranked-join" aria-label="Join ranked battle">Join</button>
-      </div>
       <div id="ranked-details" hidden>
         <h3>Your battles</h3>
         <ul id="ranked-battles"></ul>
@@ -819,7 +808,7 @@
       </div>
       <details id="ranked-rules" open>
         <summary>How ranked works</summary>
-        <p>Find random opponent pairs you with another player who is searching; if nobody is, your battle waits in the list until someone is paired into it. Ranked play uses your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
+        <p>Find random opponent pairs you with another searching player. If nobody joins within a minute or two, an AI commander (marked AI) takes the other side; those battles are rated too, but AI commanders stay off the leaderboard. To keep the ladder fair you can’t pick ranked opponents; play friends in Multiplayer. Ranked play uses your Google account and Play Games profile. Your gamer name, Elo, rank and win/loss record appear on the leaderboard. Ratings start at 1200; stronger opponents yield larger gains, and your first 10 rated battles move your rating faster.</p>
         <p>A turn left idle for 14 days counts as a loss. Unfinished deployment expires without a rating change. Conceding counts as a loss. Deleting your ranked profile concedes every battle you have joined.</p>
         <p>Casual battles keep their separate guest session. <a id="ranked-privacy" href="./privacy-policy.html#ranked" target="_blank" rel="noopener">Privacy and account deletion</a></p>
       </details>
