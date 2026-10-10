@@ -51,6 +51,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-color-emoji
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:screens
+      # TEMPORARY debug: print failing screenshots into the log (the artifact cannot be fetched from the agent's sandbox).
+      - if: failure()
+        run: for f in test-results/*/*-actual.png test-results/*/*-diff.png; do echo "IMG $f $(base64 -w0 "$f")"; done
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
