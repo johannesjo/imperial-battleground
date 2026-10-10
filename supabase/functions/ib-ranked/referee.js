@@ -46,8 +46,6 @@ var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
-var MAX_EXTRA_ORDERS = 2;
-var OPENING_BARRAGE_ORDERS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
 var MAX_POWER = 36;
@@ -395,177 +393,7 @@ function isEngaged(state, pos, owner) {
   return ORTHOGONAL.some((d) => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })?.units.some((u) => u.owner !== owner && u.type !== "artillery"));
 }
 
-// src/deployment.ts
-function editable(state) {
-  return state.phase === "deployment" && !state.deploymentReady?.includes(state.currentPlayer);
-}
-function army(state) {
-  return [...getReserve(state, state.currentPlayer), ...state.grid.flat().flatMap((sq) => sq.units).filter((u) => u.owner === state.currentPlayer)].sort((a, b) => b.level - a.level || a.id.localeCompare(b.id));
-}
-function updateFormation(state, reserves, place) {
-  return {
-    ...state,
-    [state.currentPlayer === 1 ? "p1Reserve" : "p2Reserve"]: reserves,
-    grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: place(sq.units, sq.position) })))
-  };
-}
-function resetDeployment(state) {
-  if (!editable(state))
-    return state;
-  return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
-}
-function createDeploymentState(scenario) {
-  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
-  state = resetDeployment(state);
-  state = resetDeployment({ ...state, currentPlayer: 2 });
-  return { ...state, currentPlayer: 1 };
-}
-function placeDeployment(state, id, to) {
-  if (!editable(state) || to.row !== getHomeRow(state.currentPlayer))
-    return state;
-  const target = getSquare(state, to), unit = army(state).find((u) => u.id === id);
-  if (!unit || !target || target.units.length >= 3 || target.units.some((u) => u.owner !== unit.owner || u.id === id))
-    return state;
-  return updateFormation(state, getReserve(state, state.currentPlayer).filter((u) => u.id !== id), (units, pos) => {
-    const remaining = units.filter((u) => u.id !== id);
-    return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
-  });
-}
-function quickDeployment(state) {
-  if (!editable(state))
-    return state;
-  let next = resetDeployment(state);
-  const troops = army(next), queues = ["infantry", "cavalry", "artillery"].map((type) => troops.filter((u) => u.type === type));
-  const row = getHomeRow(state.currentPlayer);
-  const hill = (col) => getSquare(state, { col, row })?.terrain === "hill";
-  for (let rank = 0;rank < 3; rank++)
-    for (const [type, queue] of queues.entries()) {
-      const unit = queue[rank];
-      if (!unit)
-        continue;
-      const preferred = (type === 0 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map((col) => state.currentPlayer === 1 ? col : 2 - col);
-      if (type === 2)
-        preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
-      for (let offset = 0;offset < 3; offset++) {
-        const col = preferred[(rank + offset) % 3];
-        const placed = placeDeployment(next, unit.id, { col, row });
-        if (placed !== next) {
-          next = placed;
-          break;
-        }
-      }
-    }
-  for (const unit of getReserve(next, next.currentPlayer))
-    for (const col of [1, 0, 2]) {
-      const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer) });
-      if (placed !== next) {
-        next = placed;
-        break;
-      }
-    }
-  return next;
-}
-function canReadyDeployment(state) {
-  return editable(state) && state.grid.flat().some((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
-}
-function readyDeployment(state) {
-  if (!canReadyDeployment(state))
-    return state;
-  const ready = [...state.deploymentReady ?? [], state.currentPlayer];
-  return {
-    ...state,
-    deploymentReady: ready,
-    selectedSquare: null,
-    currentPlayer: ready.length === 2 ? 1 : state.currentPlayer === 1 ? 2 : 1,
-    phase: ready.length === 2 ? "handoff" : "deployment-handoff"
-  };
-}
-
-// src/horde.ts
-var CARD_POWER = 3;
-var regiments = (type, level, count) => Array.from({ length: count }, () => ({ type, level }));
-var HORDE_COMMANDERS = {
-  drillmaster: {
-    id: "drillmaster",
-    title: "The Drillmaster",
-    description: `Musketeers, cavalry and a field gun. Musketeers start drilled: +${CARD_POWER} damage per figure.`,
-    army: SCENARIOS[0].army,
-    power: { infantry: CARD_POWER }
-  },
-  cavalry: {
-    id: "cavalry",
-    title: "Cavalry General",
-    description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and a musketeer regiment, no guns. With no losses, replacements are cavalry.`,
-    army: [{ type: "infantry", level: 2 }, ...regiments("cavalry", 2, 2)],
-    power: { cavalry: CARD_POWER },
-    fallback: "cavalry"
-  },
-  gunner: {
-    id: "gunner",
-    title: "Master Gunner",
-    description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns.`,
-    army: [...regiments("infantry", 2, 2), ...regiments("artillery", 2, 2)],
-    canister: true,
-    fallback: "artillery"
-  },
-  levy: {
-    id: "levy",
-    title: "Levée en Masse",
-    description: "Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.",
-    army: [...regiments("infantry", 1, 8), { type: "artillery", level: 2 }],
-    conscripts: 1
-  },
-  guard: {
-    id: "guard",
-    title: "Old Guard",
-    description: "Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements after victories: only captured regiments and reinforcement cards add regiments.",
-    army: [{ type: "cavalry", level: 3, xp: ELITE_XP, guard: true }, { type: "infantry", level: 3, xp: VETERAN_XP }, { type: "artillery", level: 2, xp: VETERAN_XP }],
-    replacements: false
-  }
-};
-var MARSHAL_POWER = 4;
-var COLONEL_ELITES = 2;
-var HORDE_MARSHALS = {
-  gunner: {
-    id: "gunner",
-    name: "Marshal Valcourt",
-    epithet: "the Gunner",
-    description: `His guns fire canister (${CANISTER_POWER} damage at range 1) and deal +${MARSHAL_POWER} damage per figure.`
-  },
-  hammer: {
-    id: "hammer",
-    name: "General Adler",
-    epithet: "the Hammer",
-    description: `+${OPENING_BARRAGE_ORDERS} attack orders on his first turn.`
-  },
-  anvil: { id: "anvil", name: "Marshal Brandt", epithet: "the Anvil", description: "+1 attack order every turn." },
-  raider: {
-    id: "raider",
-    name: "Count Orsini",
-    epithet: "the Raider",
-    description: `His cavalry ride with +1 figure (max 5) and +${MARSHAL_POWER} damage per figure.`
-  },
-  colonel: {
-    id: "colonel",
-    name: "The Grey Colonel",
-    epithet: "of the Old Guard",
-    description: `${COLONEL_ELITES} of his regiments are Elites: +${ELITE_POWER} damage and +${ELITE_FIGURE_HP} health per figure, and they never fall back.`
-  }
-};
-var CARDS = [
-  { id: "infantry-power", title: "Drilled Musketeers", description: "+3 damage per figure for all musketeers, new recruits too." },
-  { id: "cavalry-power", title: "Heavy Cavalry", description: "+3 damage per figure for all cavalry, new recruits too." },
-  { id: "artillery-power", title: "Improved Guns", description: "+3 damage per figure for all guns, new recruits too." },
-  { id: "figures", title: "Expanded Regiments", description: "+1 figure for every regiment, new recruits too. Max 5 figures." },
-  { id: "infantry-reinforcements", title: "Fresh Musketeers", description: "2 musketeer regiments join." },
-  { id: "combined-reinforcements", title: "Specialist Reinforcements", description: "1 cavalry and 1 field gun join." },
-  { id: "orders", title: "Staff Officers", description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
-  { id: "guard-cavalry", title: "Guard Cuirassiers", description: "An Elite heavy cavalry regiment joins. Once per run." },
-  { id: "artillery-reinforcements", title: "Grand Battery", description: "2 field guns join." },
-  { id: "conscript-reinforcements", title: "Conscription", description: "3 one-figure musketeer regiments join. Numbers, not quality." },
-  { id: "barrage", title: "Opening Barrage", description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
-  { id: "canister", title: "Canister Shot", description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` }
-];
+// src/ranks.ts
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
   return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
@@ -1289,6 +1117,92 @@ class BattleRecording {
   }
 }
 
+// src/deployment.ts
+function editable(state) {
+  return state.phase === "deployment" && !state.deploymentReady?.includes(state.currentPlayer);
+}
+function army(state) {
+  return [...getReserve(state, state.currentPlayer), ...state.grid.flat().flatMap((sq) => sq.units).filter((u) => u.owner === state.currentPlayer)].sort((a, b) => b.level - a.level || a.id.localeCompare(b.id));
+}
+function updateFormation(state, reserves, place) {
+  return {
+    ...state,
+    [state.currentPlayer === 1 ? "p1Reserve" : "p2Reserve"]: reserves,
+    grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: place(sq.units, sq.position) })))
+  };
+}
+function resetDeployment(state) {
+  if (!editable(state))
+    return state;
+  return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
+}
+function createDeploymentState(scenario) {
+  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
+  state = resetDeployment(state);
+  state = resetDeployment({ ...state, currentPlayer: 2 });
+  return { ...state, currentPlayer: 1 };
+}
+function placeDeployment(state, id, to) {
+  if (!editable(state) || to.row !== getHomeRow(state.currentPlayer))
+    return state;
+  const target = getSquare(state, to), unit = army(state).find((u) => u.id === id);
+  if (!unit || !target || target.units.length >= 3 || target.units.some((u) => u.owner !== unit.owner || u.id === id))
+    return state;
+  return updateFormation(state, getReserve(state, state.currentPlayer).filter((u) => u.id !== id), (units, pos) => {
+    const remaining = units.filter((u) => u.id !== id);
+    return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
+  });
+}
+function quickDeployment(state) {
+  if (!editable(state))
+    return state;
+  let next = resetDeployment(state);
+  const troops = army(next), queues = ["infantry", "cavalry", "artillery"].map((type) => troops.filter((u) => u.type === type));
+  const row = getHomeRow(state.currentPlayer);
+  const hill = (col) => getSquare(state, { col, row })?.terrain === "hill";
+  for (let rank = 0;rank < 3; rank++)
+    for (const [type, queue] of queues.entries()) {
+      const unit = queue[rank];
+      if (!unit)
+        continue;
+      const preferred = (type === 0 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map((col) => state.currentPlayer === 1 ? col : 2 - col);
+      if (type === 2)
+        preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
+      for (let offset = 0;offset < 3; offset++) {
+        const col = preferred[(rank + offset) % 3];
+        const placed = placeDeployment(next, unit.id, { col, row });
+        if (placed !== next) {
+          next = placed;
+          break;
+        }
+      }
+    }
+  for (const unit of getReserve(next, next.currentPlayer))
+    for (const col of [1, 0, 2]) {
+      const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer) });
+      if (placed !== next) {
+        next = placed;
+        break;
+      }
+    }
+  return next;
+}
+function canReadyDeployment(state) {
+  return editable(state) && state.grid.flat().some((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
+}
+function readyDeployment(state) {
+  if (!canReadyDeployment(state))
+    return state;
+  const ready = [...state.deploymentReady ?? [], state.currentPlayer];
+  return {
+    ...state,
+    deploymentReady: ready,
+    selectedSquare: null,
+    currentPlayer: ready.length === 2 ? 1 : state.currentPlayer === 1 ? 2 : 1,
+    phase: ready.length === 2 ? "handoff" : "deployment-handoff"
+  };
+}
+
 // src/online-core.ts
 function seatForTurn(index) {
   return index % 2 === 0 ? 1 : 2;
@@ -1418,12 +1332,12 @@ function rankedBotTurn(state, difficulty) {
   return { seat, commands, fingerprint: stateFingerprint(playTurn(state, seat, commands).state) };
 }
 export {
-  RANKED_SCENARIO_COUNT,
-  RULES_VERSION,
-  rankedBotDeployment,
-  rankedBotTurn,
-  rankedInitialState,
-  reconstructBattle,
+  validateRankedReveal,
   refereeTurn,
-  validateRankedReveal
+  reconstructBattle,
+  rankedInitialState,
+  rankedBotTurn,
+  rankedBotDeployment,
+  RULES_VERSION,
+  RANKED_SCENARIO_COUNT
 };

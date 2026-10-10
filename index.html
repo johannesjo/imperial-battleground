@@ -175,6 +175,36 @@
     .route-map i.hill { background: #a8935a; box-shadow: inset 0 -4px #7d6b3d; }
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
+    .mode-card.daily:has(+ .campaign) { margin-bottom: 8px; }
+    /* Edge-to-edge on Android: keep the pinned March button clear of the system bars. */
+    #campaign { width: 520px; max-width: min(520px, 96vw); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); padding: 16px 16px 0; overflow-y: auto; }
+    #campaign-kicker { margin: 0; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #c9b98e; }
+    #campaign h2 { font-size: 21px; margin-bottom: 6px; padding-bottom: 6px; }
+    #campaign-summary { margin-bottom: 8px; font-size: 14px; color: #f1dfb9; }
+    #campaign-report { margin-bottom: 8px; padding: 6px 10px; border-left: 3px solid #e6c36a; border-radius: 4px; background: #e6c36a14; font-size: 13px; line-height: 1.4; color: #e8d8a8; white-space: pre-line; }
+    #campaign-battles { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 4px; }
+    #campaign-battles li { display: grid; grid-template-columns: 24px 1fr; gap: 0 10px; align-items: center; padding: 5px 10px; border: 1px solid #bfa97433; border-radius: 6px; background: #0a120f40; font-size: 14px; color: #aeb7a6; }
+    #campaign-battles .step { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid #bfa97466; font-weight: bold; font-size: 12px; }
+    #campaign-battles li.done { color: #c9d4b8; }
+    #campaign-battles li.done .step { background: #4f6b3d; border-color: #9fc27f; color: #eaf5dc; }
+    #campaign-battles li.locked { opacity: .6; }
+    #campaign-battles li.current { border-color: #e6c36a; background: #263b2c; color: #f4ecd8; padding: 10px; }
+    #campaign-battles li.current .step { background: #e6c36a; border-color: #e6c36a; color: #20271e; }
+    #campaign-battles li.current .name { font: bold 17px Cinzel, serif; line-height: 1.25; color: #ffe1a0; }
+    #campaign-battles .detail { grid-column: 1 / -1; margin-top: 6px; }
+    #campaign-battles .detail p { margin: 0 0 8px; font-size: 14px; line-height: 1.4; color: #f4ecd8; font-style: italic; }
+    #campaign-battles .detail-row { display: flex; gap: 12px; align-items: flex-start; }
+    #campaign-battles .route-map { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 64px; padding: 2px 0; border-top: 2px solid #c25a4e; border-bottom: 2px solid #5b8fd0; }
+    #campaign-battles dl { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 0; font-size: 13px; line-height: 1.35; }
+    #campaign-battles dt { color: #c9b98e; font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; padding-top: 2px; }
+    #campaign-battles dd { margin: 0; color: #f4ecd8; }
+    #campaign-restart { display: block; min-height: 44px; margin: 0 auto; background: none; border: 0; box-shadow: none; color: #aeb7a6; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+    #campaign-restart:hover:not(:disabled) { background: none; box-shadow: none; color: #eed6a1; }
+    /* The main choice stays in reach while the battle list scrolls. */
+    .campaign-actions { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin: 4px -16px 0; padding: 10px 16px 16px; background: linear-gradient(#17241fe6, #17241f 30%); }
+    .campaign-actions button { min-height: 52px; }
+    #campaign-march { background: #c9b17a; color: #18221b; font-weight: bold; font-size: 16px; }
+    #campaign[data-screen="defeat"] #campaign-battles li:not(.current) { display: none; }
     #horde-cards .marshal { color: #f4b0a4; }
     #horde-cards dd.marshal { font-weight: bold; }
     #horde-marshal { display: grid; gap: 2px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid #c25a4e80; border-left: 4px solid #d0645a; border-radius: 6px;
@@ -615,6 +645,10 @@
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M10 15l1.5 1.5L15 13"/></svg>
       <span class="mode-text"><strong>Daily March</strong><span>Today's Horde run, the same for everyone · leaderboard</span></span>
     </button>
+    <button id="start-campaign" class="mode-card daily campaign">
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>
+      <span class="mode-text"><strong>Campaign</strong><span>5 linked battles · your army carries over</span></span>
+    </button>
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button id="start-tutorial" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg>
@@ -691,7 +725,7 @@
     <p><strong>After each win:</strong> surviving regiments recover all their figures; destroyed regiments are lost. Regiments on the field at the end gain 1 XP (reserves gain none). One replacement joins, the same type as the first regiment you lost, up to 24 regiments. If none fell it is musketeers, or cavalry for the Cavalry General and field guns for the Master Gunner; the Old Guard gets no replacements. Then choose one of three permanent upgrade cards. Damage upgrades apply after the normal combat modifiers. From wave 6, a rare Guard Cuirassiers card can add one gilded Elite cavalry regiment, once per run (never for the Old Guard, who start with theirs).</p>
     <p><strong>Ranks:</strong> Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
     <p><strong>Hold the line:</strong> waves 3, 6 and 9 offer a defensive route. Keep your flag at B1 safe through five complete enemy turns to win. Capturing the enemy flag or eliminating their army also wins; losing your flag or army loses the wave, which you may retry.</p>
-    <p><strong>Choosing the next battle:</strong> pick one of two. Each card shows the enemy army (Line Regiments, Cavalry Screen, Gun Line or Massed Columns), a map of the ground with the enemy edge in red at the top, the enemy's size and everything you gain. Cavalry Screen adds a captured cavalry regiment, Gun Line a captured field gun, and Massed Columns +1 XP. An orange card is a forced march: up to two more enemy regiments, but +1 XP and a second replacement. Horde ground is not mirrored, except in the first wave.</p>
+    <p><strong>Choosing the next battle:</strong> pick one of two. Each card shows the enemy army, a map of the ground with the enemy edge in red at the top, the enemy's size and everything you gain. Line Regiments, Cavalry Screen, Gun Line and Massed Columns differ in their mix. Three armies bring a twist: the Siege Train's guns fire canister (16 damage at range 1), the Raiding Party gets +2 attack orders on its first turn, and the Woods Screen holds woods across its home row. Cavalry Screen and Raiding Party add a captured cavalry regiment, Gun Line and Siege Train a captured field gun, Massed Columns and Woods Screen +1 XP. An orange card is a forced march: up to two more enemy regiments, but +1 XP and a second replacement. Horde ground is not mirrored, except in the first wave.</p>
     <p><strong>Final wave:</strong> the tenth battle is the enemy's strongest army, always a forced march plus two more regiments, every one a Veteran. Break it to win the run.</p>
     <p><strong>Win:</strong> occupy the enemy’s flag on their central home tile, or eliminate their army. Protect your own flag.</p>
     <p><strong>Deployment:</strong> select troops in reserve and place them on your home row. Rearrange freely, or use Quick formation. Select a placed regiment and use To reserve to hold it back. Each tile holds three regiments; deploy at least one, then press Ready. Reset returns your formation to reserve. Both armies remain hidden until ready; starting troops can act on turn one.</p>
@@ -699,7 +733,7 @@
     <p><strong>Online:</strong> choose Multiplayer from the main menu, pick a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
     <p><strong>Ranked (Android):</strong> sign in under Ranked to find a random opponent or invite one to a rated battle. Everyone starts at 1200 Elo as a Sergeant; beating stronger opponents earns more, and your first 10 rated battles move your rating faster. During a ranked battle, the note above the command panel shows your opponent and what a win or loss is worth. Titles rise from Recruit through Corporal, Sergeant, Lieutenant, Captain, Major, Colonel and General to Marshal at 1850.</p>
     <p><strong>Solo opponent:</strong> set Opponent to Easy or Hard on the map screen before choosing a map. Both use the same deterministic combat rules; Hard considers enemy replies, screens, and flanking positions. Save replay exports a verified record of the battle after deployment, including both armies’ orders.</p>
-    <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers, deployments and squares formed until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone. Concede ends the battle as a loss; in Horde it ends the run.</p>
+    <p><strong>Controls:</strong> tap a regiment directly on the battlefield to select it. The full regiment picker is also available under Battle details. Undo reverses your maneuvers, deployments and squares formed until you attack or end your turn. Speed changes playback between actions. Keyboard: N or Next ready selects the next regiment able to move, attack, or deploy, Enter confirms a planned move or assault, E ends your turn, and Escape clears selection. Committed attacks cannot be undone. Concede ends the battle as a loss; in Horde it ends the run, and in the Campaign you retry the battle.</p>
     <p><strong>Musketeers hold ground:</strong> move one tile or fire at an adjacent tile. <strong>Form square</strong> (1 attack order, musketeers that have not acted this turn): the musketeers face outward with bayonets. Cavalry deal 12 less damage per rider against a square formation, from any direction, but its packed ranks take +10 damage per gun. A square can still fire on later turns; marching off, advancing or breaking ends it. <strong>Cavalry exploit openings:</strong> move one tile and charge, or move two tiles without attacking. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end, or a farmhouse target, prevent it. <strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range 2 deals 20 damage per gun, range 1 or 3 deals 6. <strong>Bombardment:</strong> when guns deal 40 or more damage in one assault, survivors fall back after losing just one figure.</p>
     <p><strong>Hold the line:</strong> musketeers and cavalry control adjacent tiles. Once engaged, you can withdraw to uncontrolled ground, but cannot move directly through the enemy’s line. Cavalry stops when it reaches enemy control.</p>
     <p><strong>Assault:</strong> tap an enemy to target it. Regiments able to join are marked, but none are selected for you; tap the ones you want, then press the Fire, Charge or Attack button below the board, or tap the target again, to commit. Cavalry one ride away can join: they ride one tile, then attack together with the rest. Your selection is never changed for you: selected regiments that cannot take part sit out, and Why / details says why. Why / details explains the exact outcome and restrictions. Mixed arms and attacking from several tiles increase damage. Alternatively, select your regiments first.</p>
@@ -794,6 +828,18 @@
       <button id="online-share" hidden>Share</button>
     </div>
     <div id="online-actions"><button id="online-cancel" hidden>Stop searching</button><button id="online-close">Back to battle</button></div>
+  </dialog>
+  <dialog id="campaign" aria-labelledby="campaign-title">
+    <p id="campaign-kicker"></p>
+    <h2 id="campaign-title"></h2>
+    <p id="campaign-summary"></p>
+    <p id="campaign-report" hidden></p>
+    <ol id="campaign-battles" aria-label="Campaign battles"></ol>
+    <button id="campaign-restart">Restart campaign</button>
+    <div class="campaign-actions">
+      <button id="campaign-exit">Main menu</button>
+      <button id="campaign-march"></button>
+    </div>
   </dialog>
   <dialog id="horde-camp" aria-labelledby="horde-title">
     <h2 id="horde-title"></h2>

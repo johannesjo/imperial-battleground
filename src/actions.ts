@@ -4,7 +4,7 @@ import { ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, HILL_GUN_POWER, DEFAULT_
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare } from './rules';
-import { troopPowerBonus } from './horde';
+import { troopPowerBonus } from './ranks';
 
 function mapGrid(
   state: GameState,
