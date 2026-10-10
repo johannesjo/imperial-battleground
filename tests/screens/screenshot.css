@@ -1,0 +1,2 @@
+/* Applied only while a snapshot is taken. The frozen test clock keeps Chromium's tap flash on screen forever. */
+* { -webkit-tap-highlight-color: transparent !important; }

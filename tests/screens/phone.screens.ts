@@ -1,0 +1,106 @@
+// Key screens on phone sizes (see playwright.config.ts for the sizes). Each test snapshots the viewport and checks
+// that the controls a player needs there are on screen and not covered by an overlay.
+import { test, expect, openGame, settle, tapMap, tapBoardButton, tapTile, battle, expectUnobstructed, expectBoardTargetClear, expectScreen } from './fixtures';
+import type { Page } from '@playwright/test';
+
+/** Solo, first map, quick formation, Ready: Blue's first turn against a seeded computer deployment. */
+async function startSoloBattle(page: Page) {
+  await openGame(page);
+  await page.getByRole('button', { name: /^Solo/ }).tap();
+  await settle(page, 1000);
+  await tapMap(page, 0);
+  await tapBoardButton(page, 'quickFormation');
+  await tapBoardButton(page, 'endTurn'); // Ready
+  await settle(page, 8000);
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}`)).toBe('playing:1');
+}
+
+/** Board position of the first regiment of a type and owner, as [col, row, index on the tile]. */
+function find(page: Page, owner: number, type: string) {
+  return battle(page, new Function('s', `for (const sq of s.grid.flat()) { const i = sq.units.findIndex(u => u.owner === ${owner} && u.type === '${type}');
+    if (i >= 0) return [sq.position.col, sq.position.row, i]; } return null;`) as (s: unknown) => [number, number, number] | null);
+}
+
+test('main menu', async ({ page }) => {
+  await openGame(page);
+  await expectScreen(page, 'main-menu');
+  await expectUnobstructed(page.locator('#menu-title'));
+  await expectUnobstructed(page.locator('#start-horde'));
+  await expectUnobstructed(page.locator('#toggle-options'));
+  // Lower modes may need a scroll on short screens, but must be reachable and uncovered.
+  for (const name of [/^Tutorial/, /^Solo/, /^Multiplayer/, /^Pass & Play/]) {
+    const button = page.getByRole('button', { name });
+    await button.scrollIntoViewIfNeeded();
+    await expectUnobstructed(button);
+  }
+});
+
+test('battle select', async ({ page }) => {
+  await openGame(page);
+  await page.getByRole('button', { name: /^Solo/ }).tap();
+  await settle(page, 1000);
+  await expectScreen(page, 'battle-select');
+  await expectUnobstructed(page.locator('#back-to-modes'));
+  await expectUnobstructed(page.locator('#difficulty'));
+  await expect(page.locator('#game')).toBeInViewport({ ratio: 0.9 });
+});
+
+test('solo battle with a regiment selected', async ({ page }) => {
+  await startSoloBattle(page);
+  const guns = await find(page, 1, 'artillery');
+  await tapTile(page, guns![0], guns![1], guns![2]);
+  await expectScreen(page, 'battle-selected');
+  for (const id of ['#cancel-selection', '#next-ready', '#toggle-options']) await expectUnobstructed(page.locator(id));
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+  await expectBoardTargetClear(page, { type: 'grid', col: guns![0], row: guns![1], unitIndex: guns![2] });
+});
+
+test('attack forecast', async ({ page }) => {
+  await startSoloBattle(page);
+  const guns = await find(page, 1, 'artillery'), target = await find(page, 2, 'infantry');
+  await tapTile(page, guns![0], guns![1], guns![2]);
+  await tapTile(page, target![0], target![1], target![2]);
+  await expect(page.getByText(/^Assault on [A-C]\d · 1 attack order$/)).toBeVisible();
+  await expectScreen(page, 'attack-forecast');
+  await expectUnobstructed(page.getByText(/^Assault on [A-C]\d/));
+  await expectUnobstructed(page.locator('#undo'));
+  await expectBoardTargetClear(page, { type: 'primary' }); // Fire
+  await expectBoardTargetClear(page, { type: 'grid', col: target![0], row: target![1], unitIndex: target![2] });
+});
+
+test('tutorial coach', async ({ page }) => {
+  await openGame(page, { freshInstall: true }); // First launch opens the first drill.
+  await expect(page.locator('#tutorial-coach')).toBeVisible();
+  await expectScreen(page, 'tutorial-coach');
+  for (const id of ['#coach-title', '#coach-task', '#coach-next', '#coach-exit']) await expectUnobstructed(page.locator(id));
+  // The coach must not cover the troops it asks the player to tap.
+  const enemy = await find(page, 2, 'infantry');
+  await expectBoardTargetClear(page, { type: 'grid', col: enemy![0], row: enemy![1], unitIndex: enemy![2] });
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+});
+
+test('horde camp', async ({ page }) => {
+  await openGame(page);
+  await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  const camp = page.locator('#horde-camp');
+  await expect(camp).toBeVisible();
+  await expectScreen(page, 'horde-camp');
+  await expect(camp).toBeInViewport({ ratio: 1 });
+  await expectUnobstructed(page.locator('#horde-cards > button').first());
+  const leave = page.locator('#horde-leave');
+  await leave.scrollIntoViewIfNeeded();
+  await expectUnobstructed(leave);
+});
+
+test('rules dialog', async ({ page }) => {
+  await openGame(page);
+  await page.locator('#menu-rules').tap();
+  await settle(page, 1000);
+  const help = page.locator('#help');
+  await expect(help).toBeVisible();
+  await expectScreen(page, 'rules');
+  await expect(help).toBeInViewport({ ratio: 1 });
+  await expectUnobstructed(help.locator('h2').first());
+  await expectUnobstructed(page.locator('#close-help'));
+});

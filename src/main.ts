@@ -21,7 +21,7 @@ import type { AIDifficulty } from './ai';
 import { forecastAttack, forecastMove } from './forecast';
 import { defenceOrder, isGuard, remainingHealth } from './combat';
 import { armyTotals, flagExposed, victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
-import { LANDSCAPE_PHONE_QUERY, battleButtons, upperStrip, setCoachFocus, setPrimaryAction, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, setAnimTime, pixelRatio } from './renderer';
+import { LANDSCAPE_PHONE_QUERY, battleButtons, upperStrip, setCoachFocus, setPrimaryAction, createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, screenToScenario, screenToGrid, setAnimTime, pixelRatio } from './renderer';
 import { setupInput } from './input';
 import type { GameAction } from './input';
 import { assaultVerb, GRID_COLS, SCENARIOS } from './types';
@@ -2310,3 +2310,8 @@ if (sharedMatch) {
   else void joinOnline(sharedMatch);
 } else if (!tutorialSeen()) startLesson(tutorialProgress()); // First launch: straight into the first drill.
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);
+// The phone screenshot checks (tests/screens) read the battle to find the tiles to tap. Dev server only.
+if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) {
+  Object.assign(window, { __ibScreens: { state: () => state, rc: () => rc, flipped: isFlipped, screenToGrid,
+    mapAt: (x: number, y: number) => screenToScenario(rc, x, y, SCENARIOS.length) } });
+}

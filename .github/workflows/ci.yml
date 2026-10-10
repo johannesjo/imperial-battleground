@@ -36,3 +36,25 @@ jobs:
           docker tag "$image" postgres:16-alpine
       - run: IB_RANKED_SQL_TEST=1 bun test --timeout 30000 src/__tests__/ranked-sql.test.ts
       - run: bun run build
+
+  # Phone-sized screenshots of the key screens (bun run test:screens), apart from bun test.
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+      - run: bun install --frozen-lockfile
+      # The fonts the baselines were drawn with (see playwright.config.ts), plus Chromium and its libraries.
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-color-emoji
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:screens
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screens-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

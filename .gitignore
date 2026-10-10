@@ -36,9 +36,12 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # screenshots
 *.png
 !public/art/*.png
+!tests/screens/__snapshots__/**/*.png
 
 # playwright
 .playwright-mcp/
+test-results/
+playwright-report/
 
 # Store listing assets
 !store-assets/*.png
