@@ -51,8 +51,8 @@ the same checks as the Pages build in a job without secrets, then, only for
    `supabase/migrations/NNNN_*.sql` the database hasn't run yet, in order, each
    in one transaction together with its history row in
    `ib_private.schema_migrations` (a schema the Data API doesn't expose). The
-   live project already has this history (0001–0004), so the runner applies
-   only files after those. On a database without the history, the first run
+   live project's history is complete through 0008 (10 October 2026), so the
+   runner applies only newer files. On a database without the history, the first run
    records migrations applied by other means (detected by an object each one
    creates) and applies the rest. Applied migrations are immutable: editing one
    fails the run with a checksum error, so add a new migration instead. Files
@@ -286,17 +286,19 @@ The idle job marks unfinished matches abandoned after 14 days; it does not erase
 records. See `docs/ranked-backend.md` and `docs/android-ranked-setup.md` for the
 ranked implementation and configuration steps.
 
-Android ranked friend matches are implemented in this working change, but the
-ranked backend, Google/PGS credentials and native release still need deployment
-and end-to-end verification. Do not interpret source code or this policy update
-as confirmation that ranked play is live. The UI uses Google sign-in as the
+Ranked battles (invites and matchmaking) are deployed: migrations 0001–0008 and
+`ib-ranked` are live, Google sign-in and Play Games are configured, and build
+`1.0.1 (4)` is on the internal test track. One test account has linked a verified
+profile, but no ranked battle has been finished and rated on a device yet, so the
+end-to-end flow (and the Elo change it causes) is still unverified; see
+`docs/ranked-backend.md` ("Owner checklist"). The UI uses Google sign-in as the
 primary Supabase account and separately verifies a PGS player identity on the
 server. Rankings are in Supabase, not Google Play leaderboards. Public fields
 are display name, Elo, games, wins, losses and rank; Google/PGS linkage is private.
 The 14-day idle timeout changes Elo after battle starts; an idle timeout
 during deployment does not. Explicit resignation or profile deletion after an
-opponent joins changes Elo, including during deployment. Do not ship until the
-deployed behavior and policy agree.
+opponent joins changes Elo, including during deployment. Do not promote ranked
+play to production until the deployed behavior and policy agree.
 
 Before enabling ranked play, including a web update consumed by Android shells:
 
