@@ -1180,10 +1180,7 @@ document.getElementById('horde-leave')!.onclick = () => {
 };
 // --- Online matches ---
 // Declared before any online code can run, since leaving a ranked battle refreshes its count.
-const rankedMenu = setupRankedMenu(() => {
-  rankedMode = true; onlineMode = true; solo = false; choosingMap = true;
-  hoveredScenario = null; draw(); document.getElementById('back-to-modes')!.focus();
-}, id => joinOnline(id, true), matchmakeRanked);
+const rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
 // The durable log is the source of truth: deployment commitments, then one row per turn. This screen
 // plays its own seat; the opponent's turns are replayed through the command authority and animated
 // like the computer's.
@@ -1237,15 +1234,19 @@ function showInvite() {
   if (!online) return;
   if (online.match.matchmaking) {
     showOnlineDialog('Searching for an opponent',
-      `Ranked battle ${online.id} is waiting for a random opponent: the next player who taps Find random opponent joins it. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked. You can also share this link or code with a friend.`,
-      matchShareUrl(online.id, true));
+      'Waiting for a random opponent. If no player joins within a minute or two, an AI commander takes their place. You command Blue and move first. Arrange your army meanwhile, or close the game and come back from Ranked.');
+    stopSearchButton.textContent = 'Stop searching';
     stopSearchButton.hidden = false;
     return;
   }
-  const text = online.match.ranked
-    ? `Ranked battle ${online.id}: your friend opens Ranked in the Android app and pastes this link or code. You command Blue and move first. Wins and losses affect Elo; a turn left idle for 14 days is a loss.`
-    : 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.';
-  showOnlineDialog(online.match.ranked ? 'Ranked invite' : 'Invite your opponent', text, matchShareUrl(online.id, online.match.ranked));
+  // An unjoined ranked invite from before invites were withdrawn: nobody can join it any more.
+  if (online.match.ranked) {
+    showOnlineDialog('Invite withdrawn', 'Ranked battles are now only against random opponents, so nobody can join this invite. Cancel it, then tap Find random opponent in Ranked.');
+    stopSearchButton.textContent = 'Cancel invite';
+    stopSearchButton.hidden = false;
+    return;
+  }
+  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
 }
 inviteButton.onclick = showInvite;
 const leaveButton = document.getElementById('online-leave') as HTMLButtonElement;
@@ -1259,7 +1260,7 @@ function exitOnline() {
   activeAnimation = null; lastEvent = null;
   clearSelection(); draw();
 }
-// Withdraws a waiting matchmaking battle. The server refuses once someone has joined, so this can
+// Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
 // never become a rated resignation; a battle joined meanwhile simply carries on.
 stopSearchButton.onclick = async () => {
   const session = online;
@@ -1308,7 +1309,7 @@ async function hostOnline(scenario: number) {
   showOnlineDialog('Raising the battle…', 'Creating an online battle.');
   const initial = createDeploymentState(SCENARIOS[scenario]!);
   let match: MatchRecord | null;
-  try { match = await createMatch(scenario, initial, rankedMode); }
+  try { match = await createMatch(scenario, initial); }
   catch (error) { showOnlineDialog('Could not create the battle', error instanceof Error ? error.message : 'Try again.'); return; }
   if (!match) { showOnlineDialog('Could not create the battle', 'Online play is unavailable right now. Check your connection and try again.'); return; }
   enterOnline(match, 1);
@@ -2216,7 +2217,7 @@ function draw(syncControls = true) {
       rc = createRenderContext(canvas, state.phase === 'deployment');
     }
     document.getElementById('mode-hint')!.textContent = onlineMode
-      ? rankedMode ? 'Ranked · Choose a map to invite an Android opponent' : 'Multiplayer · Choose a map to invite a friend'
+      ? 'Multiplayer · Choose a map to invite a friend'
       : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
     const rankedNote = document.getElementById('ranked-match-note')!;
     rankedNote.hidden = !online?.match.ranked;
@@ -2306,7 +2307,7 @@ void rankedMenu.check();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) void rankedMenu.check(); });
 const sharedMatch = matchIdFromUrl();
 if (sharedMatch) {
-  if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open(sharedMatch);
+  if (new URLSearchParams(window.location.search).get('ranked') === '1') void rankedMenu.open();
   else void joinOnline(sharedMatch);
 } else if (!tutorialSeen()) startLesson(tutorialProgress()); // First launch: straight into the first drill.
 new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);
