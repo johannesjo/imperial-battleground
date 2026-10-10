@@ -37,7 +37,7 @@ bun run build
 
 `bun run ranked:check` fails when `supabase/functions/ib-ranked/referee.js` no longer
 matches the game code it bundles; regenerate it with `bun scripts/build-ranked-referee.ts`
-(using Bun 1.3.9, as CI does) and commit the result. `.github/workflows/ci.yml` runs
+and commit the result. The script sorts the bundle's export list, so any Bun version builds the same file. `.github/workflows/ci.yml` runs
 these checks, and the SQL tests, on every pull request.
 
 ## Supabase backend
