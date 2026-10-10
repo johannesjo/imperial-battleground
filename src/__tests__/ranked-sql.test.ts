@@ -62,7 +62,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -438,7 +438,10 @@ test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, chec
   await sql(service(mutate('commit', veteranBot, 'aiaaaa', `{"seat":2,"commitHash":"${'b'.repeat(64)}"}`)));
   await sql(service(mutate('resign', d, 'aiaaaa')));
   expect(await sql(`select status from public.ib_matches where id='aiaaaa';`)).toBe('guest_won');
-  expect(await sql(`select games || ',' || (rating > 1300) from public.ib_ranked_profiles where player='${veteranBot}';`)).toBe('1,true');
+  // Rated for the player only: the commander's rating is fixed, so nobody can pump or sink it.
+  expect(await sql(`select games || ',' || rating from public.ib_ranked_profiles where player='${veteranBot}';`)).toBe('1,1300');
+  expect(await sql(`select (rating_delta < 0) || ',' || guest_delta from public.ib_ranked_results where match_id='aiaaaa';`)).toBe('true,0');
+  expect(Number(await sql(`select rating from public.ib_ranked_profiles where player='${d}';`))).toBeLessThan(1290);
   // Off the ladder: no commander is listed, and human ranks don't count them.
   const ladder = JSON.parse(await sql(`select public.ib_ranked_leaderboard('${d}');`));
   expect(ladder.players.some((p: { bot: boolean }) => p.bot)).toBe(false);

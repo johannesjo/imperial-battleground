@@ -74,6 +74,9 @@ export function showTutorialComplete() {
   if (tutorialDoneDialog.open) return;
   document.getElementById('complete-art')!.replaceChildren(regimentArt({ regiments: [{ type: 'infantry' }, { type: 'cavalry' }, { type: 'artillery' }], badge: '⚑' }));
   tutorialDoneDialog.showModal();
+  // Open at the top so short phones show the art and heading first: focusing the button at the bottom scrolled past them.
+  document.getElementById('complete-battle')!.focus({ preventScroll: true });
+  tutorialDoneDialog.scrollTop = 0;
 }
 /** What a drill still needs before the player may commit (the attack, or Ready), if anything. */
 export function tutorialHold(): string | undefined {

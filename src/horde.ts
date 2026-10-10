@@ -3,6 +3,7 @@ import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type Terr
 import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
 import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
+import { seeded } from './random';
 
 export interface HordeRun {
   readonly wave: number;
@@ -99,18 +100,6 @@ export function hordeMarshal(run: HordeRun): HordeMarshal | undefined {
   const index = MARSHAL_WAVES.indexOf(run.wave as typeof MARSHAL_WAVES[number]);
   const id = index < 0 ? undefined : run.marshals?.[index];
   return id && HORDE_MARSHALS[id];
-}
-
-/** A small seeded generator (mulberry32). */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 /** Each wave and purpose draws its own stream, so one player's choices never shift another's offers. */

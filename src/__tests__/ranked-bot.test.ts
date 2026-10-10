@@ -30,7 +30,7 @@ test('AI turns are accepted by the referee through to the end of a battle', asyn
     const turns: TurnRecord[] = [];
     // A recruit against a veteran, so battles end within the limit.
     while (state.phase === 'playing' && turns.length < 80) {
-      const turn = rankedBotTurn(state, state.currentPlayer === 1 ? 'recruit' : 'veteran');
+      const turn = rankedBotTurn(state, state.currentPlayer === 1 ? 'recruit' : 'veteran', seed(String(scenario)));
       expect(turn.seat).toBe(state.currentPlayer);
       state = refereeTurn(initial, blue, red, turns, turn);
       turns.push(turn);
@@ -38,4 +38,26 @@ test('AI turns are accepted by the referee through to the end of a battle', asyn
     expect(reconstructBattle(initial, blue, red, turns)).toEqual(state);
     expect(state.phase === 'game-over' || turns.length === 80).toBe(true);
   }
+});
+
+test('AI turns vary with the battle secret, but a retry plays the same turn', async () => {
+  const initial = rankedInitialState(1);
+  const blue = (await rankedBotDeployment(initial, 1, seed('0'))).formation;
+  const red = (await rankedBotDeployment(initial, 2, seed('0'))).formation;
+  // The same formations each time: only the AI's own choices can differ.
+  const battle = (secret: string) => {
+    let state = battleStart(initial, blue, red);
+    const turns: TurnRecord[] = [];
+    while (state.phase === 'playing' && turns.length < 12) {
+      const turn = rankedBotTurn(state, 'veteran', secret);
+      state = refereeTurn(initial, blue, red, turns, turn);
+      turns.push(turn);
+    }
+    return JSON.stringify(turns);
+  };
+  const secrets = ['1', '2', '3', '4'].map(digit => `${'ab'.repeat(16)}0${digit.repeat(31)}`);
+  expect(battle(secrets[0]!)).toBe(battle(secrets[0]!));
+  expect(new Set(secrets.map(battle)).size).toBeGreaterThan(1);
+  // The revealed salt alone is not enough to play.
+  expect(() => rankedBotTurn(battleStart(initial, blue, red), 'veteran', 'ab'.repeat(16) + '0')).toThrow();
 });

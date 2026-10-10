@@ -264,7 +264,7 @@ const botSeat = { player: bot, difficulty: 'veteran' };
 const seed = (digit: string) => `${'cd'.repeat(16)}${digit}${'0'.repeat(31)}`;
 const mutations = () => calls.filter(c => c.op) as Array<{ op: string; actor: string; m_id: string; payload: Record<string, unknown> }>;
 
-test('Edge AI commander deploys once its opponent has committed, with a secret but repeatable commitment', async () => {
+test('Edge AI commander commits after its opponent and reveals only after they have, with a secret but repeatable commitment', async () => {
   const initial = rankedInitialState(0);
   fixtures.ib_matches = { data: { ...match, guest_player: bot, turn_count: 0, initial_state: initial }, error: null };
   fixtures.ib_ranked_bots = { data: botSeat, error: null };
@@ -275,14 +275,26 @@ test('Edge AI commander deploys once its opponent has committed, with a secret b
   expect(mutations()).toHaveLength(0);
   fixtures.ib_deployments = { data: [{ seat: 1, player: user.id, commit_hash: 'a'.repeat(64), formation: null }], error: null };
   expect((await request({ action: 'commit', id: 'ranked', seat: 1, commitHash: 'a'.repeat(64) })).status).toBe(200);
-  const [own, commit, reveal] = mutations();
+  const [own, commit, early] = mutations();
   expect(own).toMatchObject({ op: 'commit', actor: user.id });
   expect(commit).toMatchObject({ op: 'commit', actor: bot, m_id: 'ranked', payload: { seat: 2 } });
-  expect(reveal).toMatchObject({ op: 'reveal', actor: bot, m_id: 'ranked' });
-  expect(await verifyFormation(reveal!.payload.formation, reveal!.payload.salt, commit!.payload.commitHash as string)).toBe(true);
-  // A retry after the commitment landed reveals the same formation without committing again.
+  // Sealed but not shown: nobody can look at it and then decline to reveal their own.
+  expect(early).toBeUndefined();
   calls.length = 0;
   fixtures.ib_deployments = { data: [{ seat: 1, commit_hash: 'a'.repeat(64), formation: null }, { seat: 2, commit_hash: commit!.payload.commitHash, formation: null }], error: null };
+  await request({ action: 'match', id: 'ranked' });
+  expect(mutations()).toHaveLength(0);
+  // The player's reveal brings the AI's, matching its commitment.
+  calls.length = 0;
+  const player = await rankedBotDeployment(initial, 1, seed('0'));
+  fixtures.ib_deployments = { data: [{ seat: 1, commit_hash: player.commitHash, formation: player.formation }, { seat: 2, commit_hash: commit!.payload.commitHash, formation: null }], error: null };
+  expect((await request({ action: 'reveal', id: 'ranked', seat: 1, formation: player.formation, salt: player.salt })).status).toBe(200);
+  const [ownReveal, reveal] = mutations();
+  expect(ownReveal).toMatchObject({ op: 'reveal', actor: user.id });
+  expect(reveal).toMatchObject({ op: 'reveal', actor: bot, m_id: 'ranked' });
+  expect(await verifyFormation(reveal!.payload.formation, reveal!.payload.salt, commit!.payload.commitHash as string)).toBe(true);
+  // A retry reveals the same formation without committing again.
+  calls.length = 0;
   await request({ action: 'match', id: 'ranked' });
   expect(mutations()).toEqual([reveal!]);
 });
@@ -291,7 +303,7 @@ test('Edge AI commander answers a turn with one the referee accepts', async () =
   const initial = rankedInitialState(1);
   const blue = (await rankedBotDeployment(initial, 1, seed('0'))).formation;
   const red = (await rankedBotDeployment(initial, 2, seed('1'))).formation;
-  const opening = rankedBotTurn(battleStart(initial, blue, red), 'recruit');
+  const opening = rankedBotTurn(battleStart(initial, blue, red), 'recruit', seed('2'));
   fixtures.ib_matches = { data: { ...match, guest_player: bot, turn_count: 1, initial_state: initial }, error: null };
   fixtures.ib_ranked_bots = { data: botSeat, error: null };
   fixtures.ib_deployments = { data: [{ seat: 1, formation: blue }, { seat: 2, formation: red }], error: null };

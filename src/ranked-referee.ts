@@ -4,6 +4,7 @@ import { computerStep } from './ai';
 import type { AIDifficulty } from './ai';
 import { BattleRecording, stateFingerprint } from './commands';
 import { createDeploymentState, quickDeployment } from './deployment';
+import { seeded } from './random';
 import { applyTurn, extractFormation, hashFormation, placeFormation, playTurn, reconstructBattle, verifyFormation } from './online-core';
 import type { Formation, TurnRecord } from './online-core';
 import { RULES_VERSION, SCENARIOS } from './types';
@@ -44,14 +45,21 @@ export async function rankedBotDeployment(initial: GameState, seat: Player, seed
   return { formation, salt, commitHash: await hashFormation(formation, salt) };
 }
 
-/** One full AI turn for the side to move, as the turn record a player would submit. */
-export function rankedBotTurn(state: GameState, difficulty: AIDifficulty): TurnRecord {
+/** One full AI turn for the side to move, as the turn record a player would submit. The battle's secret
+ *  `seed` (as for its deployment) and the turn vary its choices, so a line that beat it once doesn't
+ *  simply win again, while a retry still plays the same turn. */
+export function rankedBotTurn(state: GameState, difficulty: AIDifficulty, seed: string): TurnRecord {
+  // The salt (seed[0..32]) is revealed with the formation and seed[32] shows in it; only the rest stays secret.
+  if (!/^[0-9a-f]{41,}$/.test(seed)) throw new Error('Invalid bot seed');
+  let hash = 0x811c9dc5; // FNV-1a
+  for (const char of `${seed.slice(33)}|${state.turnNumber}|${state.currentPlayer}`) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  const random = seeded(hash);
   const seat = state.currentPlayer;
   const recording = new BattleRecording();
   let current = state;
   try {
     for (let i = 0; i < 40 && current.phase === 'playing'; i++) {
-      const step = computerStep(current, difficulty);
+      const step = computerStep(current, difficulty, random);
       if (!step) break;
       // A winning order ends the battle, exactly as the command authority decides it.
       const winner = step.state.winner ?? checkWinCondition(step.state);

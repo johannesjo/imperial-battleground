@@ -27,7 +27,7 @@ import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault
 import type { AssaultPlan } from './assault-plan';
 import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, settings, solo } from './ui/menus';
 import { closeCommands, setFeedback } from './ui/command-panel';
-import { campOpen, dailyDay, dropHorde, horde, hordeConceded, resetWave } from './ui/horde-camp';
+import { campOpen, clearHordeRun, dailyDay, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
 import { dropTutorial, exitTutorial, heldBack, noteTutorialAttack, showTutorialComplete, startLesson, tutorial, tutorialHold } from './ui/tutorial-coach';
 import { hostOnline, leaveOnline, online, onlineWaitFeedback, resignOnline, sealFormation, sendOnlineTurn } from './ui/online-play';
@@ -358,7 +358,7 @@ async function runComputer() {
       if (tutorial) break;
       const before = state;
       // Daily runs share one board, so they always face the Veteran opponent.
-      const next = computerStep(state, dailyDay ? 'veteran' : opponent);
+      const next = computerStep(state, horde && dailyDay ? 'veteran' : opponent);
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();
@@ -393,7 +393,7 @@ export function handleAction(action: GameAction) {
       const idx = screenToScenario(rc, action.x, action.y, SCENARIOS.length);
       if (idx != null && onlineMode) void hostOnline(idx);
       else if (idx != null) {
-        dropHorde(); dropCampaign();
+        clearHordeRun(); dropCampaign();
         // Local battles vary the ground; online battles keep the classic field both sides verify.
         startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
       }
@@ -413,7 +413,7 @@ export function handleAction(action: GameAction) {
         else exitTutorial();
         return;
       }
-      dropHorde(); dropCampaign();
+      clearHordeRun(); dropCampaign();
       leaveOnline();
       returnToMenu();
     }

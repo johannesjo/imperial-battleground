@@ -90,7 +90,7 @@ export function formatDelta(delta: number): string {
 /** Short status for the battle list, from this player's point of view. */
 export function battleStateLabel(battle: RankedBattle): string {
   switch (battle.state) {
-    case 'invite': return battle.matchmaking ? 'Searching for an opponent' : 'Waiting for an opponent to join';
+    case 'invite': return battle.matchmaking ? 'Searching for an opponent' : 'Invite withdrawn · cancel it';
     case 'your_turn': return !battle.deploying ? 'Your turn' : battle.sealed ? 'Your move · reveal formation' : 'Your move · deploy';
     case 'their_turn': return battle.deploying ? 'Opponent deploying' : 'Opponent’s turn';
     case 'expired': return 'Idle limit reached · resolving';
