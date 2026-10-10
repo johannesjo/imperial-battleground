@@ -1,8 +1,8 @@
 import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
-import { GUARD_ID_PREFIX, isGuard } from './combat';
-import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_POWER, VETERAN_XP, type GameState, type Unit, type UnitType } from './types';
+import { GUARD_ID_PREFIX } from './combat';
+import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 
 export interface HordeRun {
   readonly wave: number;
@@ -142,7 +142,7 @@ export function chooseHordeCommanders(seed?: number): HordeCommander[] {
   return shuffled(Object.values(HORDE_COMMANDERS), hordeRandom({ seed, wave: 0 }, 'start')).slice(0, COMMANDER_CHOICES);
 }
 
-export type HordeArmyId = 'line' | 'cavalry' | 'battery' | 'columns';
+export type HordeArmyId = 'line' | 'cavalry' | 'battery' | 'columns' | 'siege' | 'raiders' | 'woods';
 
 export interface HordeArmy {
   readonly id: HordeArmyId;
@@ -153,6 +153,10 @@ export interface HordeArmy {
   /** Extra spoils of victory over this army, on top of the usual recruit and XP. */
   readonly captured?: UnitType;
   readonly experience?: number;
+  /** Twists built from existing rules: canister guns, extra orders on the enemy's first turn, woods along its home row. */
+  readonly canister?: boolean;
+  readonly openingOrders?: number;
+  readonly dugIn?: boolean;
 }
 
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
@@ -164,7 +168,18 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
     pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep musketeer columns, little support.',
     pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
+  // Short one-liners: route cards must fit a 360px-wide phone.
+  siege: { id: 'siege', title: 'Siege Train', description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
+    pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', canister: true },
+  raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on turn one.`,
+    pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', openingOrders: OPENING_BARRAGE_ORDERS },
+  woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
+    pattern: ['infantry', 'infantry', 'artillery', 'infantry', 'cavalry'], experience: 1, dugIn: true },
 };
+
+/** A dug-in army fights from woods across its whole home row; the rest of the field is unchanged. */
+export const dugInTerrain = (terrain: TerrainMap): TerrainMap =>
+  terrain.map((row, r) => r === GRID_ROWS - 1 ? row.map(() => 'woods' as const) : row);
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
 export interface HordePlan {
@@ -288,10 +303,15 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
   const march = (forced: boolean) => forced && forcedMarchRegiments(run.wave) ? { forced: true } : {};
+  // The ground is drawn the same way for every army, so a dug-in army never shifts later draws.
+  const ground = (army: HordeArmyId) => {
+    const terrain = randomTerrain({ symmetric: false }, random);
+    return HORDE_ARMIES[army].dugIn ? dugInTerrain(terrain) : terrain;
+  };
   return [
-    { army: first, terrain: randomTerrain({ symmetric: false }, random), ...march(isFinalWave(run)),
+    { army: first, terrain: ground(first), ...march(isFinalWave(run)),
       ...([3, 6, 9].includes(run.wave) ? { objective: 'hold' as const } : {}) },
-    { army: second, terrain: randomTerrain({ symmetric: false }, random), ...march(random() < 0.5 || isFinalWave(run)) },
+    { army: second, terrain: ground(second), ...march(random() < 0.5 || isFinalWave(run)) },
   ];
 }
 
@@ -302,19 +322,22 @@ export function chooseHordeRoute(run: HordeRun, plan: HordePlan): HordeRun {
 /** Both armies enter deployment in reserve; the caller commits the computer formation. */
 export function createHordeBattle(run: HordeRun): GameState {
   const plan = run.plan ?? { army: 'line', terrain: CLASSIC_TERRAIN };
-  const types = HORDE_ARMIES[plan.army].pattern;
+  const enemy = HORDE_ARMIES[plan.army], types = enemy.pattern;
   // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
   const size = enemyRegiments(run.wave, plan.forced);
   const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
     description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Capture the enemy flag or destroy its army.',
-    army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }), plan.terrain);
+    army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }),
+  enemy.dugIn ? dugInTerrain(plan.terrain) : plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   const marshal = hordeMarshal(run)?.id;
   // Each army's orders and canister are recorded per player, so a marshal's edge sits beside blue's upgrades.
   const extraOrders = { ...orders ? { 1: orders } : {}, ...marshal === 'anvil' ? { 2: 1 } : {} };
-  const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...marshal === 'hammer' ? { 2: OPENING_BARRAGE_ORDERS } : {} };
-  const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' ? [2 as const] : []];
+  // Opening edges don't stack: replays accept at most OPENING_BARRAGE_ORDERS per side.
+  const redOpening = Math.min(OPENING_BARRAGE_ORDERS, Math.max(marshal === 'hammer' ? OPENING_BARRAGE_ORDERS : 0, enemy.openingOrders ?? 0));
+  const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...redOpening ? { 2: redOpening } : {} };
+  const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' || enemy.canister ? [2 as const] : []];
   return { ...state, p1Reserve: run.army.map(rested),
     ...(plan.objective === 'hold' ? { holdTurns: HORDE_HOLD_TURNS } : {}),
     // Blue opens the battle, so its first turn already carries the extra orders.
@@ -429,12 +452,5 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   return { ...run, wave: run.wave + 1, army, buffs };
 }
 
-export function troopRank(unit: Unit): string {
-  if (isGuard(unit)) return 'Guard';
-  return (unit.experience ?? 0) >= ELITE_XP ? 'Elite' : (unit.experience ?? 0) >= VETERAN_XP ? 'Veteran' : 'Recruit';
-}
-
-export function troopPowerBonus(unit: Unit): number {
-  const experience = unit.experience ?? 0;
-  return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
-}
+// Ranks live in their own module so the ranked referee bundle needs no Horde data.
+export { troopPowerBonus, troopRank } from './ranks';
