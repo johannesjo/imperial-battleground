@@ -6,7 +6,7 @@ import type { RankedBattleView } from '../ranked';
 import { createInitialState } from '../game-state';
 
 const baseMatch: MatchRecord = { id: 'abcdef', hostPlayer: 'host', guestPlayer: 'guest', scenario: 0, initialState: createInitialState(),
-  status: 'active', turnCount: 0, ranked: true } as MatchRecord;
+  status: 'active', turnCount: 0, ranked: true, matchmaking: false };
 const view = (status: string, delta?: number): RankedBattleView => ({ seat: 1, status, opponent: null, stakes: { win: 16, loss: -16 },
   result: delta === undefined ? null : { won: delta > 0, reason: 'resign', delta, rating: 1200 + delta, rank: 1 } });
 
@@ -41,9 +41,10 @@ function harness(replies: Array<RankedBattleView | Error>) {
 }
 
 test('a loaded view is not fetched again until the status, guest or turn changes', async () => {
-  const h = harness([view('active'), view('active')]);
+  const h = harness([view('active'), view('active'), view('active')]);
   await loadRankedView(h.state, h.host);
   expect(h.state.view?.status).toBe('active');
+  expect(h.changes).toBe(1);
   expect(rankedViewSettled(h.state, h.host.match())).toBe(true);
   await loadRankedView(h.state, h.host);
   expect(h.fetches).toBe(1);
@@ -52,6 +53,10 @@ test('a loaded view is not fetched again until the status, guest or turn changes
   await loadRankedView(h.state, h.host);
   expect(h.fetches).toBe(2);
   expect(h.state.key).toBe(rankedViewKey(h.host.match()));
+  // A different guest at the same status and turn (a seat change) refreshes the opponent too.
+  h.setMatch({ guestPlayer: 'other' });
+  await loadRankedView(h.state, h.host);
+  expect(h.fetches).toBe(3);
 });
 
 test('casual matches never request a ranked view', async () => {
@@ -59,6 +64,7 @@ test('casual matches never request a ranked view', async () => {
   h.setMatch({ ranked: false });
   await loadRankedView(h.state, h.host);
   expect(h.fetches).toBe(0);
+  expect(h.changes).toBe(0);
 });
 
 test('failures retry with backoff and give up after three attempts', async () => {
