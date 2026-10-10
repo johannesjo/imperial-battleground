@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, dailySeed, dugInTerrain, HORDE_ARMIES, hordeRandom, hordeSpoils, startHorde, type HordeArmyId, type HordePlan, type HordeRun } from '../horde';
 import { placeDeployment } from '../deployment';
-import { ordersPerTurn } from '../actions';
+import { confirmHandoff, endTurn, ordersPerTurn } from '../actions';
+import { BattleRecording, replayBattle } from '../commands';
 import { CANISTER_POWER, DEFAULT_AP, OPENING_BARRAGE_ORDERS, type GameState } from '../types';
 import type { TerrainMap } from '../terrain';
 
@@ -37,9 +38,23 @@ describe('enemy army archetypes', () => {
     expect(ordersPerTurn(state, 2, 2)).toBe(DEFAULT_AP);
   });
 
-  test('a raiding party led by the Hammer adds both opening edges', () => {
+  test('a raiding party led by the Hammer keeps one opening edge, so its replay still verifies', () => {
     const run = { ...startHorde(undefined, { commander: 'drillmaster', seed: 1 }), wave: 5, marshals: ['hammer', 'anvil'] as const };
-    expect(battle('raiders', run).openingOrders).toEqual({ 2: OPENING_BARRAGE_ORDERS * 2 });
+    const state = battle('raiders', run);
+    expect(state.openingOrders).toEqual({ 2: OPENING_BARRAGE_ORDERS });
+    for (const army of ['raiders', 'siege', 'woods'] as const) {
+      const start = { ...battle(army, run), phase: 'playing' as const, currentPlayer: 1 as const };
+      const recording = new BattleRecording();
+      const handoff = endTurn(start);
+      recording.capture(start, handoff);
+      const red = confirmHandoff(handoff);
+      recording.capture(handoff, red);
+      expect(() => replayBattle(JSON.parse(JSON.stringify(recording.export())))).not.toThrow();
+    }
+  });
+
+  test('the Siege Train card art reads as guns, unlike the Gun Line', () => {
+    expect(HORDE_ARMIES.siege.pattern.slice(0, 3)).not.toEqual(HORDE_ARMIES.battery.pattern.slice(0, 3));
   });
 
   test('the Woods Screen fights from woods across its home row', () => {

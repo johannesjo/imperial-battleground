@@ -170,7 +170,7 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
     pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
   // Short one-liners: route cards must fit a 360px-wide phone.
   siege: { id: 'siege', title: 'Siege Train', description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
-    pattern: ['artillery', 'infantry', 'artillery', 'artillery', 'infantry', 'cavalry'], captured: 'artillery', canister: true },
+    pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', canister: true },
   raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on turn one.`,
     pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', openingOrders: OPENING_BARRAGE_ORDERS },
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
@@ -333,7 +333,8 @@ export function createHordeBattle(run: HordeRun): GameState {
   const marshal = hordeMarshal(run)?.id;
   // Each army's orders and canister are recorded per player, so a marshal's edge sits beside blue's upgrades.
   const extraOrders = { ...orders ? { 1: orders } : {}, ...marshal === 'anvil' ? { 2: 1 } : {} };
-  const redOpening = (marshal === 'hammer' ? OPENING_BARRAGE_ORDERS : 0) + (enemy.openingOrders ?? 0);
+  // Opening edges don't stack: replays accept at most OPENING_BARRAGE_ORDERS per side.
+  const redOpening = Math.min(OPENING_BARRAGE_ORDERS, Math.max(marshal === 'hammer' ? OPENING_BARRAGE_ORDERS : 0, enemy.openingOrders ?? 0));
   const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...redOpening ? { 2: redOpening } : {} };
   const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' || enemy.canister ? [2 as const] : []];
   return { ...state, p1Reserve: run.army.map(rested),
