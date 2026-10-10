@@ -121,7 +121,7 @@ so the game can share the 7 seconds Supabase project.
 | `src/online-core.ts`     | **pure**: formations, commit hashing, battle start, turn replay and verification (tested in `src/__tests__/online-core.test.ts`) |
 | `src/online.ts`          | Supabase client, anonymous auth, match links, retry helper           |
 | `src/online-match.ts`    | create/join, commit/reveal, submit turns, live snapshot feed (Realtime with a 15 s poll fallback) |
-| `src/main.ts`            | "Online · invite a friend" mode, invite dialog, input locking, replaying opponent turns |
+| `src/ui/online-play.ts`  | "Online · invite a friend" mode, invite dialog, replaying opponent turns; input locking is in `src/battle-controller.ts` |
 | `src/daily.ts`           | Daily March leaderboard: submit a run, read the board (helpers tested in `src/__tests__/daily.test.ts`) |
 
 ## Daily March leaderboard

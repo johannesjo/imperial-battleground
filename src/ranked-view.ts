@@ -1,5 +1,5 @@
 // The in-battle ranked header (opponent, stakes, rated result): when to fetch it and how to retry.
-// Kept free of the DOM so the retry rules can be tested; main.ts supplies the side effects.
+// Kept free of the DOM so the retry rules can be tested; src/ui/online-play.ts supplies the side effects.
 import type { MatchRecord } from './online-match';
 import type { RankedBattleView } from './ranked';
 
