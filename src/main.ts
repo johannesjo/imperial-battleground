@@ -107,6 +107,9 @@ let boardRun = false;
 let computerRunning = false;
 let playbackSpeed = 1;
 const settings = loadSettings();
+/** The computer's level in the battle being set up or fought: the saved choice, a resumed Horde run's own
+ *  level, or Recruit for the battle that follows the tutorial. The Daily March ignores it. */
+let opponent: AIDifficulty = settings.difficulty;
 let maneuverHistory: GameState[] = [];
 let openingState: GameState | null = null;
 let strongestAssault: AssaultHighlight | null = null;
@@ -595,6 +598,7 @@ modeButtons.forEach(button => {
   button.onclick = () => {
     rankedMode = false;
     solo = button.dataset.mode === 'solo';
+    opponent = settings.difficulty;
     onlineMode = button.dataset.mode === 'online';
     choosingMap = true;
     hoveredScenario = null;
@@ -774,7 +778,7 @@ document.getElementById('complete-battle')!.onclick = () => {
   tutorialDoneDialog.close();
   leaveOnline();
   horde = null; campaign = null; solo = true; onlineMode = false; rankedMode = false;
-  (document.getElementById('difficulty') as HTMLSelectElement).value = 'recruit';
+  opponent = 'recruit';
   // The smallest battle against the gentler opponent: one regiment of each kind.
   startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })));
   draw();
@@ -804,7 +808,7 @@ soundButton.onclick = async () => {
   soundButton.disabled = false;
   if (sound) battleSound.cue('ready');
 };
-function settingToggle(id: string, key: keyof typeof settings, label: string) {
+function settingToggle(id: string, key: 'quickBattles' | 'autoEndTurn', label: string) {
   const button = document.getElementById(id) as HTMLButtonElement;
   const sync = () => {
     button.textContent = `${label} ${settings[key] ? 'on' : 'off'}`;
@@ -815,6 +819,33 @@ function settingToggle(id: string, key: keyof typeof settings, label: string) {
 }
 settingToggle('quick-battles', 'quickBattles', 'Quick battles');
 settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
+const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
+function chooseDifficulty(level: AIDifficulty) {
+  opponent = settings.difficulty = level;
+  saveSettings(settings);
+  draw();
+}
+/** Shows the active level: checked state, one tab stop for the group, and its one-line description. */
+function syncDifficulty() {
+  for (const button of difficultyButtons) {
+    const checked = button.dataset.difficulty === opponent;
+    button.setAttribute('aria-checked', String(checked));
+    button.tabIndex = checked ? 0 : -1;
+    if (checked) document.getElementById('difficulty-note')!.textContent = button.dataset.note ?? '';
+  }
+}
+difficultyButtons.forEach((button, index) => {
+  button.onclick = () => chooseDifficulty(button.dataset.difficulty as AIDifficulty);
+  button.onkeydown = event => {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = difficultyButtons[(index + step + difficultyButtons.length) % difficultyButtons.length]!;
+    chooseDifficulty(next.dataset.difficulty as AIDifficulty);
+    next.focus();
+  };
+});
+syncDifficulty();
 document.addEventListener('visibilitychange', () => { if (document.hidden) battleSound.stop(); else battleSound.resume(); });
 document.addEventListener('pointerdown', () => battleSound.resume());
 document.addEventListener('click', event => {
@@ -840,7 +871,7 @@ let campReport: string[] = [], campSummary = '';
 function checkpointHorde(stage: HordeSave['stage']) {
   if (!horde) return;
   const save: HordeSave = { version: 1, run: horde, stage, dailyDay, boardRun,
-    difficulty: (document.getElementById('difficulty') as HTMLSelectElement).value as AIDifficulty,
+    difficulty: opponent,
     report: campReport, summary: campSummary };
   if (dailyDay) savedDaily = save; else savedHorde = save;
   hordeSaved = writeHordeSave(!!dailyDay, save);
@@ -851,7 +882,7 @@ function openHorde(daily: boolean) {
   leaveOnline(); solo = true; onlineMode = false; rankedMode = false; campaign = null;
   horde = save.run; dailyDay = save.dailyDay; boardRun = save.boardRun;
   campReport = save.report; campSummary = save.summary;
-  (document.getElementById('difficulty') as HTMLSelectElement).value = save.difficulty;
+  opponent = save.difficulty;
   hideBoard();
   if (save.stage === 'battle') startBattle(createHordeBattle(horde));
   else {
@@ -925,6 +956,7 @@ function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
   leaveOnline();
   solo = true; onlineMode = false; rankedMode = false; campaign = null;
+  opponent = dailyDay ? 'veteran' : settings.difficulty;
   horde = startHorde(undefined, { commander, seed: seed ?? Math.floor(Math.random() * 0x100000000) });
   campReport = []; campSummary = '';
   strongestAssault = null;
@@ -1194,7 +1226,6 @@ document.getElementById('horde-leave')!.onclick = () => {
 const campaignDialog = document.getElementById('campaign') as HTMLDialogElement;
 campaignDialog.addEventListener('cancel', event => event.preventDefault());
 const campaignButton = document.getElementById('start-campaign') as HTMLButtonElement;
-const difficultySelect = document.getElementById('difficulty') as HTMLSelectElement;
 let savedCampaign = loadCampaignSave();
 /** Short lines about the last victory, kept with the save. */
 let campaignReport: string[] = [];
@@ -1202,12 +1233,13 @@ let campaignReport: string[] = [];
 function modeDialogOpen() { return hordeCamp.open || campaignDialog.open; }
 function checkpointCampaign() {
   if (!campaign) return;
-  savedCampaign = { version: 1, run: campaign, difficulty: difficultySelect.value as AIDifficulty, report: campaignReport };
+  savedCampaign = { version: 1, run: campaign, difficulty: opponent, report: campaignReport };
   campaignSaved = writeCampaignSave(savedCampaign);
 }
 /** Opening the map only previews a new campaign; it is saved once the first march begins or on restart. */
 function newCampaign(save = true) {
   campaign = startCampaign(); campaignReport = [];
+  opponent = settings.difficulty;
   if (save) checkpointCampaign();
 }
 function openCampaign() {
@@ -1215,7 +1247,7 @@ function openCampaign() {
   horde = null; dailyDay = null; boardRun = false; solo = true; onlineMode = false; rankedMode = false; choosingMap = false;
   if (savedCampaign) {
     campaign = savedCampaign.run; campaignReport = savedCampaign.report;
-    difficultySelect.value = savedCampaign.difficulty;
+    opponent = savedCampaign.difficulty;
   } else newCampaign(false);
   showCampaignMap(campaignComplete(campaign!) ? 'complete' : 'map');
   draw();
@@ -1811,8 +1843,8 @@ async function runComputer() {
       await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
       if (tutorial) break;
       const before = state;
-      // Daily runs share one board, so they always face the Hard opponent.
-      const next = computerStep(state, dailyDay ? 'veteran' : (document.getElementById('difficulty') as HTMLSelectElement).value as AIDifficulty);
+      // Daily runs share one board, so they always face the Veteran opponent.
+      const next = computerStep(state, dailyDay ? 'veteran' : opponent);
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();
@@ -2355,6 +2387,7 @@ function draw(syncControls = true) {
     document.getElementById('help-tutorial-row')!.hidden = state.phase !== 'scenario-select' && !tutorial;
     updateCoach();
     document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
+    syncDifficulty();
     speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
     undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
     const primary = primaryAction();

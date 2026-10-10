@@ -98,3 +98,9 @@ test('route checkpoints facing each new enemy army round-trip', () => {
     expect(loadHordeSave(false, storage)).toEqual(save);
   }
 });
+
+test('a Horde run keeps the Marshal opponent it was started against', () => {
+  const storage = memory(), save = checkpoint({ difficulty: 'marshal' });
+  writeHordeSave(false, save, storage);
+  expect(loadHordeSave(false, storage)?.difficulty).toBe('marshal');
+});
