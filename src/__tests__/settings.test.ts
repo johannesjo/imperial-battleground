@@ -9,13 +9,19 @@ function memoryStorage() {
 describe('pacing settings', () => {
   test('are off until the player opts in', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toEqual({ quickBattles: false, autoEndTurn: false });
+    expect(DEFAULT_SETTINGS).toEqual({ quickBattles: false, autoEndTurn: false, difficulty: 'veteran' });
   });
 
   test('round-trip through storage', () => {
     const storage = memoryStorage();
-    saveSettings({ quickBattles: true, autoEndTurn: true }, storage);
-    expect(loadSettings(storage)).toEqual({ quickBattles: true, autoEndTurn: true });
+    saveSettings({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal' }, storage);
+    expect(loadSettings(storage)).toEqual({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal' });
+  });
+
+  test('keep the solo opponent from older saves and reject unknown levels', () => {
+    expect(loadSettings({ getItem: () => '{"quickBattles":true}' }).difficulty).toBe('veteran');
+    expect(loadSettings({ getItem: () => '{"difficulty":"recruit"}' }).difficulty).toBe('recruit');
+    expect(loadSettings({ getItem: () => '{"difficulty":"godlike"}' }).difficulty).toBe('veteran');
   });
 
   test('fall back to defaults when storage is corrupt or unavailable', () => {

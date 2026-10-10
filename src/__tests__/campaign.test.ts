@@ -152,6 +152,12 @@ describe('campaign save', () => {
     expect(loadCampaignSave(storage)).toBeNull();
   });
 
+  test('a campaign keeps the Marshal opponent it was started against', () => {
+    const storage = memory();
+    writeCampaignSave({ ...save(), difficulty: 'marshal' }, storage);
+    expect(loadCampaignSave(storage)?.difficulty).toBe('marshal');
+  });
+
   test('restored regiments keep their ids and new recruits never reuse them', () => {
     const storage = memory(), checkpoint = save();
     checkpoint.run.army[0] = { ...checkpoint.run.army[0]!, id: '1-infantry-950000' };
