@@ -4,6 +4,7 @@ import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
 import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
+import type { HordeStats } from './horde-stats';
 
 export interface HordeRun {
   readonly wave: number;
@@ -19,6 +20,8 @@ export interface HordeRun {
   readonly seed?: number;
   /** Regiments destroyed so far, the daily leaderboard's tiebreak. */
   readonly lost?: number;
+  /** Tallies of the battles won so far, for the final screen. */
+  readonly stats?: HordeStats;
 }
 
 export type HordeCommanderId = 'drillmaster' | 'cavalry' | 'gunner' | 'levy' | 'guard';

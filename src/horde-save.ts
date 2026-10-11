@@ -1,6 +1,7 @@
 import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, type HordeRun } from './horde';
 import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
+import { STAT_KEYS } from './horde-stats';
 
 /** A checkpoint contains the wave's opening army, never a partially played battle. */
 export interface HordeSave {
@@ -29,6 +30,7 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
   const run = value.run;
   if (!object(run) || !number(run.wave, 1, HORDE_FINAL_WAVE) || !member(run.commander, HORDE_COMMANDERS)
       || !number(run.seed, 0, 0xffffffff) || (run.lost !== undefined && !number(run.lost, 0, 500))
+      || (run.stats !== undefined && !(object(run.stats) && STAT_KEYS.every(k => number((run.stats as Record<string, unknown>)[k], 0, 100000))))
       || !Array.isArray(run.marshals) || run.marshals.length !== 2 || !run.marshals.every(id => member(id, HORDE_MARSHALS))) return false;
   const buffs = run.buffs, plan = run.plan;
   if (!object(buffs) || !object(buffs.power) || !['infantry', 'cavalry', 'artillery'].every(t => number((buffs.power as Record<string, unknown>)[t], 0, 100))
