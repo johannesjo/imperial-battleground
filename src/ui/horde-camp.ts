@@ -4,11 +4,12 @@
 import type { HordeCommanderId, HordeRun } from '../horde';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, isFinalWave, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses } from '../horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from '../horde-save';
+import { statTiles, tallyBattle, type HordeStats } from '../horde-stats';
 import type { TerrainMap } from '../terrain';
 import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from '../daily';
 import { battleReport, battleHighlights } from '../battle-summary';
 import { enemyArt, upgradeArt } from '../card-art';
-import { activeAnimation, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
+import { activeAnimation, bestBlueAssault, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
 import { opponent, setOpponent, setPlayMode, settings } from './menus';
 import { leaveOnline } from './online-play';
 import { campaign, dropCampaign, leaveCampaign } from './campaign-map';
@@ -198,7 +199,8 @@ function showHordeCamp() {
   if (state.winner !== 1) { showHordeFinal(horde.wave - 1, hordeRunLosses(horde, state), false); return; }
   if (isFinalWave(horde)) { showHordeFinal(horde.wave, hordeRunLosses(horde, state)); return; }
   const previousArmy = horde.army;
-  horde = completeHordeWave(horde, state);
+  const stats = openingState ? tallyBattle(horde, openingState, state, bestBlueAssault) : horde.stats;
+  horde = { ...completeHordeWave(horde, state), ...stats ? { stats } : {} };
   if (boardRun && dailyDay) updateDailyRecord(dailyDay, horde.wave, horde.lost ?? 0);
   hordeCamp.dataset.screen = 'reward';
   document.getElementById('horde-title')!.textContent = `Wave ${horde.wave} cleared`;
@@ -329,8 +331,10 @@ function showHordeFinal(cleared: number, lost = horde?.lost ?? 0, finished = tru
     if (dailyDay) savedDaily = null; else savedHorde = null;
     hordeSaved = writeHordeSave(!!dailyDay, null);
   }
-  renderHordeReport(['battle', 'defeat'].includes(hordeCamp.dataset.screen ?? '') && openingState
-    ? [...battleReport(openingState, state), ...battleHighlights(state, strongestAssault)] : campReport);
+  // The battle that ended the run is still on the board; earlier ones are in the run's tallies.
+  const lastBattle = ['battle', 'defeat'].includes(hordeCamp.dataset.screen ?? '') ? openingState : null;
+  renderHordeReport(lastBattle ? [...battleReport(lastBattle, state), ...battleHighlights(state, strongestAssault)] : campReport);
+  renderHordeStats(finished && horde ? lastBattle ? tallyBattle(horde, lastBattle, state, bestBlueAssault) : horde.stats : undefined);
   const retry = document.getElementById('horde-retry')!;
   retry.textContent = !finished ? `Retry wave ${horde?.wave}` : dailyDay ? 'Rally again → Today\'s march' : 'Rally again → New run';
   if (finished && dailyDay && horde?.commander) {
@@ -367,6 +371,20 @@ function showHordeFinal(cleared: number, lost = horde?.lost ?? 0, finished = tru
     : `Best this session: ${bestHordeScore} · Next target: ${bestHordeScore + 1} cleared`;
   document.getElementById('horde-leave')!.textContent = finished ? 'Main menu' : 'Abandon run';
   presentCamp(retry);
+}
+/** The run's tallies as a grid of tiles under the score; hidden before any battle was fought. */
+function renderHordeStats(stats: HordeStats | undefined) {
+  const grid = document.getElementById('horde-stats')!;
+  grid.hidden = !stats?.battles;
+  if (!stats?.battles) { grid.replaceChildren(); return; }
+  grid.replaceChildren(...statTiles(stats).map(tile => {
+    const item = document.createElement('div');
+    const value = document.createElement('strong'); value.textContent = tile.value;
+    const label = document.createElement('span'); label.textContent = tile.label;
+    item.append(value, label);
+    if (tile.note) { const note = document.createElement('small'); note.textContent = tile.note; item.append(note); }
+    return item;
+  }));
 }
 
 /** Menu buttons and in-battle Horde controls, refreshed on every draw. */

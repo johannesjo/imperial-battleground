@@ -178,6 +178,18 @@
     #horde-result { text-align: center; padding: 20px 0; }
     #horde-score { display: block; font: bold 72px Cinzel, serif; color: #ffe1a0; line-height: 1.1; }
     #horde-result > span { display: block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; }
+    #horde-stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+    #horde-stats > div { flex: 1 1 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 10px 6px 8px; text-align: center;
+      background: linear-gradient(#2c4231, #1c2c22); border: 1px solid #bfa97455; border-top: 2px solid #c9b17a; border-radius: 6px; animation: stat-in .45s ease-out both; }
+    #horde-stats strong { font: bold 26px/1.1 Cinzel, serif; color: #ffe1a0; white-space: nowrap; }
+    #horde-stats span { margin-top: 3px; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: .8px; color: #c9b98e; line-height: 1.25; }
+    #horde-stats small { font-size: 12px; color: #f4ecd8b0; }
+    #horde-stats > div:nth-child(2) { animation-delay: .06s; } #horde-stats > div:nth-child(3) { animation-delay: .12s; }
+    #horde-stats > div:nth-child(4) { animation-delay: .18s; } #horde-stats > div:nth-child(5) { animation-delay: .24s; }
+    #horde-stats > div:nth-child(n+6) { animation-delay: .3s; }
+    @keyframes stat-in { from { opacity: 0; transform: translateY(6px); } }
+    @media (prefers-reduced-motion: reduce) { #horde-stats > div { animation: none; } }
+    #horde-stats[hidden], #horde-camp:not([data-screen="final"]) #horde-stats { display: none; }
     #horde-retry { width: 100%; background: #c9b17a; color: #18221b; font-weight: bold; margin: 8px 0 14px; }
     #horde-camp[data-screen="route"] #horde-cards { grid-template-columns: repeat(2, 1fr); }
     #horde-camp[data-screen="route"] #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; }
@@ -269,6 +281,12 @@
       #horde-marshal strong { font-size: 15px; }
       #horde-camp[data-screen="final"] #horde-result { padding: 4px 0 6px; }
       #horde-camp[data-screen="final"] #horde-score { font-size: 56px; }
+      #horde-stats { gap: 6px; margin-bottom: 10px; }
+      /* Three to a row; a last odd tile stretches across. */
+      #horde-stats > div { flex-basis: calc((100% - 12px) / 3 - 1px); padding: 8px 4px 6px; }
+      #horde-stats strong { font-size: clamp(17px, 5.4vw, 21px); }
+      #horde-stats span { font-size: 10px; letter-spacing: .4px; }
+      #horde-stats small { font-size: 11px; }
       #horde-board { padding: 8px 10px; }
       #horde-board ol { max-height: min(28vh, 220px); }
     }
@@ -894,6 +912,7 @@
       <strong id="horde-score"></strong><span id="horde-score-label">Waves cleared</span>
       <p id="horde-best"></p>
     </div>
+    <div id="horde-stats" aria-label="Run statistics" hidden></div>
     <section id="horde-board" aria-live="polite" hidden></section>
     <button id="horde-retry">Rally again → New run</button>
     <button id="horde-camp-pause">Save &amp; exit</button>

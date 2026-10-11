@@ -2,6 +2,7 @@
 // that the controls a player needs there are on screen and not covered by an overlay.
 import { test, expect, openGame, settle, tapMap, tapBoardButton, tapTile, battle, expectUnobstructed, expectBoardTargetClear, expectScreen } from './fixtures';
 import type { Page } from '@playwright/test';
+import { startHorde } from '../../src/horde';
 
 /** Solo, first map, quick formation, Ready: Blue's first turn against a seeded computer deployment. */
 async function startSoloBattle(page: Page) {
@@ -114,6 +115,30 @@ test('horde camp', async ({ page }) => {
   await expectUnobstructed(page.locator('#horde-title'));
   // Cards and buttons below may need a scroll on short screens, but must be reachable and uncovered.
   for (const control of [page.locator('#horde-cards > button').first(), page.locator('#horde-leave')]) {
+    await control.scrollIntoViewIfNeeded();
+    await expectUnobstructed(control);
+  }
+});
+
+test('horde final stats', async ({ page }) => {
+  await openGame(page);
+  // A run saved at its wave 6 camp, ended there: six waves cleared with a full set of tallies.
+  const run = { ...startHorde(undefined, { commander: 'guard', seed: 12345 }), wave: 6, lost: 4,
+    stats: { battles: 6, turns: 41, routed: 23, felled: 61, bled: 19, flags: 4, marshals: 1, bestHit: 11, bestWave: 5 } };
+  await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'reward',
+    dailyDay: null, boardRun: false, difficulty: 'recruit', report: [], summary: 'Army healed' }));
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
+  await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#horde-leave').tap();
+  await settle(page, 1000);
+  await expect(page.locator('#horde-camp')).toHaveAttribute('data-screen', 'final');
+  await expect(page.locator('#horde-stats > div')).toHaveCount(7);
+  await expectScreen(page, 'horde-final');
+  for (const control of [page.locator('#horde-stats'), page.locator('#horde-retry')]) {
     await control.scrollIntoViewIfNeeded();
     await expectUnobstructed(control);
   }

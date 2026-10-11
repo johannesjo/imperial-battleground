@@ -52,6 +52,8 @@ let playbackSpeed = 1;
 export let maneuverHistory: GameState[] = [];
 export let openingState: GameState | null = null;
 export let strongestAssault: AssaultHighlight | null = null;
+/** Blue's own heaviest assault, which the battle's strongest may not be. */
+export let bestBlueAssault: AssaultHighlight | null = null;
 export let plannedTarget: Position | null = null;
 export let plannedMove: Position | null = null;
 export let movePreview: ReturnType<typeof forecastMove> = null;
@@ -278,7 +280,7 @@ export function startDrill(next: GameState) {
   settleOpening();
 }
 function openBattle(next: GameState, record: boolean) {
-  recording.reset(); recordingFailed = !record; strongestAssault = null; queuedCharge = null;
+  recording.reset(); recordingFailed = !record; strongestAssault = null; bestBlueAssault = null; queuedCharge = null;
   announcedWinner = null;
   battleSound.cue('ready');
   state = next;
@@ -330,6 +332,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
   if (attack) {
     const highlight = assaultHighlight(before, attack);
     if (!strongestAssault || highlight.damage > strongestAssault.damage) strongestAssault = highlight;
+    if (highlight.player === 1 && (!bestBlueAssault || highlight.damage > bestBlueAssault.damage)) bestBlueAssault = highlight;
   }
   const event = battleEvent(before, after, attack);
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
