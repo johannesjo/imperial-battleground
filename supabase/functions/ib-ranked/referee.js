@@ -300,27 +300,18 @@ function stepMoves(state, unit, from) {
   if (isFast(unit) || forcedMarch(state, unit)) {
     for (const dir of ORTHOGONAL) {
       const step1 = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(step1) && canFitInSquare(state, step1, unit) && allowed(step1)) {
+      if (!isInBounds(step1) || !allowed(step1))
+        continue;
+      if (canFitInSquare(state, step1, unit))
         moves.push(step1);
-        if (isEngaged(state, step1, unit.owner))
+      if (hasEnemyUnits(state, step1, unit.owner) || !canEnterTerrain(state, step1, unit) || isEngaged(state, step1, unit.owner))
+        continue;
+      for (const dir2 of ORTHOGONAL) {
+        if (dir2.col === -dir.col && dir2.row === -dir.row)
           continue;
-        const step2 = { col: step1.col + dir.col, row: step1.row + dir.row };
-        if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2)) {
+        const step2 = { col: step1.col + dir2.col, row: step1.row + dir2.row };
+        if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2) && !moves.some((m) => m.col === step2.col && m.row === step2.row)) {
           moves.push(step2);
-        }
-      }
-      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && canEnterTerrain(state, step1, unit) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
-        for (const dir2 of ORTHOGONAL) {
-          if (dir2.col === -dir.col && dir2.row === -dir.row)
-            continue;
-          if (dir2.col === dir.col && dir2.row === dir.row)
-            continue;
-          const step2 = { col: step1.col + dir2.col, row: step1.row + dir2.row };
-          if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2) && !(step2.col === from.col && step2.row === from.row)) {
-            if (!moves.some((m) => m.col === step2.col && m.row === step2.row)) {
-              moves.push(step2);
-            }
-          }
         }
       }
     }

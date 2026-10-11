@@ -139,6 +139,33 @@ describe('getValidMoves', () => {
     expect(moveKeys).toContain('0,1');
   });
 
+  test('cavalry ride through a full friendly square, straight or turning', () => {
+    const cav = createUnit('cavalry', 1, 2);
+    let state = createInitialState(BATTLE);
+    state = placeUnit(state, cav, { col: 1, row: 0 });
+    for (let i = 0; i < 3; i++) state = placeUnit(state, createUnit('infantry', 1, 2), { col: 1, row: 1 });
+
+    const moveKeys = getValidMoves(state, cav, { col: 1, row: 0 }).map(p => `${p.col},${p.row}`);
+
+    expect(moveKeys).not.toContain('1,1'); // full: cannot stop there
+    expect(moveKeys).toContain('1,2'); // straight through
+    expect(moveKeys).toContain('0,1'); // turning through
+    expect(moveKeys).toContain('2,1');
+  });
+
+  test('cavalry stop on entering enemy control and cannot ride on', () => {
+    const cav = createUnit('cavalry', 1, 2);
+    let state = createInitialState(BATTLE);
+    state = placeUnit(state, cav, { col: 0, row: 0 });
+    state = placeUnit(state, createUnit('infantry', 2, 2), { col: 1, row: 2 });
+
+    const moveKeys = getValidMoves(state, cav, { col: 0, row: 0 }).map(p => `${p.col},${p.row}`);
+
+    expect(moveKeys).toContain('1,1'); // engaged: the ride ends here
+    expect(moveKeys).not.toContain('2,1'); // cannot ride on past the enemy
+    expect(moveKeys).toContain('0,2'); // reached via the free tile at 0,1
+  });
+
   test('unit that already moved cannot move again', () => {
     const inf = createUnit('infantry', 1, 2);
     inf.hasMoved = true;
