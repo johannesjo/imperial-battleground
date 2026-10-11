@@ -12,6 +12,8 @@ export interface DailyEntry {
   readonly commander: HordeCommanderId;
   readonly waves: number;
   readonly lost: number;
+  /** Waves fought again; boards from before retries were counted report none. */
+  readonly retries: number;
   readonly mine: boolean;
 }
 
@@ -34,10 +36,10 @@ export function settleWithin<T>(promise: PromiseLike<T>, ms: number, fallback: T
   });
 }
 
-/** Keeps a reported result inside the table's checks in 0006 (waves 0–10, losses 0–500, whole numbers). */
-export function dailyResult(waves: number, lost: number): { waves: number; lost: number } {
+/** Keeps a reported result inside the table's checks in 0006 and 0014 (waves 0–10, losses 0–500, retries 0–1000, whole numbers). */
+export function dailyResult(waves: number, lost: number, retries = 0): { waves: number; lost: number; retries: number } {
   const clamp = (value: number, max: number) => Math.min(max, Math.max(0, Math.floor(Number.isFinite(value) ? value : 0)));
-  return { waves: clamp(waves, 10), lost: clamp(lost, 500) };
+  return { waves: clamp(waves, 10), lost: clamp(lost, 500), retries: clamp(retries, 1000) };
 }
 
 /** Turns board rows from the server into entries, dropping any that are malformed. */
@@ -45,7 +47,7 @@ export function parseDailyBoard(data: unknown): DailyEntry[] | null {
   if (!Array.isArray(data)) return null;
   return data.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
     .map(row => ({ place: Number(row.place), name: String(row.name ?? ''), commander: row.commander as HordeCommanderId,
-      waves: Number(row.waves), lost: Number(row.lost), mine: row.mine === true }))
+      waves: Number(row.waves), lost: Number(row.lost), retries: Number.isSafeInteger(row.retries) ? Number(row.retries) : 0, mine: row.mine === true }))
     .filter(entry => Number.isInteger(entry.place) && entry.place > 0 && !!entry.name);
 }
 
@@ -53,14 +55,16 @@ export type DailyOutcome = 'recorded' | 'already' | 'offline' | 'expired';
 
 /** Records the run unless one is already on the board for that day: 'already' when the server kept an
  *  earlier run, 'offline' when it could not be reached or refused it. Never throws. */
-export async function submitDaily(day: string, commander: HordeCommanderId, waves: number, lost: number): Promise<DailyOutcome> {
+export async function submitDaily(day: string, commander: HordeCommanderId, waves: number, lost: number, retries = 0): Promise<DailyOutcome> {
   try {
     if (!await settleWithin(ensureAuth(), AUTH_TIMEOUT_MS, null)) return 'offline';
-    const { waves: w, lost: l } = dailyResult(waves, lost);
-    const request = withRetry(() => getSupabaseClient().rpc('ib_horde_daily_submit',
-      { p_day: day, p_commander: commander, p_waves: w, p_lost: l }).abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS)));
+    const { waves: w, lost: l, retries: r } = dailyResult(waves, lost, retries);
+    const send = (args: Record<string, unknown>) => settleWithin(withRetry(() => getSupabaseClient().rpc('ib_horde_daily_submit', args)
+      .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))), REQUEST_TIMEOUT_MS * 3 + 2000, null);
     // The client waits for its session before sending, which the abort signal doesn't cover.
-    const result = await settleWithin(request, REQUEST_TIMEOUT_MS * 3 + 2000, null);
+    let result = await send({ p_day: day, p_commander: commander, p_waves: w, p_lost: l, p_retries: r });
+    // A backend from before 0014 has no retries argument (PostgREST: no such function); it still takes the run.
+    if (result?.error?.code === 'PGRST202') result = await send({ p_day: day, p_commander: commander, p_waves: w, p_lost: l });
     if (!result || result.error) { console.warn('Daily run not recorded', result?.error); return 'offline'; }
     try { localStorage.setItem(SUBMITTED_KEY, day); } catch { /* the server still keeps the first run */ }
     return result.data === false ? 'already' : 'recorded';
@@ -72,7 +76,7 @@ export async function submitDaily(day: string, commander: HordeCommanderId, wave
 
 /** The board attempt's progress. Wave checkpoints resume it after a reload or defeat;
  *  this record is submitted only at completion or deliberate abandonment. */
-interface DailyRecord { readonly day: string; readonly commander: HordeCommanderId; readonly waves: number; readonly lost: number }
+interface DailyRecord { readonly day: string; readonly commander: HordeCommanderId; readonly waves: number; readonly lost: number; readonly retries?: number }
 const RECORD_KEY = 'ib-daily-record';
 
 function readRecord(): DailyRecord | null {
@@ -94,9 +98,9 @@ export function beginDailyRecord(day: string, commander: HordeCommanderId) {
 }
 
 /** Keeps the board run's progress after each wave. */
-export function updateDailyRecord(day: string, waves: number, lost: number) {
+export function updateDailyRecord(day: string, waves: number, lost: number, retries?: number) {
   const record = readRecord();
-  if (record?.day === day) writeRecord({ ...record, waves, lost });
+  if (record?.day === day) writeRecord({ ...record, waves, lost, ...retries !== undefined ? { retries } : {} });
 }
 
 /** Sends a board run still waiting on the device: an unfinished one, or one sent while offline.
@@ -106,7 +110,7 @@ export async function flushDailyRecord(today = dailyKey()): Promise<DailyOutcome
   if (!record) return null;
   const age = (Date.parse(today) - Date.parse(record.day)) / 86400000;
   if (!(age >= -1 && age <= 1)) { writeRecord(null); return 'expired'; }
-  const outcome = await submitDaily(record.day, record.commander, record.waves, record.lost);
+  const outcome = await submitDaily(record.day, record.commander, record.waves, record.lost, record.retries ?? 0);
   if (outcome !== 'offline' && readRecord()?.day === record.day) writeRecord(null);
   return outcome;
 }

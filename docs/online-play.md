@@ -171,9 +171,16 @@ adds its board, using the same anonymous session as casual play:
   nothing. The client also remembers the day in `localStorage`
   (`ib-daily-submitted`) and labels later runs practice.
 - `ib_horde_daily_board(day, limit = 20)` — readable signed out too. It returns the
-  top `limit` runs (clamped to 1–100) by waves, then fewest losses, then
-  earliest, plus the caller's own row with its place. Rows carry a generated
-  name and a `mine` flag, never the player id.
+  top `limit` runs (clamped to 1–100) by waves, then fewest retries, then fewest
+  losses, then earliest, plus the caller's own row with its place. Rows carry a
+  generated name and a `mine` flag, never the player id.
+
+`supabase/migrations/0014_horde_daily_retries.sql` adds `retries` (0–1000): the
+waves the board run fought again, either a retry after defeat or a battle resumed
+after the armies had met (the checkpoint's `begun` flag). The client sends it as a
+fifth submit argument; the four-argument submit stays for older app versions and
+leaves retries null, ranked after counted runs with the same waves. A client facing
+a backend without 0014 falls back to it.
 
 Names come from `ib_private.ib_horde_name(uuid)`: the MD5 of the player id picks a
 rank, an adjective and an animal ("Captain Iron Hawk"). They are stable and free
@@ -198,7 +205,7 @@ checkpoint for retry. Neither event submits or creates another attempt. The reco
 are retried when Daily March next opens, while the server still accepts that day.
 Old saved runs remain playable after that submission window closes. Ordinary
 Horde uses its own checkpoint (`ib-horde-save`); neither mode overwrites the other. Daily battles always use
-the Hard AI, whatever the solo setting.
+the Veteran AI, whatever the solo setting, with no glory modifiers and no Command Cards.
 
 Limits of this client-side bookkeeping: clearing site data, using another
 device, or setting the clock ahead (to practise tomorrow's seed, which the
