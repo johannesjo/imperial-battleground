@@ -10,9 +10,10 @@ import { SCENARIOS } from '../types';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from '../online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from '../online-core';
 import type { MatchStatus, TurnRecord } from '../online-core';
-import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from '../online-match';
+import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattleEnded, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from '../online-match';
 import type { MatchRecord, MatchSnapshot } from '../online-match';
 import { setupRankedMenu } from '../ranked-ui';
+import { setupMyBattles } from './my-battles';
 import { rankedBattleNote, RankedError, rankedRequest } from '../ranked';
 import type { RankedBattleView } from '../ranked';
 import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from '../ranked-view';
@@ -51,6 +52,7 @@ interface OnlineSession {
 }
 export let online: OnlineSession | null = null;
 let rankedMenu: ReturnType<typeof setupRankedMenu>;
+let myBattles: ReturnType<typeof setupMyBattles>;
 /** The referee runs other rules than this copy of the game (see RULES_VERSION): usually this copy is stale. */
 const OTHER_VERSION = 'Your version of the game doesn’t match the server’s. Reload the page or update the app to continue this battle.';
 const inviteButton = document.getElementById('online-invite') as HTMLButtonElement;
@@ -76,9 +78,10 @@ function requestCurrent(token: number): boolean {
 export function setupOnline() {
   // Created before any online code can run, since leaving a ranked battle refreshes its count.
   rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
+  myBattles = setupMyBattles(id => joinOnline(id));
   inviteButton.onclick = showInvite;
   leaveButton.onclick = () => {
-    if (!online || !window.confirm('Leave this battle? It stays open, and you can return with the same link.')) return;
+    if (!online || !window.confirm('Leave this battle? It stays open: return to it from Multiplayer.')) return;
     exitOnline();
   };
   // Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
@@ -107,10 +110,10 @@ export function setupOnline() {
   };
 }
 
-/** Keeps the ranked menu's battle count fresh. Coming back to the app is when an opponent's move is most likely to be waiting. */
-export function watchRankedBattles() {
-  void rankedMenu.check();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) void rankedMenu.check(); });
+/** Keeps the menu's battle counts fresh. Coming back to the app is when an opponent's move is most likely to be waiting. */
+export function watchOpenBattles() {
+  void rankedMenu.check(); void myBattles.check();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !online) { void rankedMenu.check(); void myBattles.check(); } });
 }
 
 /** Opens the battle a shared link points at, if any; returns whether there was one. */
@@ -181,7 +184,7 @@ function exitOnline() {
 export function leaveOnlineBattle() {
   if (!online) return;
   const question = online.pending ? 'Your last orders have not reached the server yet. Leave anyway?'
-    : online.match.ranked ? 'Leave this battle? It stays open: return to it from Ranked.' : 'Leave this battle? It stays open, and you can return with the same link.';
+    : online.match.ranked ? 'Leave this battle? It stays open: return to it from Ranked.' : 'Leave this battle? It stays open: return to it from Multiplayer.';
   if (window.confirm(question)) exitOnline();
 }
 
@@ -192,9 +195,9 @@ export function onlineWaitFeedback(): Feedback | null {
   const enemy = armyName(online.seat === 1 ? 2 : 1);
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
-  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return with the same link.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from Multiplayer.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
-    return { title: `${enemy} · planning`, summary: 'Your opponent is planning their turn. You can close the game; it resumes from the same link.', reasons: [], tags: ['Online', 'Enemy turn'] };
+    return { title: `${enemy} · planning`, summary: 'Your opponent is planning their turn. You can close the game and return from Multiplayer.', reasons: [], tags: ['Online', 'Enemy turn'] };
   }
   return null;
 }
@@ -267,8 +270,11 @@ function enterOnline(match: MatchRecord, seat: Player) {
 export function leaveOnline() {
   if (!online) return;
   online.stop();
-  if (online.match.ranked) void rankedMenu.check();
-  if (online.phase === 'over' || ['host_won', 'guest_won', 'abandoned'].includes(online.match.status)) forgetFormation(online.id);
+  if (online.match.ranked) void rankedMenu.check(); else void myBattles.check();
+  if (online.phase === 'over' || ['host_won', 'guest_won', 'abandoned'].includes(online.match.status)) {
+    forgetFormation(online.id);
+    if (!online.match.ranked) markBattleEnded(online.id);
+  }
   online = null;
   setMatchInUrl(null);
   inviteButton.hidden = true;

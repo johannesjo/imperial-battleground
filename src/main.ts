@@ -13,7 +13,7 @@ import { setupCommandPanel } from './ui/command-panel';
 import { setupTutorial, startLesson, tutorialProgress, tutorialSeen } from './ui/tutorial-coach';
 import { setupHordeCamp } from './ui/horde-camp';
 import { setupCampaign } from './ui/campaign-map';
-import { openSharedMatch, setupOnline, watchRankedBattles } from './ui/online-play';
+import { openSharedMatch, setupOnline, watchOpenBattles } from './ui/online-play';
 import { setupBackButton } from './ui/back-button';
 
 setupMenus();
@@ -35,7 +35,7 @@ draw();
 void document.fonts?.ready.then(() => draw());
 
 void loadArt().then(() => draw());
-watchRankedBattles();
+watchOpenBattles();
 if (!openSharedMatch() && !tutorialSeen()) startLesson(tutorialProgress()); // First launch: straight into the first drill.
 observeStage();
 // The phone screenshot checks (tests/screens) read the battle to find the tiles to tap. Dev server only.
