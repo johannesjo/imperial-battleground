@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { myBattle, myBattleLabel, sortMyBattles, type DeploymentListRow, type MatchListRow } from '../online-battles';
+import { battlesBadge, myBattle, myBattleLabel, sortMyBattles, type DeploymentListRow, type MatchListRow } from '../online-battles';
 
 const row = (over: Partial<MatchListRow> = {}): MatchListRow => ({ id: 'abc234', host_player: 'host', guest_player: 'guest', scenario: 0,
   status: 'active', turn_count: 0, last_move_at: '2026-10-01T10:00:00Z', ...over });
@@ -40,5 +40,23 @@ describe('my battles', () => {
     const recent = myBattle(row({ id: 'new234', turn_count: 1, last_move_at: '2026-10-01T00:00:00Z' }), both('new234'), 'host')!;
     const mine = myBattle(row({ id: 'own234', turn_count: 2, last_move_at: '2026-08-01T00:00:00Z' }), both('own234'), 'host')!;
     expect(sortMyBattles([old, recent, mine]).map(b => b.id)).toEqual(['own234', 'new234', 'old234']);
+  });
+});
+
+describe('menu badge', () => {
+  test('gold while any battle awaits the player', () => {
+    expect(battlesBadge(['their_turn', 'your_turn'])).toEqual({ text: 'Your turn!', yourTurn: true });
+    expect(battlesBadge(['your_turn', 'invite', 'your_turn'])).toEqual({ text: 'Your turn! (2)', yourTurn: true });
+  });
+
+  test('muted while only others hold the move', () => {
+    expect(battlesBadge(['invite', 'their_turn'])).toEqual({ text: 'Opponent’s turn', yourTurn: false });
+    expect(battlesBadge(['invite'])).toEqual({ text: 'Invite open', yourTurn: false });
+    expect(battlesBadge(['invite'], 'Searching…')).toEqual({ text: 'Searching…', yourTurn: false });
+  });
+
+  test('hidden with nothing in progress', () => {
+    expect(battlesBadge([])).toBeNull();
+    expect(battlesBadge(['won', 'expired'])).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 // "Your battles": the casual online battles to return to after leaving the game, so nobody needs the invite
 // link again. Tapping Multiplayer opens the list whenever there are any; the map menu keeps a way back to it.
 import { loadMyBattles } from '../online-match';
-import { myBattleLabel, type MyBattle } from '../online-battles';
+import { battlesBadge, myBattleLabel, type MyBattle } from '../online-battles';
 import { timeAgo } from '../ranked';
 import { SCENARIOS } from '../types';
 import { chooseMap } from './menus';
@@ -23,8 +23,10 @@ export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
 
   function show() {
     const waiting = battles.filter(battle => battle.state === 'your_turn').length;
-    badge.hidden = !battles.length;
-    badge.textContent = waiting ? `${waiting} awaiting you` : battles.length ? `${battles.length} in progress` : '';
+    const shown = battlesBadge(battles.map(battle => battle.state));
+    badge.hidden = !shown;
+    badge.textContent = shown?.text ?? '';
+    badge.classList.toggle('your-turn', !!shown?.yourTurn);
     mapButton.hidden = !battles.length;
     mapButton.textContent = waiting ? `Your battles (${waiting} waiting)` : `Your battles (${battles.length})`;
     list.replaceChildren(...battles.length ? battles.map(row)
