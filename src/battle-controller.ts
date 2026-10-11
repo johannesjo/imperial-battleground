@@ -621,6 +621,7 @@ export function handleAction(action: GameAction) {
             feedbackOverride = units.length > 1 ? { ...blocked, title: `Blocked: ${unitName(blocker)}` } : blocked;
           } else if (units.length > 1) {
             const reason = (getSquare(state, pos)?.units.length ?? 0) + units.length > 3 ? 'The formation will not fit: at most three regiments per tile.'
+              : units.some(u => u.advance) ? 'Regiments advancing into a cleared tile move on their own.'
               : 'Mixed formations march one tile at a time. Only cavalry and warriors together move two.';
             feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
           }
