@@ -222,7 +222,11 @@ describe('explanations use actual battle rules', () => {
   test('mixed formations do not advertise movement they cannot perform', () => {
     const inf = createUnit('infantry', 1, 3), gun = createUnit('artillery', 1, 3);
     const state = field([[0, 0, inf], [0, 0, gun]]);
-    expect(selectionFeedback(state, [inf, gun], [{ col: 0, row: 0 }, { col: 0, row: 0 }]).tags).toContain('No movement available');
+    // Escorted guns march together along the home row, but not once one of them has moved.
+    expect(selectionFeedback(state, [inf, gun], [{ col: 0, row: 0 }, { col: 0, row: 0 }]).tags).toContain('Green: move');
+    const moved = { ...gun, hasMoved: true };
+    const after = field([[0, 0, inf], [0, 0, moved]]);
+    expect(selectionFeedback(after, [inf, moved], [{ col: 0, row: 0 }, { col: 0, row: 0 }]).tags).toContain('No movement available');
   });
   test('guns show range-dependent damage instead of melee bonuses', () => {
     const gun = createUnit('artillery', 1, 3);
