@@ -25,6 +25,12 @@ test('a battle adds the enemy destroyed, blue losses, turns, flags and blue\'s b
   expect(second).toMatchObject({ battles: 2, turns: 8, flags: 2, bestHit: 6, bestWave: 1 });
 });
 
+test('a held line counts its enemy turns, not the turn counter that ends it', () => {
+  const run = startHorde(undefined, { commander: 'guard', seed: 7 }), opening = { ...createHordeBattle(run), holdTurns: 5 };
+  expect(tallyBattle(run, opening, { ...flagVictory(opening), turnNumber: 6 }, null).turns).toBe(5);
+  expect(tallyBattle(run, opening, { ...flagVictory(opening), turnNumber: 3 }, null).turns).toBe(3);
+});
+
 test('a marshal counts only when beaten, and a battle still in deployment adds nothing', () => {
   const run = { ...startHorde(undefined, { commander: 'guard', seed: 7 }), wave: 5 }, opening = createHordeBattle(run);
   expect(tallyBattle(run, opening, flagVictory(opening), null).marshals).toBe(1);
@@ -41,7 +47,7 @@ test('tiles lead with the enemy routed and skip records the run never set', () =
   expect(statTiles({ ...NO_STATS, battles: 1, felled: 4 })[2]!.value).toBe('Flawless');
 });
 
-test('stats survive the autosave, and damaged stats reject it', () => {
+test('stats survive the autosave, and damaged stats are dropped without losing the run', () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); }, removeItem: (k: string) => { values.delete(k); } };
   const run = { ...startHorde(undefined, { commander: 'guard', seed: 7 }), stats: { ...NO_STATS, battles: 2, routed: 5 } };
@@ -49,5 +55,7 @@ test('stats survive the autosave, and damaged stats reject it', () => {
   writeHordeSave(false, save, storage);
   expect(loadHordeSave(false, storage)?.run.stats).toEqual(run.stats);
   writeHordeSave(false, { ...save, run: { ...run, stats: { ...run.stats, routed: -1 } } }, storage);
-  expect(loadHordeSave(false, storage)).toBeNull();
+  const loaded = loadHordeSave(false, storage)!;
+  expect(loaded.run.stats).toBeUndefined();
+  expect(loaded.run.army).toEqual(run.army);
 });

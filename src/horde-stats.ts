@@ -6,7 +6,7 @@ import { hordeMarshal, type HordeRun } from './horde';
 import type { GameState } from './types';
 
 export interface HordeStats {
-  /** Battles fought to a result, the one that ended the run included. */
+  /** Battles won, plus the one that ended the run (lost or abandoned); retried defeats are not kept. */
   readonly battles: number;
   readonly turns: number;
   /** Enemy regiments destroyed and enemy figures felled. */
@@ -22,7 +22,14 @@ export interface HordeStats {
 }
 
 export const NO_STATS: HordeStats = { battles: 0, turns: 0, routed: 0, felled: 0, bled: 0, flags: 0, marshals: 0, bestHit: 0, bestWave: 0 };
-export const STAT_KEYS = Object.keys(NO_STATS) as (keyof HordeStats)[];
+const STAT_KEYS = Object.keys(NO_STATS) as (keyof HordeStats)[];
+
+/** Well-formed saved tallies, or undefined: they only feed the final screen, so damage never costs the run. */
+export function validStats(value: unknown): HordeStats | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const stats = value as Record<string, unknown>;
+  return STAT_KEYS.every(k => Number.isSafeInteger(stats[k]) && Number(stats[k]) >= 0) ? value as HordeStats : undefined;
+}
 
 /** The run's tallies with one more battle added; a battle still in deployment adds nothing. */
 export function tallyBattle(run: HordeRun, opening: GameState, final: GameState, best: AssaultHighlight | null): HordeStats {
@@ -36,7 +43,8 @@ export function tallyBattle(run: HordeRun, opening: GameState, final: GameState,
   const red = diff(2), blue = diff(1);
   const flag = won && !!getSquare(final, { col: 1, row: getHomeRow(2) })?.units.some(u => u.owner === 1);
   const hit = best?.player === 1 ? best.damage : 0;
-  return { battles: stats.battles + 1, turns: stats.turns + final.turnNumber,
+  // A held line is won as the turn counter passes the last enemy turn: that turn was never fought.
+  return { battles: stats.battles + 1, turns: stats.turns + Math.min(final.turnNumber, final.holdTurns ?? Infinity),
     routed: stats.routed + red.regiments, felled: stats.felled + red.figures, bled: stats.bled + blue.figures,
     flags: stats.flags + (flag ? 1 : 0), marshals: stats.marshals + (won && hordeMarshal(run) ? 1 : 0),
     ...hit > stats.bestHit ? { bestHit: hit, bestWave: run.wave } : { bestHit: stats.bestHit, bestWave: stats.bestWave } };
