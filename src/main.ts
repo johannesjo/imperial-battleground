@@ -14,6 +14,7 @@ import { setupTutorial, startLesson, tutorialProgress, tutorialSeen } from './ui
 import { setupHordeCamp } from './ui/horde-camp';
 import { setupCampaign } from './ui/campaign-map';
 import { openSharedMatch, setupOnline, watchRankedBattles } from './ui/online-play';
+import { setupBackButton } from './ui/back-button';
 
 setupMenus();
 setupView();
@@ -22,11 +23,13 @@ setupTutorial();
 setupHordeCamp();
 setupCampaign();
 setupOnline();
+setupBackButton();
 
 setupInput(canvas, () => rc, isFlipped, handleAction, () => ({
   p1: state.p1Reserve.length,
   p2: state.p2Reserve.length,
-}), () => state.phase === 'scenario-select', () => deploymentView(state), () => validMoves);
+// Map choice, handoff and result screens take a tap anywhere, including where the battle buttons usually sit.
+}), () => ['scenario-select', 'handoff', 'deployment-handoff', 'game-over'].includes(state.phase), () => deploymentView(state), () => validMoves);
 draw();
 // Canvas text does not wait for web fonts, so repaint once they arrive.
 void document.fonts?.ready.then(() => draw());

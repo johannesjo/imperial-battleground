@@ -34,6 +34,8 @@ export function setPlayMode(mode: PlayMode) {
   rankedMode = mode === 'ranked';
 }
 export function setChoosingMap(choosing: boolean) { choosingMap = choosing; }
+/** The label for a dialog's way back: to the battle when one is on, otherwise just back to where the player was. */
+export const backLabel = () => ['deployment', 'playing'].includes(state.phase) ? 'Back to battle' : 'Back';
 export function setOpponent(level: AIDifficulty) { opponent = level; }
 
 /** Moves on from the play menu to choosing a map for `mode`. */
@@ -52,9 +54,9 @@ export function syncMenus(): boolean {
   document.body.classList.toggle('choosing-modes', choosingMode);
   playMenu.hidden = !choosingMode;
   document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
-  document.getElementById('mode-hint')!.textContent = onlineMode
-    ? 'Multiplayer · Choose a map to invite a friend'
-    : solo ? 'Solo · Choose a map' : 'Pass & Play · Choose a map';
+  const hint = onlineMode ? 'Multiplayer · Choose a battle, then invite a friend' : solo ? 'Solo · Choose a battle' : 'Pass & Play · Choose a battle';
+  const modeHint = document.getElementById('mode-hint')!;
+  if (modeHint.textContent !== hint) modeHint.textContent = hint; // A live region: only changes are announced.
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
   syncDifficulty();
   return choosingMode;
@@ -71,7 +73,8 @@ function syncDifficulty() {
     const checked = button.dataset.difficulty === opponent;
     button.setAttribute('aria-checked', String(checked));
     button.tabIndex = checked ? 0 : -1;
-    if (checked) document.getElementById('difficulty-note')!.textContent = button.dataset.note ?? '';
+    const note = document.getElementById('difficulty-note')!;
+    if (checked && note.textContent !== button.dataset.note) note.textContent = button.dataset.note ?? '';
   }
 }
 
@@ -103,7 +106,11 @@ export function setupMenus() {
     else playMenu.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)!.focus();
   };
   const help = document.getElementById('help') as HTMLDialogElement;
-  for (const id of ['rules', 'menu-rules']) document.getElementById(id)!.onclick = () => help.showModal();
+  for (const id of ['rules', 'menu-rules']) document.getElementById(id)!.onclick = () => {
+    document.getElementById('close-help')!.textContent = backLabel();
+    help.showModal();
+    help.querySelector('.sheet-body')!.scrollTop = 0;
+  };
   document.getElementById('close-help')!.onclick = () => help.close();
   const privacy = document.getElementById('privacy') as HTMLDialogElement;
   const privacyFrame = document.getElementById('privacy-frame') as HTMLIFrameElement;

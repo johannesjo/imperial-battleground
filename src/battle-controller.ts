@@ -26,7 +26,7 @@ import { passEnemyTurn, TUTORIAL } from './tutorial';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
 import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, settings, solo } from './ui/menus';
-import { closeCommands, setFeedback } from './ui/command-panel';
+import { closeCommands, closeOptions, setFeedback } from './ui/command-panel';
 import { campOpen, clearHordeRun, dailyDay, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
 import { dropTutorial, exitTutorial, heldBack, noteTutorialAttack, showTutorialComplete, startLesson, tutorial, tutorialHold } from './ui/tutorial-coach';
@@ -169,7 +169,7 @@ export function computeSquarePreviews(): void {
   if (movePreview && plannedMove) {
     const route = movePreview.route.map(coordinate).join(' → ');
     setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
-      reasons: [...movePreview.notes, 'Tap the destination again or press Move here to confirm. No attack orders spent.'],
+      reasons: ['Tap the destination again or press Move here to confirm. No attack orders spent.'],
       tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] }, 'pin');
   } else if (plannedTarget) {
     const plan = planAssault(plannedTarget);
@@ -292,11 +292,14 @@ function settleOpening() {
   activeAnimation = null;
   clearSelection();
   computeSquarePreviews();
+  // A new battle starts with the board in full view.
+  closeCommands(); closeOptions();
 }
 /** Back to the main menu: the battle on screen is dropped. */
 export function returnToMenu() {
   state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null;
   clearSelection();
+  closeCommands(); closeOptions();
 }
 
 /** Tapping reserve troops builds a selection to deploy together; tapping one again drops it. */
@@ -335,7 +338,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
     if (highlight.player === 1 && (!bestBlueAssault || highlight.damage > bestBlueAssault.damage)) bestBlueAssault = highlight;
   }
   const event = battleEvent(before, after, attack);
-  const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [event.details];
+  const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [];
   state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
   lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`] };
   activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? attackDuration(BATTLE_DURATION, settings.quickBattles) : MOVE_DURATION) / playbackSpeed };
@@ -544,7 +547,7 @@ export function handleAction(action: GameAction) {
         if (!assaultCandidates.length) {
           const enemyUnits = getSquare(state, pos)?.units ?? [];
           const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${unitName(u)} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos) ?? 'Ready'}`));
-          feedbackOverride = { title: `No attackers in range · ${enemyUnits.length} enemy regiments`, summary: 'No ready regiment can reach this target. See details for each regiment’s restriction.', reasons, tags: [] };
+          feedbackOverride = { title: `No attackers in range · ${enemyUnits.length} enemy regiment${enemyUnits.length === 1 ? '' : 's'}`, summary: 'No ready regiment can reach this target. See details for each regiment’s restriction.', reasons, tags: [] };
         }
         break;
       }

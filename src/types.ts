@@ -81,7 +81,7 @@ export interface Scenario {
 export const SCENARIOS: readonly Scenario[] = [
   {
     name: 'Border Clash',
-    description: 'Open flanks • 3 regiments',
+    description: '3 regiments a side · quick',
     army: [
       { type: 'infantry', level: 2 },
       { type: 'cavalry', level: 2 },
@@ -90,7 +90,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: 'Battle Lines',
-    description: 'Combined arms • reserves',
+    description: '7 regiments a side · reserves',
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 2 },
@@ -103,7 +103,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: 'Grand Assault',
-    description: 'Large armies • gun batteries',
+    description: '12 regiments a side · batteries',
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 3 },

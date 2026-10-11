@@ -22,7 +22,7 @@ export function flagExposed(state: GameState, player: Player): boolean {
 export function victoryReason(state: GameState): string {
   if (!state.winner) return '';
   const enemy = state.winner === 1 ? 2 : 1;
-  if (getSquare(state, { col: 1, row: getHomeRow(enemy) })?.units.some(u => u.owner === state.winner)) return `${armyName(state.winner)} captured the enemy flag.`;
+  if (getSquare(state, { col: 1, row: getHomeRow(enemy) })?.units.some(u => u.owner === state.winner)) return `${armyName(state.winner)} captured the ${enemy === 1 ? 'Blue' : 'Red'} flag.`;
   if (state.winner === 1 && state.holdTurns !== undefined && state.turnNumber > state.holdTurns
       && armyTotals(state, enemy).regiments) return `Blue held the line through ${state.holdTurns} enemy turns.`;
   return armyTotals(state, enemy).regiments ? `${armyName(enemy)} conceded.` : `${armyName(enemy)} was eliminated.`;

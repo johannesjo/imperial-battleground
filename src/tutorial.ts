@@ -130,7 +130,7 @@ const A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');
 export const TUTORIAL: readonly TutorialLesson[] = [
   {
     title: 'First volley',
-    tip: 'Welcome, Commander! You lead Blue. Musketeers fire at the tile next door, and there are no dice: what you see is what you get.',
+    tip: 'Welcome! You lead Blue. Musketeers fire next door. No dice: what you see is what you get.',
     success: 'Great shot! 48 damage: one redcoat down, another wounded.',
     setup: () => drillField([['infantry', 1, 3, 'B2'], ['infantry', 2, 2, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasMelee),
@@ -150,7 +150,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   },
   {
     title: 'Big guns',
-    tip: 'Guns fire straight up their column, right over anything in the way. They hit hardest two tiles out.',
+    tip: 'Guns fire up their column, right over anything in the way, and hit hardest two tiles out.',
     success: 'Boom! 40 damage, and the enemy falls back, shaken.',
     setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasArtillery && a.targetSquare.row === 2),
@@ -158,7 +158,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   },
   {
     title: 'Seize the flag',
-    tip: 'Gang up! Hit one target from several tiles with mixed troops and the bonuses stack. Then march onto the red flag to win.',
+    tip: 'Gang up! Mixed troops from several tiles stack bonuses. Then march onto the red flag.',
     success: 'Victory! The flag is yours, Commander.',
     setup: () => drillField([
       ['artillery', 1, 2, 'B1'], ['infantry', 1, 3, 'A3'], ['cavalry', 1, 2, 'C2'],
