@@ -313,7 +313,7 @@ export function setupTutorial() {
     dropHorde(); dropCampaign(); setPlayMode('solo');
     setOpponent('recruit');
     // The smallest battle against the gentler opponent: one regiment of each kind.
-    startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })));
+    startBattle(withTerrain(createDeploymentState(SCENARIOS[0]!), randomTerrain({ symmetric: true })), true);
     draw();
   };
   tutorialDoneDialog.addEventListener('close', () => { if (tutorial) exitTutorial(); });

@@ -239,6 +239,12 @@ export class BattleRecording {
     if (stateFingerprint(resolved) !== stateFingerprint(after)) throw new Error('Command outcome differs from live battle');
     this.commands.push(envelope); this.fingerprints.push(stateFingerprint(after));
   }
+  /** Carries on recording a battle resumed from `replay`; `frames` are its states from replayBattle. */
+  restore(replay: BattleReplay, frames: readonly GameState[]): void {
+    this.initial = replay.commands.length ? structuredClone(frames[0]!) : null;
+    this.commands = structuredClone(replay.commands);
+    this.fingerprints = this.initial ? frames.map(stateFingerprint) : [];
+  }
   export(): BattleReplay | null {
     if (!this.initial) return null;
     return structuredClone({ version: 2, rules: RULES_VERSION, initial: this.initial, commands: this.commands, final: this.fingerprints.at(-1)! });
