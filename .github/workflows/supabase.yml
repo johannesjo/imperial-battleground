@@ -33,16 +33,17 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       - run: bun run ranked:check
-      # Docker Hub rate-limits unauthenticated pulls from shared runners; ECR Public mirrors the official image.
-      # ECR Public also throttles bursts ("toomanyrequests"), so retry with a backoff before failing.
+      # Every registry limits anonymous pulls from shared runners: Docker Hub by rate, ECR Public by burst
+      # and by a monthly data cap ("Data limit exceeded") that retrying cannot clear. So try each mirror of
+      # the official image in turn, and only back off once all of them have refused.
       - run: |
-          image=public.ecr.aws/docker/library/postgres:16-alpine
-          for attempt in 1 2 3 4 5; do
-            docker pull "$image" && break
-            if [ "$attempt" = 5 ]; then exit 1; fi
-            sleep $((attempt * 15))
+          for attempt in 1 2 3; do
+            for image in public.ecr.aws/docker/library/postgres:16-alpine mirror.gcr.io/library/postgres:16-alpine postgres:16-alpine; do
+              if docker pull "$image"; then docker tag "$image" postgres:16-alpine; exit 0; fi
+            done
+            sleep $((attempt * 20))
           done
-          docker tag "$image" postgres:16-alpine
+          exit 1
       - run: IB_RANKED_SQL_TEST=1 bun test --timeout 30000 src/__tests__/ranked-sql.test.ts
 
   deploy:
