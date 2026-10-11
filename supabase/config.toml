@@ -2,3 +2,8 @@
 # The handler validates every bearer token with auth.getUser() and requires a
 # permanent Google identity. The legacy-only gateway rejects ES256 sessions.
 verify_jwt = false
+
+[functions.ib-notify]
+# Called only by the turn-alert triggers through pg_net, which send IB_NOTIFY_SECRET rather than a
+# user session; the handler rejects any other caller.
+verify_jwt = false
