@@ -103,6 +103,25 @@ test('tutorial coach', async ({ page }) => {
   await expectBoardTargetClear(page, { type: 'endTurn' });
 });
 
+test('puzzle with a hint', async ({ page }) => {
+  await openGame(page);
+  const puzzles = page.locator('#start-puzzles');
+  await puzzles.scrollIntoViewIfNeeded();
+  await expectUnobstructed(puzzles);
+  await puzzles.tap();
+  await expect(page.locator('#tutorial-coach')).toBeVisible();
+  await page.locator('#coach-hint').tap();
+  await expect(page.locator('#coach-task')).toHaveText('Working out a hint…');
+  await settle(page, 300);
+  await expect(page.locator('#coach-task')).toHaveText(/^Hint: /);
+  await expectScreen(page, 'puzzle-hint');
+  for (const id of ['#coach-title', '#coach-task', '#coach-restart', '#coach-hint', '#coach-next', '#coach-exit']) await expectUnobstructed(page.locator(id));
+  // The hinted cavalry are on the board, clear of the coach.
+  const riders = await find(page, 1, 'cavalry');
+  await expectBoardTargetClear(page, { type: 'grid', col: riders![0], row: riders![1], unitIndex: riders![2] });
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+});
+
 test('horde camp', async ({ page }) => {
   await openGame(page);
   await page.locator('#start-horde').tap();

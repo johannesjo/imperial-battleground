@@ -4,6 +4,7 @@ import { assaultVerb } from './types';
 import { createInitialState, createUnit, getSquare } from './game-state';
 import { confirmHandoff, endTurn } from './actions';
 import { getValidAttacks, getValidMoves } from './rules';
+import type { PuzzleStep } from './puzzles';
 
 /** What the player has done so far in a drill: the battle itself plus their current selection and plans. */
 export interface TutorialView {
@@ -15,6 +16,8 @@ export interface TutorialView {
   readonly target: Position | null;
   /** The tile a move is being previewed to. */
   readonly move: Position | null;
+  /** Puzzles only: the rest of an answer from here once the player asked for a hint, or null if none is left. */
+  readonly hint?: readonly PuzzleStep[] | null;
 }
 
 /** The coach's next instruction and what it points at. */
@@ -44,12 +47,12 @@ export interface TutorialLesson {
   readonly guide: (view: TutorialView) => Guidance;
 }
 
-type Placement = readonly [type: UnitType, owner: Player, level: number, square: string];
-type Terrain = NonNullable<Square['terrain']>;
+export type Placement = readonly [type: UnitType, owner: Player, level: number, square: string];
+export type Terrain = NonNullable<Square['terrain']>;
 
 /** Tile names as printed on the board: 'B2' is the middle column, Blue's second row. */
 export const tile = (name: string): Position => ({ col: name.charCodeAt(0) - 65, row: Number(name.slice(1)) - 1 });
-const name = (p: Position) => `${String.fromCharCode(65 + p.col)}${p.row + 1}`;
+export const name = (p: Position) => `${String.fromCharCode(65 + p.col)}${p.row + 1}`;
 const same = (a: Position | null, b: Position) => !!a && a.col === b.col && a.row === b.row;
 const distance = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
 
@@ -71,13 +74,13 @@ export function passEnemyTurn(state: GameState): GameState {
 }
 
 interface Entry { readonly unit: Unit; readonly at: Position }
-const NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns', warriors: 'warriors' };
+export const NAMES: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns', warriors: 'warriors' };
 
 function blue(state: GameState, ...types: UnitType[]): Entry[] {
   return state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === 1 && (!types.length || types.includes(u.type))).map(unit => ({ unit, at: sq.position })));
 }
 const hasEnemy = (state: GameState, p: Position) => !!getSquare(state, p)?.units.some(u => u.owner === 2);
-const list = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+export const list = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 /** "your musketeers on A3 and C3" or "your musketeers and cavalry on B2": tiles holding the same troops share a phrase. */
 function describe(entries: Entry[]): string {
   const tiles = [...new Set(entries.map(e => name(e.at)))];
