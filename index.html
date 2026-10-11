@@ -31,6 +31,29 @@
     .difficulty-options button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
     .difficulty-options button:last-child { border-radius: 0 4px 4px 0; }
     button:hover { background: #344334; }
+    #command-cards { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px auto 0; padding: 4px 14px; font-size: 13px; border-radius: 4px; }
+    #command-cards .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
+    #command-cards .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
+    #command-cards[aria-pressed="true"] { border-color: #c9b17a; }
+    #command-cards[aria-pressed="true"] .toggle-mark { background: #8a7440; }
+    #command-cards[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
+    #command-cards-note { color: #aeb7a6; font-size: 12px; }
+    #command-cards-note::before { content: '· '; }
+    #card-strip { display: flex; gap: 6px; flex-shrink: 0; }
+    #card-strip.waiting { visibility: hidden; }
+    .command-card { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+      padding: 4px 8px; text-align: left; border: 1px solid #c9b17a80; border-radius: 6px; background: linear-gradient(160deg, #3a3524, #1d241c); color: #f3e6c4; }
+    .command-card strong { font-family: Cinzel, serif; font-size: 12px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .command-card span { font-size: 11px; line-height: 13px; color: #d5cfb9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    #card-strip .command-card[aria-disabled="true"] { opacity: .45; }
+    #card-strip .command-card[aria-pressed="true"] { border-color: #ffe1a0; background: #c9b17a; color: #18221b; box-shadow: 0 0 0 2px #ffd36e55; }
+    #card-strip .command-card[aria-pressed="true"] span { color: #2b2a1c; }
+    #card-strip .command-card.played { opacity: 1; border-color: #a9c68e; background: linear-gradient(160deg, #2f4a2f, #18241b); }
+    #card-strip .command-card.played span { color: #c8e2b2; }
+    /* In the side column (landscape phones, desktop) the hand stacks as rows, with room for each card's words. */
+    #command-panel > #card-strip { flex-direction: column; gap: 4px; }
+    #command-panel > #card-strip .command-card { flex: 0 0 auto; min-height: 38px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+    #command-panel > #card-strip .command-card strong { flex-shrink: 0; }
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
@@ -138,6 +161,8 @@
       body.commands-open #regiment-list { flex-direction: column; overflow-y: auto; min-height: 44px; flex-shrink: 1 !important; }
       body.commands-open #regiment-list button { min-height: 40px; text-align: left; }
       body.commands-open #command-actions { flex-wrap: wrap; flex-shrink: 0; }
+      /* Portrait phones: the hand sits below the battlefield, under the thumb, never over the board's tiles. */
+      body > #card-strip { width: 100%; max-width: 560px; margin: 0 auto; padding: 4px 8px 6px; background: #101a17; }
     }
     #confirm-move { background: #a9c68e; color: #18221b; font-weight: bold; }
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
@@ -327,6 +352,7 @@
       body:not(.choosing) #command-panel { align-items: stretch; }
       #command-actions { flex: 0 0 auto; }
       html body:not(.commands-open) #command-panel > #tutorial-coach:not([hidden]) { display: flex !important; }
+      html body #command-panel > #card-strip:not([hidden]) { display: flex !important; flex-shrink: 0; }
       html body:not(.commands-open):not(.choosing) #battle-note { display: flex; flex-direction: column; gap: 4px; position: static; flex-shrink: 0;
         margin: 0; padding: 0; max-width: none; background: none; border: 0; box-shadow: none; animation: none; cursor: default; }
       html body.in-tutorial:not(.commands-open):not(.choosing) #battle-note { display: none; }
@@ -470,6 +496,8 @@
       #difficulty-label { flex-wrap: nowrap; }
       .difficulty-options button { min-width: 68px; }
       #difficulty-note { flex: 0 1 auto; max-width: 168px; text-align: left; font-size: 11px; line-height: 14px; }
+      #command-cards { margin: 0; }
+      #command-cards-note { display: none; }
     }
     /* Long dialogs (rules, details, battle log): a fixed heading and footer around a scrolling body, so the way back
        is always in reach. The ranked dialog below shares the footer. */
@@ -804,6 +832,7 @@
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
       <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button>
     </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
+    <button id="command-cards" aria-pressed="false" aria-describedby="command-cards-note"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="command-cards-note">Off · classic battle</span></button>
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
@@ -814,6 +843,11 @@
       <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy flag.</p>
     </div>
     <div id="tactical-tags"></div>
+    <div id="card-strip" role="group" aria-label="Command cards: play one per turn" hidden>
+      <button class="command-card" data-slot="0"><strong></strong><span></span></button>
+      <button class="command-card" data-slot="1"><strong></strong><span></span></button>
+      <button class="command-card" data-slot="2"><strong></strong><span></span></button>
+    </div>
     <p id="attack-breakdown" hidden></p>
     <div id="regiment-list" aria-label="Your regiments"></div>
     <div id="command-actions">
@@ -875,6 +909,11 @@
       <p><strong>Previews:</strong> gold firing lines start at participating regiments; their badges show shots × damage per shot. NO SHOT marks selected regiments unable to attack that target. Faded surviving troops mark fallback positions. Target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and their fallback tiles.</p>
       <p><strong>Markers:</strong> cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement. Dim regiments with a checkmark are done for this turn. Troops face nearby enemies, aim toward planned targets, and turn along movement routes.</p>
       <p><strong>Sound:</strong> optional battle sounds follow footsteps, hoofbeats, gun carriages, volleys, impacts and signals. Turn them on with Sound in the options menu; muting also stops queued effects. The battle log keeps the last 40 actions.</p>
+    </details>
+    <details class="rules-section">
+      <summary>Command Cards</summary>
+      <p><strong>Command Cards</strong> (Solo and Pass &amp; Play, never online or ranked): switch them on above the battle choices. Each turn you hold three cards from a shared shuffled deck and may play one, beside your two attack orders; cards you don't play are discarded when your turn ends, so every turn brings a fresh hand. Tap a card to play it, then tap a marked regiment or tile if it asks for one; tap it again to cancel. Combat stays exact: forecasts include the card. Auto end turn waits while a card can still be played.</p>
+      <p><strong>Forced March:</strong> one musketeer regiment may move two tiles (still without firing). <strong>Rally:</strong> your shaken regiments recover and may attack. <strong>Volley:</strong> your next attack deals +8 damage per figure. <strong>Dig In:</strong> one tile you hold gets woods cover (−6 per shot, no charge bonus against it) until your next turn. <strong>Feint:</strong> one regiment may still move after attacking. <strong>Extra Orders:</strong> +1 attack order this turn. The computer plays cards too.</p>
     </details>
     <details class="rules-section">
       <summary>Horde</summary>

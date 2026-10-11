@@ -1,10 +1,11 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
+import { afterAttackCards, dugIn, nextTurnCards, volleyBonus } from './cards';
 
 function mapGrid(
   state: GameState,
@@ -193,6 +194,7 @@ export function endTurn(state: GameState): GameState {
     selectedSquare: null,
     phase: winner ? 'game-over' : 'handoff',
     turnNumber: nextTurn,
+    ...state.cards ? { cards: nextTurnCards(state.cards, nextPlayer) } : {},
   };
 }
 
@@ -235,9 +237,14 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   const square = !!front?.square;
   const roleNotes: string[] = [];
   const exposedGuns = defenders.length > 0 && defenders.every(u => u.type === 'artillery');
-  const cover = TERRAIN_COVER[targetTerrain] ?? 0;
+  // A Dig In card gives open ground woods cover; it never adds to the cover terrain already gives.
+  const dug = dugIn(state, target) && WOODS_COVER > (TERRAIN_COVER[targetTerrain] ?? 0);
+  const cover = dug ? WOODS_COVER : TERRAIN_COVER[targetTerrain] ?? 0;
+  const coverName = dug ? 'dug in' : targetTerrain;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes: string[] = cover ? [`${targetTerrain === 'farmhouse' ? 'Farmhouse' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
+  const terrainNotes: string[] = dug ? [`Dug in: −${cover} damage per incoming shot.`]
+    : cover ? [`${targetTerrain === 'farmhouse' ? 'Farmhouse' : 'Woods'} cover: −${cover} damage per incoming shot.`] : [];
+  const volley = volleyBonus(state);
   if (targetTerrain === 'farmhouse') terrainNotes.push('Garrisoned musketeers never fall back from a farmhouse.');
   const pools: Array<{ unitId: string; type: Unit['type']; brave?: true; shots: number; power: number; distance: number; modifiers: string[] }> = [];
   for (const [key, units] of attackersBySquare) {
@@ -262,7 +269,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
           unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses.filter(b => b !== 'cavalry-charge')) + 6 + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
           modifiers.push('charge +6');
           if (!bonuses.includes('cavalry-charge')) bonuses.push('cavalry-charge');
-        } else if (charging) modifiers.push(targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
+        } else if (charging) modifiers.push(dug ? 'dug in prevents charge bonus' : targetTerrain === 'farmhouse' ? 'farmhouse prevents charge bonus' : 'woods prevent charge bonus');
         if (square) { unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER); modifiers.push(`square −${SQUARE_CAVALRY_COVER}`); }
       } else if (unit.type === 'warriors') {
         // Warriors strike hardest from cover and struggle against volleys in the open.
@@ -270,12 +277,16 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, unitPower + (ambush ? AMBUSH_POWER : -OPEN_GROUND_PENALTY)));
         modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
-      if (cover) modifiers.push(`${targetTerrain} −${cover}`);
+      if (cover) modifiers.push(`${coverName} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
       const training = troopPowerBonus(unit);
       if (training) {
         unitPower += training;
         modifiers.push(`rank & upgrades +${training}`);
+      }
+      if (volley) {
+        unitPower += volley;
+        modifiers.push(`volley +${volley}`);
       }
       pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true as const } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }
@@ -285,6 +296,8 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
+  if (pools.some(p => p.modifiers.includes('dug in prevents charge bonus'))) roleNotes.push('Cavalry cannot charge troops that are dug in.');
+  if (volley && pools.length) roleNotes.push(`Volley card: +${volley} damage per figure on this attack.`);
   if (pools.some(p => p.modifiers.includes(`ambush +${AMBUSH_POWER}`))) roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
   if (pools.some(p => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`))) roleNotes.push(`Open ground: warriors attacking from outside woods deal ${OPEN_GROUND_PENALTY} less damage per figure.`);
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
@@ -387,7 +400,7 @@ export function attackSquare(
     ? { ...sq, units: sq.units.map(u => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
 
   return {
-    state: { ...newState, actionPoints: state.actionPoints - 1 },
+    state: { ...newState, actionPoints: state.actionPoints - 1, ...state.cards ? { cards: afterAttackCards(state.cards) } : {} },
     attackResult: {
       attackerIds: allAttackers.map(u => u.id),
       attackerSquares: plan.attackerSquares,

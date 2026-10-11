@@ -6,7 +6,7 @@ import { createRenderContext, render, renderHandoff, renderGameOver, renderScena
 import { victoryReason } from '../battle-summary';
 import { deploymentView } from '../deployment';
 import { SCENARIOS } from '../types';
-import { activeAnimation, animationProgress, announceResult, assaultCandidates, chargeTargets, completeAnimation, computeSquarePreviews, endTurnSuggested, inputLocked, isFlipped, localArmy, movePreview, narrateAnimation, plannedTarget, selectedSquares, selectedUnitIds, squarePreviews, state, validAttacks, validMoves } from '../battle-controller';
+import { activeAnimation, animationProgress, announceResult, assaultCandidates, cardCandidates, chargeTargets, completeAnimation, computeSquarePreviews, endTurnSuggested, inputLocked, isFlipped, localArmy, movePreview, narrateAnimation, plannedTarget, selectedSquares, selectedUnitIds, squarePreviews, state, validAttacks, validMoves } from '../battle-controller';
 import { choosingMap, hoveredScenario, syncMenus } from './menus';
 import { syncCommandBar } from './command-panel';
 import { campAfterBattle, syncHordeControls } from './horde-camp';
@@ -125,5 +125,5 @@ export function draw(syncControls = true) {
     campaignAfterBattle();
     return;
   }
-  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : [], endTurnSuggested());
+  render(rc, deploymentView(state), validMoves, [...validAttacks, ...chargeTargets], isFlipped(), selectedUnitIds, selectedSquares, activeAnimation, animationProgress(), squarePreviews, plannedTarget, inputLocked(), movePreview, plannedTarget ? assaultCandidates : cardCandidates(), endTurnSuggested());
 }
