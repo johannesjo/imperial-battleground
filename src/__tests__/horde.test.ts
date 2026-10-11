@@ -234,7 +234,7 @@ describe('doctrine and conscript cards', () => {
     expect(applyHordeCard(crowded, 'conscript-reinforcements').army).toHaveLength(24);
   });
 
-  test('Opening Barrage adds two orders to the first turn of every battle only', () => {
+  test('Opening Barrage adds two orders to the first two turns of every battle only', () => {
     let run = applyHordeCard(startHorde(), 'barrage');
     expect(run.buffs.barrage).toBe(true);
     expect(chooseHordeCards(run, () => 0).some(card => card.id === 'barrage')).toBe(false);
@@ -244,15 +244,17 @@ describe('doctrine and conscript cards', () => {
     expect([battle.actionPoints, battle.maxActionPoints]).toEqual([5, 5]);
     const red = confirmHandoff(endTurn(battle));
     expect(red.maxActionPoints).toBe(2);
-    expect(confirmHandoff(endTurn(red)).maxActionPoints).toBe(3);
-    // The first turn's extra orders survive replay verification.
+    const second = confirmHandoff(endTurn(red));
+    expect(second.maxActionPoints).toBe(5);
+    expect(confirmHandoff(endTurn(confirmHandoff(endTurn(second)))).maxActionPoints).toBe(3);
+    // The opening orders survive replay verification.
     const recording = new BattleRecording();
     const handoff = endTurn(battle);
     recording.capture(battle, handoff);
     recording.capture(handoff, red);
     const blue = endTurn(red);
     recording.capture(red, blue);
-    expect(replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!.maxActionPoints).toBe(3);
+    expect(replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!.maxActionPoints).toBe(5);
   });
 
   test('Canister Shot makes point-blank guns deadly, for blue only', () => {

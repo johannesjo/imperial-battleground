@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, MOMENTUM_ORDERS, OPENING_BARRAGE_ORDERS, RULES_VERSION } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS, MOMENTUM_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
 import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
@@ -61,8 +61,9 @@ export function stateFingerprint(state: GameState): string {
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
   const canister = state.canister?.length ? [['canister', ...[...state.canister].sort()]] : [];
+  const reserve = state.reserveOrders ? [['reserve', state.reserveOrders[1] ?? 0, state.reserveOrders[2] ?? 0]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
-    ...opening, ...canister, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []), ...(state.momentum ? ['momentum'] : []),
+    ...opening, ...canister, ...reserve, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []), ...(state.momentum ? ['momentum'] : []),
     // Command Cards are appended only when present, so fingerprints of ordinary battles are unchanged.
     ...(state.cards ? [cardsFingerprint(state.cards)] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
@@ -120,14 +121,16 @@ const validPerPlayer = (value: unknown, max: number) => value === undefined || (
   && Object.keys(value).every(key => key === '1' || key === '2') && [value[1], value[2]].every(n => n === undefined || integer(n, 0, max)));
 
 /** Each army has DEFAULT_AP orders plus up to MAX_EXTRA_ORDERS from Horde upgrades,
- *  and up to OPENING_BARRAGE_ORDERS more on turn one. */
+ *  up to OPENING_BARRAGE_ORDERS more on each of its first OPENING_TURNS turns, and any reserve it has left. */
 function validOrders(value: Record<string, unknown>): boolean {
   const extra = value.extraOrders as Record<string, number> | undefined, opening = value.openingOrders as Record<string, number> | undefined;
-  if (!validPerPlayer(extra, MAX_EXTRA_ORDERS) || !validPerPlayer(opening, OPENING_BARRAGE_ORDERS)) return false;
+  const reserve = value.reserveOrders as Record<string, number> | undefined;
+  if (!validPerPlayer(extra, MAX_EXTRA_ORDERS) || !validPerPlayer(opening, OPENING_BARRAGE_ORDERS) || !validPerPlayer(reserve, MAX_RESERVE_ORDERS)) return false;
   if (value.canister !== undefined && (!Array.isArray(value.canister) || value.canister.length > 2
       || value.canister.some(player => player !== 1 && player !== 2))) return false;
   const player = value.currentPlayer as Player;
-  const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (value.turnNumber === 1 ? Number(opening?.[player] ?? 0) : 0);
+  const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (Number(value.turnNumber) <= OPENING_TURNS ? Number(opening?.[player] ?? 0) : 0)
+    + Number(reserve?.[player] ?? 0);
   // An Extra Orders card played this turn adds one order above the usual number.
   const card = value.cards !== undefined && playedCard(value as unknown as GameState) === 'orders' ? 1 : 0;
   // So does clearing a tile, once per turn.

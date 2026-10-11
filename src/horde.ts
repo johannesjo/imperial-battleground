@@ -2,7 +2,7 @@ import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
-import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
+import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
 import { withCards } from './cards';
 import type { HordeStats } from './horde-stats';
@@ -97,7 +97,7 @@ export const HORDE_MARSHALS: Record<HordeMarshalId, HordeMarshal> = {
   gunner: { id: 'gunner', name: 'Marshal Valcourt', epithet: 'the Gunner',
     description: `His guns fire canister (${CANISTER_POWER} damage at range 1) and deal +${MARSHAL_POWER} damage per figure.` },
   hammer: { id: 'hammer', name: 'General Adler', epithet: 'the Hammer',
-    description: `+${OPENING_BARRAGE_ORDERS} attack orders on his first turn.` },
+    description: `+${OPENING_BARRAGE_ORDERS} attack orders on each of his first ${OPENING_TURNS} turns.` },
   anvil: { id: 'anvil', name: 'Marshal Brandt', epithet: 'the Anvil', description: '+1 attack order every turn.' },
   raider: { id: 'raider', name: 'Count Orsini', epithet: 'the Raider',
     description: `His cavalry ride with +1 figure (max 5) and +${MARSHAL_POWER} damage per figure.` },
@@ -164,7 +164,7 @@ export interface HordeArmy {
   /** Extra spoils of victory over this army, on top of the usual recruit and XP. */
   readonly captured?: UnitType;
   readonly experience?: number;
-  /** Twists built from existing rules: canister guns, extra orders on the enemy's first turn, woods along its home row. */
+  /** Twists built from existing rules: canister guns, extra orders on the enemy's opening turns, woods along its home row. */
   readonly canister?: boolean;
   readonly openingOrders?: number;
   readonly dugIn?: boolean;
@@ -186,7 +186,7 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   // Short one-liners: route cards must fit a 360px-wide phone.
   siege: { id: 'siege', title: 'Siege Train', description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
     pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', experience: 1, canister: true },
-  raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on turn one.`,
+  raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on first ${OPENING_TURNS} turns.`,
     pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', experience: 1, openingOrders: OPENING_BARRAGE_ORDERS },
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
     pattern: ['infantry', 'infantry', 'artillery', 'infantry', 'cavalry'], experience: 1, dugIn: true },
@@ -275,11 +275,11 @@ const CARDS: readonly HordeCard[] = [
   { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5 figures.' },
   { id: 'infantry-reinforcements', title: 'Fresh Musketeers', description: '2 musketeer regiments join.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
-  { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
+  { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn, up to +${MAX_EXTRA_ORDERS}.` },
   { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'An Elite heavy cavalry regiment joins. Once per run.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
   { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure musketeer regiments join. Numbers, not quality.' },
-  { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on your first turn of every battle.` },
+  { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on each of your first ${OPENING_TURNS} turns of every battle.` },
   { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` },
 ];
 

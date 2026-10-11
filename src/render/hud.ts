@@ -4,11 +4,24 @@ import type { GameState, Player, SquarePreview } from '../types';
 import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
 import { GROUND_SCALE } from '../battlefield-view';
 import { canReadyDeployment } from '../deployment';
+import { ordersLeft } from '../game-state';
 import { COLORS, monoFont, playerColorLight, roundRect } from '../theme';
 import { animTime, clamp, coachFocus, primaryAction, type PrimaryAction, type RenderContext } from './context';
 import { barSpan, battleButtons } from './layout';
 
 // --- Status Bar ---
+
+/** On turn: "2 ATTACK ORDERS LEFT", or "1 + 2 RESERVE ORDERS" while reserve orders are left.
+ *  Waiting: "TURN 3", plus the reserve the army still holds, which its opponent plans around. */
+function ordersStatus(state: GameState, player: Player): string {
+  const s = (n: number) => n === 1 ? '' : 'S';
+  if (player !== state.currentPlayer) {
+    const held = state.reserveOrders?.[player] ?? 0;
+    return `TURN ${state.turnNumber}${held ? ` · ${held} RESERVE ORDER${s(held)}` : ''}`;
+  }
+  const { regular, reserve } = ordersLeft(state);
+  return reserve ? `${regular} + ${reserve} RESERVE ORDER${s(reserve)}` : `${regular} ATTACK ORDER${s(regular)} LEFT`;
+}
 
 /** An online opponent's name, and picture once it has loaded, shown on their army's status bar in place of "RED ARMY". */
 export interface ArmyBadge { name: string; picture: HTMLImageElement | null }
@@ -34,7 +47,7 @@ export function renderStatusBar(rc: RenderContext, state: GameState, player: Pla
   ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
   const mid = y + rc.statusBarHeight / 2;
   ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, mid - 6, 5, 12);
-  const status = state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK ORDER${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`;
+  const status = state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : ordersStatus(state, player);
   ctx.textBaseline = 'middle';
   ctx.font = monoFont(11);
   const statusWidth = ctx.measureText(status).width;

@@ -53,8 +53,11 @@ export interface GameState {
   readonly maxActionPoints: number;
   /** Attack orders an army gains on top of DEFAULT_AP each turn (Horde Staff Officers card). */
   readonly extraOrders?: Partial<Record<Player, number>>;
-  /** Attack orders an army gains on its first turn only (Horde Opening Barrage card). */
+  /** Attack orders an army gains on each of its first OPENING_TURNS turns (Horde Opening Barrage card, Red's opening edges). */
   readonly openingOrders?: Partial<Record<Player, number>>;
+  /** Reserve attack orders an army has left for the whole battle (Scenario.reserveOrders for Red, which
+   *  moves second). Its turns count them in actionPoints after the regular orders, so they are spent last. */
+  readonly reserveOrders?: Partial<Record<Player, number>>;
   /** Armies whose guns fire canister at point-blank range (Horde Canister Shot card). */
   readonly canister?: readonly Player[];
   /** Horde defence objective: Blue wins after this many complete enemy turns. */
@@ -102,12 +105,15 @@ export interface Scenario {
   readonly name: string;
   readonly description: string;
   readonly army: ReadonlyArray<{ type: UnitType; level: number }>;
+  /** Reserve attack orders for Red, which moves second (at most MAX_RESERVE_ORDERS); see GameState.reserveOrders. */
+  readonly reserveOrders?: number;
 }
 
 export const SCENARIOS: readonly Scenario[] = [
   {
     name: 'Border Clash',
     description: '3 regiments a side · quick',
+    reserveOrders: 2,
     army: [
       { type: 'infantry', level: 2 },
       { type: 'cavalry', level: 2 },
@@ -117,6 +123,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: 'Battle Lines',
     description: '7 regiments a side · reserves',
+    reserveOrders: 2,
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 2 },
@@ -130,6 +137,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: 'Grand Assault',
     description: '12 regiments a side · batteries',
+    reserveOrders: 1,
     army: [
       { type: 'infantry', level: 3 },
       { type: 'infantry', level: 3 },
@@ -191,7 +199,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 
 // Constants
 export const GRID_COLS = 3;
@@ -201,6 +209,12 @@ export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
 export const MAX_EXTRA_ORDERS = 2;
 export const OPENING_BARRAGE_ORDERS = 2;
+/** Most reserve attack orders a scenario gives Red (Scenario.reserveOrders). Red moves second, so it holds
+ *  them for the whole battle, to spend on any turn once its regular orders are used: moving first otherwise
+ *  wins more often. Each scenario's number is tuned with scripts/balance.ts. */
+export const MAX_RESERVE_ORDERS = 2;
+/** Opening orders last this many turns per army: the armies rarely meet before their second turn. */
+export const OPENING_TURNS = 2;
 export const BASE_POWER = 16;
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
