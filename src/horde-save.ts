@@ -1,6 +1,7 @@
 import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, type HordeRun } from './horde';
 import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
+import { validStats } from './horde-stats';
 
 /** A checkpoint contains the wave's opening army, never a partially played battle. */
 export interface HordeSave {
@@ -56,6 +57,8 @@ export function validArmy(army: unknown): army is HordeRun['army'] {
 export function loadHordeSave(daily: boolean, storage?: StorageAccess): HordeSave | null {
   try {
     const value: unknown = JSON.parse((storage ?? localStorage).getItem(key(daily)) ?? 'null');
+    // Damaged tallies are dropped rather than costing the run.
+    if (object(value) && object(value.run) && value.run.stats !== undefined && !validStats(value.run.stats)) delete value.run.stats;
     if (!valid(value, daily)) return null;
     reserveUnitIds(value.run.army);
     return value;
