@@ -6,7 +6,8 @@ import type { RankedBattleView } from '../ranked';
 import { createInitialState } from '../game-state';
 
 const baseMatch: MatchRecord = { id: 'abcdef', hostPlayer: 'host', guestPlayer: 'guest', scenario: 0, initialState: createInitialState(),
-  status: 'active', turnCount: 0, ranked: true, matchmaking: false };
+  status: 'active', turnCount: 0, ranked: true, matchmaking: false,
+  players: { 1: { name: null, avatar: null }, 2: { name: null, avatar: null } } };
 const view = (status: string, delta?: number): RankedBattleView => ({ seat: 1, status, opponent: null, stakes: { win: 16, loss: -16 },
   result: delta === undefined ? null : { won: delta > 0, reason: 'resign', delta, rating: 1200 + delta, rank: 1 } });
 
