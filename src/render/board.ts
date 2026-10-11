@@ -1,5 +1,5 @@
 // src/render/board.ts
-// The battlefield itself: cached terrain and grid, enemy control and move/attack highlights, tile labels and the flags.
+// The battlefield itself: cached terrain and grid, the enemy line and move/attack highlights, tile labels and the flags.
 import type { GameState, Position } from '../types';
 import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, WOODS_COVER } from '../types';
 import { boardToScreen } from '../battlefield-view';
@@ -9,26 +9,93 @@ import { COLORS, monoFont, roundRect } from '../theme';
 import { animTime, type RenderContext } from './context';
 import { gridCellScreen } from './layout';
 
-function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number): void {
-  // Small boot/arrow icon
+/** Board-space corner of a tile, as the player sees the board. */
+const cellXY = (pos: Position, flipped: boolean) => ({ x: flipped ? 2 - pos.col : pos.col, y: flipped ? pos.row : 3 - pos.row });
+
+function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number, angle = 0, halt = false): void {
+  // Arrow, pointing up unless turned along a withdrawal
   const cx = x + cellSize / 2;
   const cy = y + cellSize / 2;
   const s = cellSize * 0.12;
   const pulse = 0.7 + 0.3 * Math.sin(animTime * 3);
 
   ctx.save();
-  ctx.globalAlpha = 0.5 * pulse;
+  ctx.translate(cx, cy); ctx.rotate(angle);
+  ctx.globalAlpha = (halt ? 0.85 : 0.5) * pulse;
   ctx.strokeStyle = '#76ff03';
   ctx.lineWidth = 2;
-  // Arrow pointing up
   ctx.beginPath();
-  ctx.moveTo(cx, cy - s);
-  ctx.lineTo(cx + s * 0.7, cy + s * 0.3);
-  ctx.moveTo(cx, cy - s);
-  ctx.lineTo(cx - s * 0.7, cy + s * 0.3);
-  ctx.moveTo(cx, cy - s);
-  ctx.lineTo(cx, cy + s);
+  ctx.moveTo(0, -s);
+  ctx.lineTo(s * 0.7, s * 0.3);
+  ctx.moveTo(0, -s);
+  ctx.lineTo(-s * 0.7, s * 0.3);
+  ctx.moveTo(0, -s);
+  ctx.lineTo(0, s);
   ctx.stroke();
+  if (halt) {
+    // A bar across the tip: the ride ends here, against the enemy line.
+    ctx.globalAlpha = 1; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-s, -s * 1.45); ctx.lineTo(s, -s * 1.45);
+    ctx.strokeStyle = COLORS.enemyLineOutline; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = 3; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Each held tile gets bayonet chevrons on its edges facing enemy troops other than guns, pointing into it: you see who holds it. */
+function renderEnemyLine(rc: RenderContext, state: GameState, control: Position[], flipped: boolean): void {
+  const ctx = rc.ctx, owner = state.currentPlayer;
+  const screen = (bx: number, by: number) => boardToScreen(rc, bx, by);
+  const chevrons = new Path2D();
+  ctx.save();
+  for (const pos of control) {
+    const { x, y } = cellXY(pos, flipped);
+    for (const d of [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }]) {
+      const holder = state.grid[pos.row + d.row]?.[pos.col + d.col];
+      if (!holder?.units.some(u => u.owner !== owner && u.type !== 'artillery')) continue;
+      // Toward the enemy on the board, then the inward normal and the edge direction.
+      const dx = flipped ? -d.col : d.col, dy = flipped ? d.row : -d.row;
+      const ex = x + 0.5 + dx * 0.5, ey = y + 0.5 + dy * 0.5, nx = -dx, ny = -dy, tx = -dy, ty = dx;
+      // A soft shade along the edge reads as the enemy's reach.
+      const start = screen(ex, ey), end = screen(ex + nx * 0.3, ey + ny * 0.3);
+      const shade = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+      shade.addColorStop(0, COLORS.enemyLineShade); shade.addColorStop(1, 'rgba(16, 14, 10, 0)');
+      ctx.fillStyle = shade; ctx.beginPath();
+      [[0.5, 0], [-0.5, 0], [-0.5, 0.3], [0.5, 0.3]].map(([t, n]) => screen(ex + tx * t! + nx * n!, ey + ty * t! + ny * n!))
+        .forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      ctx.closePath(); ctx.fill();
+      for (const t of [-0.28, 0, 0.28]) {
+        const bx = ex + tx * t + nx * 0.07, by = ey + ty * t + ny * 0.07, w = 0.075, depth = 0.09;
+        const left = screen(bx + tx * w, by + ty * w), tip = screen(bx + nx * depth, by + ny * depth), right = screen(bx - tx * w, by - ty * w);
+        chevrons.moveTo(left.x, left.y); chevrons.lineTo(tip.x, tip.y); chevrons.lineTo(right.x, right.y);
+      }
+    }
+  }
+  // All chevrons in one path, stroked twice: a dark outline keeps them legible on any terrain.
+  const line = Math.max(2, rc.cellSize * 0.022);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = COLORS.enemyLineOutline; ctx.lineWidth = line + 2.5; ctx.stroke(chevrons);
+  ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = line; ctx.stroke(chevrons);
+  ctx.restore();
+}
+
+/** A "Pinned" tag on the near edge of the tile a selected regiment cannot slide along the enemy line from. */
+export function renderPinnedTag(rc: RenderContext, pos: Position, flipped: boolean): void {
+  const ctx = rc.ctx, { x, y } = cellXY(pos, flipped);
+  const at = boardToScreen(rc, x + 0.5, y + 0.9);
+  const size = Math.max(11, Math.min(13, rc.cellSize * 0.1));
+  ctx.save();
+  ctx.font = monoFont(size, 'bold');
+  const label = 'PINNED', textWidth = ctx.measureText(label).width, icon = size * 0.9, pad = size * 0.5;
+  const width = textWidth + icon + pad * 3, height = size * 1.8, left = at.x - width / 2, top = at.y - height / 2;
+  ctx.fillStyle = COLORS.enemyLineOutline; roundRect(ctx, left, top, width, height, height / 2); ctx.fill();
+  ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = 1.5; ctx.stroke();
+  // Crossed bayonets
+  const ix = left + pad + icon / 2, iy = at.y, r = icon / 2;
+  ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  ctx.moveTo(ix - r, iy + r); ctx.lineTo(ix + r, iy - r); ctx.moveTo(ix + r, iy + r); ctx.lineTo(ix - r, iy - r); ctx.stroke();
+  ctx.fillStyle = COLORS.enemyLine; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, ix + r + pad, iy + 1);
   ctx.restore();
 }
 
@@ -36,8 +103,11 @@ let groundBuffer: HTMLCanvasElement | null = null;
 let projectedGround: HTMLCanvasElement | null = null;
 let groundCacheKey = '';
 
+/** What the enemy line means for the selected regiments: the ground it holds, move tiles where a ride ends, and the tile they are pinned on. */
+export interface EnemyLineView { control: Position[]; halts: Position[]; pinnedFrom: Position | null }
+
 /** Cache static terrain at device resolution; draw animated overlays directly on screen. */
-export function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, control: Position[] = [], pinned: Position[] = []): void {
+export function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, enemyLine: EnemyLineView | null = null): void {
   const dpr = rc.canvas.width / rc.width;
   const key = JSON.stringify([rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY,
     rc.reserveHeight, rc.groundScale, flipped, artRevision, state.grid.map(row => row.map(sq => sq.terrain))]);
@@ -80,26 +150,10 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   rc.ctx.shadowBlur = 0; rc.ctx.shadowOffsetY = 0;
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
   rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
-  for (const pos of control) {
-    const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
-    const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([x, y]) => boardToScreen(rc, x!, y!));
-    const ctx = rc.ctx, xs = corners.map(p => p.x), ys = corners.map(p => p.y);
-    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-    const pin = pinned.some(p => p.col === pos.col && p.row === pos.row), line = Math.max(1.5, rc.cellSize * 0.02);
-    ctx.save(); ctx.beginPath();
-    corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
-    ctx.fillStyle = COLORS.enemyControl; ctx.fill(); ctx.clip();
-    if (pin) {
-      // Stroked inside the clip, so only the inner half shows and the outline stays on this tile.
-      ctx.save(); ctx.strokeStyle = COLORS.pinnedOutline; ctx.lineWidth = line * 4; ctx.setLineDash([10, 7]);
-      ctx.stroke(); ctx.restore();
-    }
-    ctx.strokeStyle = pin ? COLORS.pinnedHatch : COLORS.enemyControlHatch; ctx.lineWidth = pin ? line * 1.6 : line;
-    ctx.beginPath();
-    const gap = rc.cellSize * 0.14;
-    for (let d = left - (bottom - top); d < right; d += gap) { ctx.moveTo(d, bottom); ctx.lineTo(d + bottom - top, top); }
-    ctx.stroke(); ctx.restore();
-  }
+  if (enemyLine) renderEnemyLine(rc, state, enemyLine.control, flipped);
+  // From a pinned tile every move is a withdrawal: its arrow points along it, away from the enemy line.
+  const pinned = enemyLine?.pinnedFrom && cellXY(enemyLine.pinnedFrom, flipped);
+  const from = pinned && boardToScreen(rc, pinned.x + 0.5, pinned.y + 0.5);
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
       const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
@@ -112,7 +166,9 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
       ctx.lineWidth = 2; ctx.globalAlpha = 0.55 + Math.sin(animTime * 3) * 0.15; ctx.stroke(); ctx.restore();
       if (!attack) {
         const center = boardToScreen(rc, x + 0.5, y + 0.5);
-        drawMovePreviewIcon(ctx, center.x - rc.cellSize / 2, center.y - rc.cellSize / 2, rc.cellSize);
+        const halt = enemyLine?.halts.some(p => p.col === pos.col && p.row === pos.row) ?? false;
+        drawMovePreviewIcon(ctx, center.x - rc.cellSize / 2, center.y - rc.cellSize / 2, rc.cellSize,
+          from ? Math.atan2(center.y - from.y, center.x - from.x) + Math.PI / 2 : 0, halt);
       }
     }
   }

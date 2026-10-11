@@ -1,11 +1,11 @@
 // src/render/battle.ts
 // The battle screen draw pass: composes board, troops, previews, effects and HUD in order, plus the tutorial coach outlines.
-import type { GameState, Position, SquarePreview } from '../types';
+import type { GameState, Position, SquarePreview, Unit } from '../types';
 import { animatedTroops, troopPoses, troopFacing } from '../battle-animation';
 import type { BattleAnimation, TroopPose } from '../battle-animation';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
 import { sortedReserve } from '../game-state';
-import { enemyControl, feinting } from '../rules';
+import { enemyControl, feinting, forcedMarch, isFast } from '../rules';
 import type { MoveForecast } from '../forecast';
 import { defenceOrder, isNative } from '../combat';
 import { regimentBounds, regimentLayout } from '../art';
@@ -13,7 +13,7 @@ import { GRID_COLS, GRID_ROWS } from '../types';
 import { COLORS, themeFont, drawTextWithShadow, roundRect, drawRadialGradientBg } from '../theme';
 import { animTime, coachFocus, type CoachFocus, type RenderContext } from './context';
 import { battleButtons, gridCellScreen, reserveUnitLayout } from './layout';
-import { renderCellLabels, renderFlags, renderGround } from './board';
+import { renderCellLabels, renderFlags, renderGround, renderPinnedTag } from './board';
 import { renderFiringPreview, renderReserve, renderRetreatPreview, renderTroops } from './troops';
 import { renderBattleEffects } from './effects';
 import { renderButtons, renderInlinePreview, renderStatusBar } from './hud';
@@ -52,13 +52,20 @@ export function render(
 
 
   const gridTop = rc.gridOffsetY + rc.reserveHeight;
-  // While one of your regiments on the field is selected, hatch the ground the enemy line controls.
-  const selectingField = state.phase === 'playing' && !animation && !computerRunning && !plannedTarget && selectedSquares.length > 0 &&
-    state.grid.some(row => row.some(sq => sq.units.some(u => u.owner === state.currentPlayer && selectedUnitIds.includes(u.id))));
-  const control = selectingField ? enemyControl(state, state.currentPlayer) : [];
-  // Selected regiments that could still move from that ground are pinned (native troops never are): their tile is marked more boldly.
-  const pinned = control.filter(pos => state.grid[pos.row]![pos.col]!.units.some(u => selectedUnitIds.includes(u.id) && !isNative(u) && !u.hasMoved && (!u.hasAttacked || feinting(state, u))));
-  renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped, control, pinned);
+  // While one of your regiments on the field is selected, show the enemy line: the ground it holds and what that means for them.
+  const selectedField = state.phase === 'playing' && !animation && !computerRunning && !plannedTarget && selectedSquares.length > 0
+    ? state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer && selectedUnitIds.includes(u.id)).map(unit => ({ unit, pos: sq.position })))
+    : [];
+  const control = selectedField.length ? enemyControl(state, state.currentPlayer) : [];
+  const held = (pos: Position) => control.some(p => p.col === pos.col && p.row === pos.row);
+  const canMove = (u: Unit) => !u.hasMoved && (!u.hasAttacked || feinting(state, u));
+  // A two-tile move ends where it enters held ground.
+  const halts = selectedField.some(({ unit }) => canMove(unit) && (isFast(unit) || forcedMarch(state, unit))) ? validMoves.filter(held) : [];
+  // Regiments on held ground that could still move are pinned; native troops never are.
+  const pinned = selectedField.filter(({ unit, pos }) => canMove(unit) && !isNative(unit) && held(pos)).map(({ pos }) => pos);
+  const pinnedFrom = pinned.length && pinned.every(p => p.col === pinned[0]!.col && p.row === pinned[0]!.row) ? pinned[0]! : null;
+  renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped,
+    control.length ? { control, halts, pinnedFrom } : null);
   renderCellLabels(rc, state, flipped);
   if (movePreview && !animation) {
     const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? 2 - p.col : p.col) + 0.5, (flipped ? p.row : 3 - p.row) + 0.5));
@@ -110,6 +117,7 @@ export function render(
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates, state.cards?.feint);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
+  if (pinnedFrom) renderPinnedTag(rc, pinnedFrom, flipped);
   // The tutorial outline goes under the forecast labels so it never hides their numbers.
   if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
   for (const [key, preview] of squarePreviews) {
