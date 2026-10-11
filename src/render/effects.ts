@@ -197,7 +197,7 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
       ctx.fillStyle = damage.destroyed ? '#ffb9a0' : '#fff0c1'; ctx.fillText(text, x, labelY);
       ctx.restore();
     }
-    // The order a cleared tile earns follows the main impact; return fire is named as its volley lands.
+    // Return fire is named as its volley lands.
     const late = (impact - 0.12) / 0.88, answered = (t - RETURN_IMPACT) / (1 - RETURN_IMPACT);
     const label = (text: string, x: number, y: number, color: string, age: number) => {
       ctx.save(); ctx.globalAlpha *= Math.max(0, Math.min(1, age / 0.06, (1 - age) / 0.18));
@@ -219,7 +219,6 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
       label(damage.destroyed ? 'RETURN FIRE · DESTROYED' : damage.damage ? `RETURN FIRE −${damage.damage}` : `RETURN FIRE −${damage.healthDamage} HP`,
         x, y - pose.size * cellSize * rc.unitScale * 0.4 - answered * 10, '#ffb9a0', answered);
     }
-    if (late > 0 && result.momentum) label('+1 ORDER', tx, ty + cellSize * 0.28 - late * 10, '#b9eba2', late);
   }
   ctx.restore();
 }

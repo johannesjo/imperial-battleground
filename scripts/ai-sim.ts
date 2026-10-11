@@ -11,7 +11,7 @@ import type { GameState } from '../src/types';
 const level = (process.argv[2] ?? 'veteran') as 'recruit' | 'veteran' | 'marshal';
 const games = Number(process.argv[3] ?? 40);
 for (const [index, scenario] of SCENARIOS.entries()) {
-  let p1 = 0, p2 = 0, draws = 0, turns = 0, flags = 0, attacks = 0, momentum = 0, returnLoss = 0;
+  let p1 = 0, p2 = 0, draws = 0, turns = 0, flags = 0, attacks = 0, returnLoss = 0;
   const start = Date.now();
   for (let g = 0; g < games; g++) {
     const random = seeded(g * 7919 + index);
@@ -26,7 +26,7 @@ for (const [index, scenario] of SCENARIOS.entries()) {
       const step = computerStep(state, level, aiRandom);
       steps++;
       if (!step) { state = confirmHandoff(endTurn(state)); continue; }
-      if (step.attackResult) { attacks++; if (step.attackResult.momentum) momentum++; returnLoss += (step.attackResult.returnFire ?? []).reduce((n, d) => n + d.damage, 0); }
+      if (step.attackResult) { attacks++; returnLoss += (step.attackResult.returnFire ?? []).reduce((n, d) => n + d.damage, 0); }
       state = step.state;
     }
     const winner = state.winner ?? checkWinCondition(state);
@@ -35,5 +35,5 @@ for (const [index, scenario] of SCENARIOS.entries()) {
     const enemyHome = winner === 1 ? 3 : 0;
     if (winner && state.grid[enemyHome]![1]!.units.some(u => u.owner === winner)) flags++;
   }
-  console.log(`${scenario.name.padEnd(16)} blue ${p1} red ${p2} draw ${draws} · avg turns ${(turns / games).toFixed(1)} · flag wins ${flags} · attacks/game ${(attacks / games).toFixed(1)} · momentum ${(momentum / games).toFixed(1)} · return-fire figs ${(returnLoss / games).toFixed(1)} · ${((Date.now() - start) / games).toFixed(0)}ms/game`);
+  console.log(`${scenario.name.padEnd(16)} blue ${p1} red ${p2} draw ${draws} · avg turns ${(turns / games).toFixed(1)} · flag wins ${flags} · attacks/game ${(attacks / games).toFixed(1)} · return-fire figs ${(returnLoss / games).toFixed(1)} · ${((Date.now() - start) / games).toFixed(0)}ms/game`);
 }

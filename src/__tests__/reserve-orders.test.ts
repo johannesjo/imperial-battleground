@@ -16,8 +16,8 @@ function battle(scenario = 1): GameState {
   return confirmHandoff(readyDeployment(quickDeployment({ ...state, phase: 'deployment' })));
 }
 
-/** Red to move with musketeers next to three Blue regiments. Strong ones (the default) survive every
- *  volley, so none earns momentum; single figures are cleared, and the first clear does. */
+/** Red to move with musketeers next to three Blue regiments: strong ones (the default) survive every
+ *  volley; single figures are cleared. */
 function redVolleys(reserve: number, blueFigures = 5): GameState {
   const red = (col: number) => [col, 2, createUnit('infantry', 2, 3)] as const;
   const blue = (col: number) => [col, 1, createUnit('infantry', 1, blueFigures)] as const;
@@ -50,20 +50,18 @@ describe('reserve orders', () => {
   test('a third attack spends a reserve order, which is gone for later turns', () => {
     let red = redVolleys(RESERVE);
     for (const col of [0, 1, 2]) red = attackSquare(red, [{ col, row: 2 }], { col, row: 1 }).state;
-    expect(red.momentum).toBeUndefined();
     expect(reserveLeft(red)).toBe(RESERVE - 1);
     const after = endTurn(red);
     expect(after.reserveOrders).toEqual({ 2: RESERVE - 1 });
     expect(confirmHandoff(endTurn(confirmHandoff(after))).maxActionPoints).toBe(DEFAULT_AP + RESERVE - 1);
   });
 
-  test('momentum and the Extra Orders card are spent before the reserve', () => {
-    // The first cleared tile earns a momentum order, so three volleys stay within the regular orders.
+  test('clearing tiles earns no orders, and the Extra Orders card is spent before the reserve', () => {
+    // Each cleared tile still costs an order, so the third volley spends a reserve order.
     let red = redVolleys(RESERVE, 1);
     for (const col of [0, 1, 2]) red = attackSquare(red, [{ col, row: 2 }], { col, row: 1 }).state;
-    expect(red.momentum).toBe(true);
-    expect(ordersLeft(red)).toEqual({ regular: 0, reserve: RESERVE });
-    expect(endTurn(red).reserveOrders).toEqual({ 2: RESERVE });
+    expect(ordersLeft(red)).toEqual({ regular: 0, reserve: RESERVE - 1 });
+    expect(endTurn(red).reserveOrders).toEqual({ 2: RESERVE - 1 });
     // An Extra Orders card adds one order to this turn, which goes before the reserve too.
     let carded = { ...redVolleys(RESERVE), actionPoints: DEFAULT_AP + RESERVE + 1 };
     for (const col of [0, 1, 2]) carded = attackSquare(carded, [{ col, row: 2 }], { col, row: 1 }).state;

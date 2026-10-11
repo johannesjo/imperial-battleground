@@ -12,7 +12,7 @@ import { RULES_VERSION, SCENARIOS } from '../types';
 import type { GameState, GridRow, Square, Unit, UnitType } from '../types';
 
 /** The recorded results, hashed, and the rules version they were recorded under. */
-const GOLDEN = { rules: 5, fingerprint: 'a0a158b1-2019' };
+const GOLDEN = { rules: 6, fingerprint: 'b18bb734-2019' };
 
 type Terrain = NonNullable<Square['terrain']>;
 const TARGET = { col: 1, row: 2 };

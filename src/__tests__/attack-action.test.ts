@@ -20,7 +20,6 @@ function placeUnit(state: GameState, unit: Unit, pos: Position): GameState {
 
 describe('attackSquare', () => {
   test('costs 1 AP', () => {
-    // Too weak to break the enemy: no momentum order comes back.
     const inf = createUnit('infantry', 1, 1);
     const enemy = createUnit('infantry', 2, 5);
     let state = createInitialState(BATTLE);
