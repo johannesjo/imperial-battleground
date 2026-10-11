@@ -1,0 +1,127 @@
+# Gameplay depth: what's done, what's next
+
+The problem: every mode (Horde, Campaign, Daily, Puzzles, Ranked, Command Cards) wraps the same turn. On a
+3×4 board you have 2 orders, fixed damage and an exact forecast, so a turn mostly means computing the
+strongest attack. New armies and rewards change what you play *for*, not the decisions you make.
+The goal of this plan is to change those decisions: where to stand, when to commit, what to give up.
+
+## Done (rules 3)
+
+**Return fire.** Defenders that hold their tile unshaken fire back after an assault: 12 per figure
+(`RETURN_FIRE_POWER`, plus their rank and upgrade bonus, less the attacking tile's cover) at the adjacent
+attacking tile with the most figures in the assault. Guns at range 2–3 are out of reach. An assault that
+breaks or clears the tile takes no return fire.
+
+**Momentum.** The first assault each turn that clears its tile earns +1 attack order (`MOMENTUM_ORDERS`,
+tracked by `GameState.momentum`, cleared in `endTurn`).
+
+Together they reward committing enough force to break a tile and punish chip attacks. Flanking (which
+spreads your figures over several tiles) and guns at range 2 matter more.
+
+AI vs AI, Veteran, 30 battles per scenario (`bun scripts/ai-sim.ts veteran 30`):
+
+| Scenario | Before: Blue–Red, avg turns | After: Blue–Red, avg turns | Momentum / game | Return-fire figures / game |
+|---|---|---|---|---|
+| Border Clash | 16–14, 6.7 | 20–10, 6.9 | 3.2 | 0.6 |
+| Battle Lines | 17–13, 7.3 | 15–15, 6.5 | 5.6 | 1.5 |
+| Grand Assault | 24–6, 7.5 | 21–8 (1 draw), 8.0 | 8.1 | 1.8 |
+
+Return fire stays rare for the AI because it learned to avoid weak attacks; for a human player it's the
+cost of a careless one. Tuning knobs: `RETURN_FIRE_POWER` (8 felt invisible, 12 is ¾ of a line shot) and
+whether momentum should stay once per turn.
+
+## Next: Overwatch
+
+*Spend an attack order to put musketeers on alert; they fire at the first enemy that moves next to them during the enemy's turn.*
+
+- **Order:** "Stand to" on musketeers that haven't acted, like Form square: 1 attack order, uses
+  their activation. Mark `Unit.alert = true` and show it on the board (a small musket icon plus a
+  dashed ring on the tiles it covers).
+- **Trigger:** the first enemy move or deploy that ends on a tile orthogonally next to the alert
+  regiment, including cavalry riding in to charge. It fires once, then `alert` clears. It also lapses
+  at the start of its own army's next turn.
+- **Damage:** a normal line volley (`BASE_POWER` per figure, cover applies, no flanking or combined
+  arms bonus). Breaking applies as usual, so a charge can be stopped before it lands. The move still
+  happens; a broken mover falls back from where it arrived.
+- **Why it works here:** it makes the opponent's next turn something you plan around. It turns
+  approach routes into a real decision without dice or hidden information, and it counters
+  momentum-driven rushes.
+- **Code:** `moveUnit`/`moveUnits`/`deployUnit` need to return an `AttackResult` when overwatch fires,
+  so `applyBattleCommand`, the controller and the animation handle a move that causes combat. That is
+  the biggest change. Forecast: `forecastMove` adds "Overwatch at B3 fires: −1 figure". AI: count
+  overwatch damage in move scoring (move candidates already go through `moveUnit`).
+- **Rules version:** bump to 4. New `Unit.alert` field: add it to `stateFingerprint`, `validSnapshot`
+  and the golden rules grid.
+- **Open questions:** let guns stand to as well (canister at range 1 only)? Allow only one alert
+  regiment per army, to keep it readable on a phone?
+
+## Next: Branching Horde route map
+
+Horde already offers two battles each wave (`chooseHordeRoutes`: two armies, sometimes a forced
+march or Hold the Line). Grow that into a small map, the way Slay the Spire does, so planning the route
+is a decision too:
+
+- **Shape:** one map per run, 10 columns (waves) by 2–3 lanes, each node linked to 1–2 nodes in the
+  next column. Generated from `run.seed` with `hordeRandom(run, 'map')`, so Daily March maps stay the
+  same for everyone. The marshal waves and the final wave stay fixed.
+- **Node types:**
+  - **Battle:** today's route cards (army, ground, forced march, hold).
+  - **Elite battle:** a marshal-style army ahead of schedule; better spoils, such as a free upgrade
+    card or an Elite recruit.
+  - **Camp:** no battle. Choose to heal all wounded figures to full, or promote one regiment one rank.
+  - **Supply wagon:** trade: drop a regiment to take an upgrade card, or take a 1-figure recruit.
+  - **Event:** a short choice with a trade-off, e.g. "A deserter offers maps: see every node's army
+    for the rest of the run, but −1 figure from your strongest regiment." "Ford the river: skip a
+    column, but fight the next battle on its first turn with −1 order."
+- **UI (phone first):** a vertical scrolling map in the Horde camp in place of the two route
+  cards. Tap a node to see the same card it shows today, plus "March here". Keep tap targets at
+  least 48px; at 360px width, 3 lanes fit comfortably.
+- **Save:** add `map` and `position` to `HordeRun`; `horde-save.ts` migrates old saves by generating
+  the map at their current wave.
+- **No rules bump:** Horde is local and never online or ranked (the Daily March leaderboard keeps
+  only the wave reached, which stays comparable).
+- **Open question:** should camps and events count as waves for Glory and the Daily leaderboard? My
+  suggestion: no. Only battles count; the map just gives you more columns than battles.
+
+## Maybe: Dynamic terrain
+
+Unsure how well this works on 12 tiles, where one changed tile changes a lot. Prototype it as a
+Horde twist or Command Card first, which doesn't touch ranked, before making it a core rule.
+
+- **Burning woods:** a bombardment (40+ gun damage) on a woods tile sets it alight: no cover and no
+  ambush for the next two turns (`Square.burning?: number`). Easy to read, ties into existing guns.
+- **Ruined farmhouse:** after a cumulative amount of damage it becomes plain ground. Each hit is
+  still exact, but it ends the "farmhouse fortress" stalemate.
+- **River with a ford:** a layout, not a rule: the middle row boundary is impassable except one ford
+  tile. Best as a Campaign or Horde map rather than random ground.
+- **Risks:** forecasts must show terrain changes ("sets woods alight"), the renderer needs a burning
+  or ruined state for the painted terrain art, and AI terrain values need to know about it.
+
+## Backlog (from the brainstorm, not yet planned)
+
+Roughly in order of expected payoff:
+
+1. **Scoring objectives:** hills and farmhouses score 1 per turn held, with a turn limit; the flag
+   still wins outright. Gives every turn a hold-or-extend choice.
+2. **Battle conditions:** one per battle from the seed: Fog (guns reach range 1 only), Rain
+   (musket fire −6, charges +6), Mud (fast units move 1), Dawn (Red's first turn has 1 order). Cheap to
+   build, and it shakes up solved openings; start with the Daily March.
+3. **Army draft:** pick regiments in turns from a shared pool, or make sealed point bids (the
+   commit–reveal code in `online-core.ts` already exists).
+4. **The General:** +1 order while alive, adjacent regiments never fall back; killing him wins.
+5. **Army traits:** one rule-breaking trait per army in all modes, like "Natives are never pinned"
+   (e.g. Guards attack after moving; Hussars ride 3 but can't take the flag).
+6. **Hidden information:** face-down regiments in reserve and woods; the opponent's card hand stays
+   face-down.
+7. **Flank reinforcements:** a column arrives on a side tile on turn 3; Blue knows which side, Red
+   doesn't.
+8. **Attacker/defender scenarios:** take 2 objectives in 6 turns vs. hold them.
+9. **Bank an unused order:** carry up to one unspent order into next turn.
+10. **Fatigue:** a regiment that attacks two turns in a row hits weaker; rotate through stacks.
+11. **Horde extras:** story events between waves, rising difficulty levels after a win, and
+    build-around challenges ("win without guns").
+12. **Named regiments:** survivors of three battles get a name and a battle honour (Campaign, Horde).
+13. **Puzzle editor:** build win-in-one positions and share them by link.
+14. **Wider board:** 4×5 or 5×5 opens up flanking, but costs the most (layout, AI, referee).
+15. **Measure:** log battle length, flag vs. elimination wins and the most common first turn from
+    real players, to pick which rule to change next.

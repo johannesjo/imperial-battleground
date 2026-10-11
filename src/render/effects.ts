@@ -164,6 +164,24 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
       ctx.fillStyle = damage.destroyed ? '#ffb9a0' : '#fff0c1'; ctx.fillText(text, x, labelY);
       ctx.restore();
     }
+    // The defenders' return fire, and the order a cleared tile earns, follow the main impact.
+    const late = (impact - 0.12) / 0.88;
+    const label = (text: string, x: number, y: number, color: string) => {
+      ctx.save(); ctx.globalAlpha *= Math.max(0, Math.min(1, late / 0.06, (1 - late) / 0.18));
+      ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(text).width + 8;
+      ctx.fillStyle = '#231c17e8'; ctx.fillRect(x - w / 2, y - 9, w, 18);
+      ctx.fillStyle = color; ctx.fillText(text, x, y);
+      ctx.restore();
+    };
+    if (late > 0) for (const damage of result.returnFire ?? []) {
+      const pose = before.get(damage.unitId);
+      if (!pose) continue;
+      const { x, y } = boardToScreen(rc, pose.x, pose.y);
+      label(damage.destroyed ? 'RETURN FIRE · DESTROYED' : damage.damage ? `RETURN FIRE −${damage.damage}` : `RETURN FIRE −${damage.healthDamage} HP`,
+        x, y - pose.size * cellSize * rc.unitScale * 0.4 - late * 10, '#ffb9a0');
+    }
+    if (late > 0 && result.momentum) label('+1 ORDER', tx, ty + cellSize * 0.28 - late * 10, '#b9eba2');
   }
   ctx.restore();
 }
