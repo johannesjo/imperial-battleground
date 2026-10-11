@@ -612,10 +612,19 @@ export function handleAction(action: GameAction) {
         const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
         if (selectedSquares.length > 1) {
           feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments on the same tile can move together.', reasons: ['Deselect the other tiles, or cancel and select a single formation. Selecting several tiles is for coordinated assaults.'], tags: [] };
-        } else if (units.length > 1 && (units.some(u => u.type === 'artillery') || (getSquare(state, pos)?.units.length ?? 0) + units.length > 3)) {
-          const reason = units.some(u => u.type === 'artillery') ? 'Field guns move individually, along the home row.' : 'The formation will not fit: at most three regiments per tile.';
-          feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
-        } else if (units[0]) feedbackOverride = blockedMoveFeedback(state, units[0], selectedSquares[0]!, pos);
+        } else {
+          // Explain the regiment that actually holds the formation back, not just the first one picked.
+          const from = selectedSquares[0]!;
+          const blocker = units.find(u => !getValidMoves(state, u, from).some(m => samePos(m, pos)));
+          if (blocker) {
+            const blocked = blockedMoveFeedback(state, blocker, from, pos);
+            feedbackOverride = units.length > 1 ? { ...blocked, title: `Blocked: ${unitName(blocker)}` } : blocked;
+          } else if (units.length > 1) {
+            const reason = (getSquare(state, pos)?.units.length ?? 0) + units.length > 3 ? 'The formation will not fit: at most three regiments per tile.'
+              : 'Mixed formations march one tile at a time. Only cavalry and warriors together move two.';
+            feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
+          }
+        }
       } else {
         clearSelection();
       }

@@ -103,9 +103,10 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
 /** Cavalry and Native warriors move two squares, and may still attack after moving one. */
 export const isFast = (unit: Unit) => unit.type === 'cavalry' || unit.type === 'warriors';
 
-/** Returns positions where all units can move together. Mixed formations march one
- *  square orthogonally; formations of only cavalry and warriors take their full two-square routes.
- *  Artillery cannot participate. All units must not have moved yet. */
+/** Returns positions where all units can move together: squares every unit could reach on its own.
+ *  Mixed formations march one square orthogonally; formations of only cavalry and warriors take
+ *  their full two-square routes, and any formation with guns stays on the home row. All units must
+ *  not have moved yet. */
 export function getValidGroupMoves(state: GameState, units: Unit[], from: Position): Position[] {
   if (units.length < 2) return [];
   const advance = units[0]!.advance;
@@ -113,7 +114,7 @@ export function getValidGroupMoves(state: GameState, units: Unit[], from: Positi
     const sq = getSquare(state, advance);
     return sq && units.every(u => canFitInSquare(state, advance, u)) && sq.units.length + units.length <= MAX_UNITS_PER_SQUARE ? [advance] : [];
   }
-  if (units.some(u => u.hasMoved || u.hasAttacked || u.type === 'artillery')) return [];
+  if (units.some(u => u.hasMoved || u.hasAttacked)) return [];
 
   const allFast = units.every(isFast);
   const candidates = getValidMoves(state, units[0]!, from);
