@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveUnit, previewAttack } from '../actions';
 import { computerStep } from '../ai';
-import { CARD_IDS, CARDS, DECK_COPIES, HAND_SIZE, VOLLEY_POWER, cardTargets, cardUnavailable, deckCard, hand, playCard, playedCard, withCards } from '../cards';
+import { CARD_IDS, CARDS, DECK_COPIES, HAND_SIZE, VOLLEY_POWER, cardExpiring, cardTargets, cardUnavailable, deckCard, hand, playCard, playedCard, withCards } from '../cards';
 import type { CardId } from '../cards';
 import { BattleRecording, applyBattleCommand, commandEnvelope, replayBattle, stateFingerprint } from '../commands';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
@@ -11,7 +11,7 @@ import { getValidAttacks, getValidMoves } from '../rules';
 import { battleEvent, blockedMoveFeedback, selectionFeedback } from '../feedback';
 import { randomTerrain, withTerrain } from '../terrain';
 import { RULES_VERSION, SCENARIOS, WOODS_COVER } from '../types';
-import type { GameState, GridRow, Unit } from '../types';
+import type { CardState, GameState, GridRow, Unit } from '../types';
 
 const SEED = 20261013;
 
@@ -21,11 +21,10 @@ function field(placements: Array<[number, number, Unit]>, actionPoints = 2): Gam
     grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq, terrain: 'plain',
       units: placements.filter(([col, rr]) => col === c && rr === r).map(([, , u]) => u) })) as unknown as GridRow) };
 }
-/** The state with a deck whose current hand holds `card` in slot 0. */
+/** The state with a deck whose side to move holds `card` in slot 0, then two others. */
 function holding(state: GameState, card: CardId): GameState {
-  let drawn = 0;
-  while (deckCard(SEED, drawn) !== card) drawn++;
-  return { ...state, cards: { seed: SEED, drawn } };
+  const others = CARD_IDS.filter(id => id !== card).slice(0, HAND_SIZE - 1);
+  return { ...state, cards: { seed: SEED, drawn: 0, hands: { 1: [], 2: [], [state.currentPlayer]: [card, ...others] } as CardState['hands'] } };
 }
 const unitAt = (state: GameState, id: string) => state.grid.flat().flatMap(sq => sq.units).find(u => u.id === id)!;
 const unit = (type: Unit['type'], owner: 1 | 2, level: number, extra: Partial<Unit> = {}) => ({ ...createUnit(type, owner, level), ...extra });
@@ -53,15 +52,39 @@ describe('the deck', () => {
     expect(deal(SEED).slice(0, size)).not.toEqual(deal(SEED).slice(size, 2 * size));
   });
 
-  test('each turn the side to move draws the next three; unplayed cards are discarded', () => {
+  test('Blue is dealt three and Red two; each turn the side to move draws one', () => {
     let state = cardBattle();
-    expect(hand(state)).toEqual([0, 1, 2].map(i => deckCard(SEED, i)));
+    const deal = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => deckCard(SEED, from + i));
+    expect(hand(state)).toEqual(deal(0, 3));
+    expect(hand(state, 2)).toEqual(deal(3, 5));
     state = confirmHandoff(endTurn(state));
     expect(state.currentPlayer).toBe(2);
-    expect(hand(state)).toEqual([3, 4, 5].map(i => deckCard(SEED, i)));
-    expect(state.cards).toEqual({ seed: SEED, drawn: HAND_SIZE });
+    expect(hand(state)).toEqual(deal(3, 6));
+    // Blue played nothing, so its full hand keeps all three until it draws.
+    expect(hand(state, 1)).toEqual(deal(0, 3));
+    expect(state.cards).toEqual({ seed: SEED, drawn: 6, hands: { 1: deal(0, 3), 2: deal(3, 6) } });
     // The deck survives deployment untouched, and battles without it have no hand.
     expect(hand(confirmHandoff(readyDeployment(quickDeployment({ ...readyDeployment(quickDeployment(createDeploymentState(SCENARIOS[0]!))), phase: 'deployment' }))))).toEqual([]);
+  });
+
+  test('cards stay in hand between turns; a played card leaves, and a full hand drops its oldest', () => {
+    let state = cardBattle();
+    const blue = hand(state);
+    // Blue plays nothing: its oldest card is marked, then dropped when it draws.
+    expect([0, 1, 2].map(slot => cardExpiring(state, slot))).toEqual([true, false, false]);
+    state = confirmHandoff(endTurn(confirmHandoff(endTurn(state))));
+    expect(hand(state)).toEqual([blue[1]!, blue[2]!, deckCard(SEED, 6)]);
+    // Blue plays its middle card: the other two stay, in order, and the next draw fills the hand again.
+    const kept = hand(state);
+    state = holding(state, 'orders');
+    state = { ...state, cards: { ...state.cards!, hands: { ...state.cards!.hands, 1: [kept[0]!, 'orders', kept[2]!] } } };
+    state = playCard(state, 1);
+    expect(playedCard(state)).toBe('orders');
+    expect([0, 1, 2].map(slot => cardExpiring(state, slot))).toEqual([false, false, false]);
+    state = confirmHandoff(endTurn(state));
+    expect(hand(state, 1)).toEqual([kept[0]!, kept[2]!]);
+    state = confirmHandoff(endTurn(state));
+    expect(hand(state)).toEqual([kept[0]!, kept[2]!, deckCard(SEED, state.cards!.drawn - 1)]);
   });
 
   test('at most one card per turn, and only legal targets', () => {
@@ -231,7 +254,7 @@ describe('presentation', () => {
     state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
     state = confirmHandoff(readyDeployment(quickDeployment({ ...state, phase: 'deployment', currentPlayer: 1 })));
     expect(state.phase).toBe('playing');
-    expect(state.cards).toEqual({ seed: SEED, drawn: 0 });
+    expect(state.cards).toEqual(withCards(ground, SEED).cards);
   });
 
   test('the battle log names the card and its target; a selected regiment says what its card allows', () => {
@@ -286,7 +309,7 @@ describe('determinism and records', () => {
     const plain = cardBattle();
     const { cards: _, ...without } = plain;
     expect(stateFingerprint(without)).not.toBe(stateFingerprint(plain));
-    expect(stateFingerprint(plain)).not.toBe(stateFingerprint({ ...plain, cards: { seed: SEED + 1, drawn: 0 } }));
+    expect(stateFingerprint(plain)).not.toBe(stateFingerprint({ ...plain, cards: { ...plain.cards!, seed: SEED + 1 } }));
     const played = playCard(plain, hand(plain).findIndex(c => c === 'orders' || c === 'volley' || c === 'dig-in'),
       cardTargets(plain, hand(plain).find(c => c === 'orders' || c === 'volley' || c === 'dig-in')!)[0]);
     if (played !== plain) expect(stateFingerprint(played)).not.toBe(stateFingerprint(plain));
@@ -328,8 +351,10 @@ describe('determinism and records', () => {
     expect(again.played).toEqual(played);
     expect(again.recording.export()!.commands.map(c => c.command.type)).toEqual(replay.commands.map((c: { command: { type: string } }) => c.command.type));
     // A different deck seed in the record no longer matches.
-    expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { seed: SEED + 1, drawn: 0 } } })).toThrow();
-    expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { seed: -1, drawn: 0 } } })).toThrow('Invalid replay');
+    expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { ...replay.initial.cards, seed: SEED + 1 } } })).toThrow();
+    expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { ...replay.initial.cards, seed: -1 } } })).toThrow('Invalid replay');
+    expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { seed: SEED, drawn: 0 } } })).toThrow('Invalid replay');
+    expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { ...replay.initial.cards, hands: { 1: ['joker'], 2: [] } } } })).toThrow('Invalid replay');
   });
 
   test('a replay may start mid-turn after Extra Orders', () => {

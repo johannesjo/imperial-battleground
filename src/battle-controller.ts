@@ -217,7 +217,7 @@ export function computeSquarePreviews(): void {
     const card = CARDS[hand(state)[cardSlot]!];
     setFeedback({ title: `${card.name} · tap ${card.target === 'tile' ? 'one of your tiles' : 'a marked regiment'}`,
       summary: `${card.text} Tap the card again to cancel.`,
-      reasons: [card.text, 'One card per turn. Cards you do not play are discarded when your turn ends.'], tags: ['Command card', '0 attack orders'] }, 'pin');
+      reasons: [card.text, 'One card per turn. You draw one each turn; a full hand drops its oldest.'], tags: ['Command card', '0 attack orders'] }, 'pin');
     return;
   }
   for (const m of validMoves) squarePreviews.set(`${m.col},${m.row}`, { type: 'move', apCost: 0 });
@@ -320,7 +320,7 @@ export function chooseCard(slot: number) {
   const reason = state.cards.played?.slot === slot ? 'Played this turn. One card per turn.' : cardUnavailable(state, card);
   if (reason) {
     refuse();
-    setFeedback({ title: `${CARDS[card].name} · ${state.cards.played?.slot === slot ? 'played' : 'not now'}`, summary: reason, reasons: [CARDS[card].text], tags: ['Command card'] }, 'pin');
+    setFeedback({ title: `${CARDS[card].name} · ${state.cards.played?.slot === slot ? 'played' : 'not now'}`, summary: reason, reasons: [CARDS[card].text, 'Cards stay in your hand between turns.'], tags: ['Command card'] }, 'pin');
     draw(); return;
   }
   clearSelection();
