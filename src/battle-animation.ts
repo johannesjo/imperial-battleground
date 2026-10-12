@@ -57,9 +57,11 @@ export function battlePhase(animation: BattleAnimation, progress: number): strin
   const attackers = animation.before.grid.flat().flatMap(sq => sq.units).filter(u => animation.attack!.attackerIds.includes(u.id));
   const firstShot = Math.min(...attackers.map((u, i) => u.type === 'cavalry' ? 0.18 : volleyTime(i, 0, u.type)));
   if (progress < firstShot) return 'Taking aim';
-  if (progress < IMPACT_TIME) return 'Volley & charge';
+  // Name what actually happens: who strikes, and whether anyone falls back afterwards.
+  const melee = attackers.some(u => u.type === 'cavalry' || u.type === 'warriors'), fire = attackers.some(u => u.type === 'infantry' || u.type === 'artillery');
+  if (progress < IMPACT_TIME) return melee && fire ? 'Volley & charge' : melee ? 'Charge' : 'Volley';
   if (progress < 0.67) return 'Impact';
-  return 'Reload & fallback';
+  return animation.attack.retreatMoves?.length || animation.attack.retreats?.length ? 'Fallback' : 'Reload';
 }
 
 // A battle keeps immutable before/after snapshots. Prepare formation and route data once

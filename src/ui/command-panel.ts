@@ -16,6 +16,7 @@ import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank }
 import { CAMPAIGN_BATTLES, campaignComplete } from '../campaign';
 import { assaultVerb } from '../types';
 import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
+import { backLabel } from './menus';
 import { horde, hordeSaved } from './horde-camp';
 import { campaign, campaignSaved } from './campaign-map';
 import { tutorial, tutorialGuidance, tutorialHold } from './tutorial-coach';
@@ -62,10 +63,15 @@ export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = n
   if (plan?.unitDamage?.some(d => d.wounds > 0)) breakdown.textContent += ` · Wounded figure: ${plan.unitDamage.filter(d => d.wounds > 0).map(d => `${d.figureHp - d.wounds}/${d.figureHp}`).join(', ')}`;
   if (plan && (plan.damagePoints ?? 0) > (plan.healthDamage ?? 0)) breakdown.textContent += ` · ${(plan.damagePoints ?? 0) - (plan.healthDamage ?? 0)} excess damage`;
   const marshal = horde && hordeMarshal(horde);
-  commandTitle.textContent = `${campaign && !campaignComplete(campaign) ? `Battle ${campaign.battle + 1}/${CAMPAIGN_BATTLES.length} · ` : ''}${horde ? `${hordeWaveName(horde.wave)}${marshal ? ` · ${marshal.name}` : ''}${horde.plan ? ` · ${HORDE_ARMIES[horde.plan.army].title}` : ''} · ` : ''}${feedback.title}`;
-  status.textContent = feedback.summary;
-  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') status.textContent = `Hold the line: defend B1 through ${state.holdTurns} enemy turns (${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} held). Capture or elimination also wins. ${feedback.summary}`;
-  if ((horde && !hordeSaved) || (campaign && !campaignSaved)) status.textContent += ' Autosave unavailable on this device; keep the game open.';
+  // What happened comes first: a phone shows one line and cuts off the rest. The battle's context follows.
+  const context = [...campaign && !campaignComplete(campaign) ? [`Battle ${campaign.battle + 1}/${CAMPAIGN_BATTLES.length}`] : [],
+    ...horde ? [hordeWaveName(horde.wave), ...marshal ? [marshal.name] : [], ...horde.plan ? [HORDE_ARMIES[horde.plan.army].title] : []] : []];
+  commandTitle.textContent = [feedback.title, ...context].join(' · ');
+  let summary = feedback.summary;
+  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') summary = `Hold B1: ${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} enemy turns. ${summary}`;
+  if ((horde && !hordeSaved) || (campaign && !campaignSaved)) summary += ' Autosave unavailable on this device; keep the game open.';
+  // A live region: writing the same words again would make screen readers repeat them.
+  if (status.textContent !== summary) status.textContent = summary;
   const key = note ? `${note}\n${commandTitle.textContent}\n${status.textContent}` : '';
   if (key !== noteKey) {
     noteKey = key; clearTimeout(noteTimer);
@@ -87,6 +93,8 @@ export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = n
   updateArmyPanel();
 }
 function updateArmyPanel() {
+  // Once the battle is decided there is nothing left to select.
+  nextButton.hidden = state.phase === 'game-over';
   nextButton.disabled = !!activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase) || !regimentEntries().some(entry => availableOrders(entry).length);
   const visibleState = activeAnimation?.attack && animationProgress() < IMPACT_TIME ? activeAnimation.before : state;
   const blue = armyTotals(visibleState, 1), red = armyTotals(visibleState, 2);
@@ -129,17 +137,25 @@ function updateArmyPanel() {
 export function showInfo(feedback: Feedback) {
   document.getElementById('info-title')!.textContent = feedback.title;
   document.getElementById('info-summary')!.textContent = feedback.summary;
-  document.getElementById('info-list')!.replaceChildren(...feedback.reasons.map(text => {
+  // Each line once, and none that only repeats the summary above the list.
+  const reasons = [...new Set(feedback.reasons)].filter(text => text !== feedback.summary);
+  document.getElementById('info-list')!.replaceChildren(...reasons.map(text => {
     const li = document.createElement('li'); li.textContent = text; return li;
   }));
+  document.getElementById('close-info')!.textContent = backLabel();
   info.showModal();
   document.getElementById('info-title')!.focus({ preventScroll: true });
-  info.scrollTop = 0;
+  info.querySelector('.sheet-body')!.scrollTop = 0;
 }
 /** Folds the phone command drawer away, e.g. while a battle animation plays. */
 export function closeCommands() {
   document.body.classList.remove('commands-open');
   commandToggle.setAttribute('aria-expanded', 'false');
+}
+export const optionsOpen = () => document.querySelector('header')!.classList.contains('options-open');
+export function closeOptions() {
+  document.querySelector('header')!.classList.remove('options-open');
+  optionsToggle.setAttribute('aria-expanded', 'false');
 }
 
 /** What the main button does while an attack or move is lined up, if anything. */
@@ -245,13 +261,22 @@ export function setupCommandPanel() {
     else if (rc.mobile) Object.assign(menu.style, { top: `${toggle.bottom + 6}px`, bottom: '' });
   };
 
+  // A tap outside the open options menu only closes it: it must not also select, attack or end the turn.
+  let swallowClickUntil = 0;
   document.addEventListener('pointerdown', event => {
     const target = event.target as Node;
-    if (!optionsToggle.contains(target) && !document.getElementById('options-menu')!.contains(target)) {
-      document.querySelector('header')!.classList.remove('options-open');
-      optionsToggle.setAttribute('aria-expanded', 'false');
-    }
-  });
+    if (!optionsOpen() || optionsToggle.contains(target) || document.getElementById('options-menu')!.contains(target)) return;
+    closeOptions();
+    event.stopPropagation(); event.preventDefault();
+    swallowClickUntil = performance.now() + 600;
+  }, true);
+  document.addEventListener('click', event => {
+    if (performance.now() > swallowClickUntil) return;
+    swallowClickUntil = 0;
+    event.stopPropagation(); event.preventDefault();
+  }, true);
+  // Entries that open something else close the menu behind them.
+  for (const id of ['rules', 'export-replay']) document.getElementById(id)!.addEventListener('click', closeOptions);
 
   nextButton.onclick = selectNextReady;
   speedButton.onclick = () => {

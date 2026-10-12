@@ -125,9 +125,9 @@ test('battle and result labels speak from the player\'s side', () => {
   expect(battleStateLabel({ ...battle, state: 'their_turn' })).toBe('Opponent’s turn');
   expect(battleStateLabel({ ...battle, status: 'host_won' })).toBe('host won'); // older backend without states
   const result = { match_id: 'abcdef', scenario: 1, opponent: 'Rival', won: true, delta: 18, reason: 'resign' as const, finished_at: '' };
-  expect(resultLabel(result)).toBe('Won by resignation vs Rival · +18');
+  expect(resultLabel(result)).toBe('Won by concession vs Rival · +18');
   expect(resultLabel({ ...result, won: false, delta: -9, reason: 'timeout', opponent: null })).toBe('Lost on time vs a former commander · \u22129');
-  expect(resultLabel({ ...result, won: false, delta: -9 })).toBe('Resigned vs Rival · \u22129');
+  expect(resultLabel({ ...result, won: false, delta: -9 })).toBe('Conceded vs Rival · \u22129');
   expect(resultLabel({ ...result, reason: 'battle' })).toBe('Victory vs Rival · +18');
   expect(profileSummary({ display_name: 'Me', rating: 1310, games: 12, wins: 8, losses: 4, rank: 3, peak_rating: 1342 }))
     .toBe('Lieutenant · 1310 Elo · #3 · 8W 4L · peak 1342');
@@ -147,6 +147,6 @@ test('ranked battle note shows the opponent and stakes, then the rated result', 
   const finished = { ...view, stakes: null, result: { won: true, reason: 'battle' as const, delta: 24, rating: 1224, rank: 7 } };
   expect(rankedBattleNote(finished)).toEqual({ tone: 'win', text: 'Victory · +24 Elo · now 1224 (Sergeant, #7)' });
   const resigned = { ...finished, result: { won: false, reason: 'resign' as const, delta: -8, rating: 1192, rank: null } };
-  expect(rankedBattleNote(resigned)).toEqual({ tone: 'loss', text: 'Resigned · \u22128 Elo · now 1192 (Sergeant)' });
+  expect(rankedBattleNote(resigned)).toEqual({ tone: 'loss', text: 'Conceded · \u22128 Elo · now 1192 (Sergeant)' });
   expect(rankedBattleNote({ ...view, status: 'abandoned', stakes: null }).text).toBe('Ranked · Abandoned · no rating change');
 });

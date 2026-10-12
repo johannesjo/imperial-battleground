@@ -10,12 +10,16 @@ Hold the line. Take their standard.
 Imperial Battleground is a turn-based strategy game of musketeers, cavalry and field guns. Deploy your regiments, protect your flag and find the opening that breaks the enemy line.
 
 PLAN EVERY ASSAULT
-See the outcome before you commit. Combat is deterministic: positioning, terrain and combined arms decide the battle. Move your regiments, coordinate attacks from multiple squares and keep your artillery screened.
+See the outcome before you commit. Combat is deterministic: positioning, terrain and combined arms decide the battle. Move your regiments, coordinate attacks from multiple tiles and keep your artillery screened.
 
-THREE WAYS TO PLAY
-• Solo: face a computer opponent with Recruit and Veteran difficulty levels.
-• Pass and play: challenge another player on the same device.
-• Horde: survive increasingly difficult waves, choose permanent upgrades and build a veteran army.
+WAYS TO PLAY
+• Tutorial: four quick drills teach the basics in about two minutes.
+• Horde: survive ten increasingly difficult waves, choose permanent upgrades and build a veteran army.
+• Daily March: one Horde run a day, the same for everyone, with a daily leaderboard.
+• Campaign: five linked battles where your surviving army carries over.
+• Solo: face a computer opponent at Recruit, Veteran or Marshal level.
+• Pass & Play: challenge another player on the same device.
+• Multiplayer: invite a friend to an online battle and play at your own pace.
 
 COMMAND THE FIELD
 • Musketeers hold ground and resist cavalry.
@@ -25,4 +29,4 @@ COMMAND THE FIELD
 
 Choose from three battle scenarios, arrange your formation and keep reserves ready. Capture the enemy standard or eliminate their army to win.
 
-No account, ads or in-app purchases. An internet connection is required to load the game. Battles and Horde runs last for the current session.
+No ads or in-app purchases, and no account needed to play. An internet connection is required to load the game. Horde, Daily March and Campaign progress autosaves on your device.

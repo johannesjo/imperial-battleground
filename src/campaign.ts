@@ -38,7 +38,7 @@ export const CAMPAIGN_BATTLES: readonly CampaignBattle[] = [
     enemy: [r('infantry', 2), r('infantry', 2), r('cavalry', 2)],
     experience: 1, reinforcements: ['infantry'] },
   { id: 'mill', title: 'Mill Farm', objective: 'hold', holdTurns: 4,
-    story: 'Red\'s main column is on us. Hold the farm until our guns come up.',
+    story: 'Red\'s main column is on us. Hold our flag until the guns come up.',
     terrain: [['hill', 'plain', 'plain'], ['woods', 'farmhouse', 'plain'], ['plain', 'plain', 'woods'], ['plain', 'plain', 'plain']],
     enemy: [r('infantry', 3), r('infantry', 2), r('cavalry', 2), r('cavalry', 2), r('artillery', 2)],
     experience: 1, reinforcements: ['artillery'] },
@@ -106,7 +106,7 @@ export function completeCampaignBattle(run: CampaignRun, finalState: GameState):
 }
 
 export function campaignObjective(battle: CampaignBattle): string {
-  return battle.objective === 'hold' ? `Hold B1 for ${battle.holdTurns} enemy turns, or take their flag` : 'Take the enemy flag or rout their army';
+  return battle.objective === 'hold' ? `Hold B1 for ${battle.holdTurns} enemy turns, or take their flag` : 'Take the enemy flag or destroy their army';
 }
 
 /** Ranked regiments in an army, e.g. "2 Veteran · 1 Elite". */

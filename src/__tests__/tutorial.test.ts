@@ -116,7 +116,8 @@ describe('tutorial drills', () => {
   test('every drill gives a one-line rule and a short payoff', () => {
     expect(TUTORIAL.length).toBeLessThanOrEqual(5);
     for (const l of TUTORIAL) {
-      expect(l.tip.length).toBeLessThanOrEqual(140);
+      // Two lines in the coach floating over a 360px-wide phone's board.
+      expect(l.tip.length).toBeLessThanOrEqual(100);
       expect(l.success.length).toBeLessThanOrEqual(70);
     }
   });

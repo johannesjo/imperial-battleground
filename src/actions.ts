@@ -275,7 +275,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       const training = troopPowerBonus(unit);
       if (training) {
         unitPower += training;
-        modifiers.push(`Horde rank & upgrades +${training}`);
+        modifiers.push(`rank & upgrades +${training}`);
       }
       pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true as const } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }

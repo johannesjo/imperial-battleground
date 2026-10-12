@@ -61,7 +61,7 @@ export const HORDE_COMMANDERS: Record<HordeCommanderId, HordeCommander> = {
     description: 'Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.',
     army: [...regiments('infantry', 1, 8), { type: 'artillery', level: 2 }], conscripts: 1 },
   guard: { id: 'guard', title: 'Old Guard',
-    description: 'Elite Guard cuirassiers, a Veteran musketeer regiment and a Veteran field gun. No replacements after victories: only captured regiments and reinforcement cards add regiments.',
+    description: 'Elite Guard cuirassiers, Veteran musketeers and a Veteran field gun. No replacements: only captures and reinforcement cards add regiments.',
     army: [{ type: 'cavalry', level: 3, xp: ELITE_XP, guard: true }, { type: 'infantry', level: 3, xp: VETERAN_XP }, { type: 'artillery', level: 2, xp: VETERAN_XP }],
     replacements: false },
 };
@@ -94,7 +94,7 @@ export const HORDE_MARSHALS: Record<HordeMarshalId, HordeMarshal> = {
   anvil: { id: 'anvil', name: 'Marshal Brandt', epithet: 'the Anvil', description: '+1 attack order every turn.' },
   raider: { id: 'raider', name: 'Count Orsini', epithet: 'the Raider',
     description: `His cavalry ride with +1 figure (max 5) and +${MARSHAL_POWER} damage per figure.` },
-  colonel: { id: 'colonel', name: 'The Grey Colonel', epithet: 'of the Old Guard',
+  colonel: { id: 'colonel', name: 'The Grey Colonel', epithet: 'of the Grey Legion',
     description: `${COLONEL_ELITES} of his regiments are Elites: +${ELITE_POWER} damage and +${ELITE_FIGURE_HP} health per figure, and they never fall back.` },
 };
 

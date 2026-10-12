@@ -295,7 +295,7 @@ function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y:
   ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + rc.statusBarHeight / 2);
   ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
   ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + rc.statusBarHeight / 2);
+  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK ORDER${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + rc.statusBarHeight / 2);
 }
 
 // --- Reserve Panel ---
@@ -392,7 +392,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'HOLD'}`;
+    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'STANDS'}`;
     // Once attackers are chosen, the target itself says how to carry the assault out.
     const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
       : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
@@ -1134,8 +1134,8 @@ function renderButtons(rc: RenderContext, state: GameState, locked: string | nul
     ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
     ctx.strokeStyle = '#b7bf8e80'; ctx.lineWidth = 1;
     ctx.strokeRect(buttons.quickX + 0.5, buttons.y + 0.5, buttons.quickWidth - 1, buttons.height - 1);
-    ctx.fillStyle = '#e9dfc6'; ctx.font = monoFont(10);
-    ctx.fillText('Quick formation', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2, buttons.quickWidth - 10);
+    ctx.fillStyle = '#e9dfc6'; ctx.font = monoFont(11);
+    ctx.fillText('QUICK FORMATION', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2, buttons.quickWidth - 10);
   }
   ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
   ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
@@ -1265,12 +1265,11 @@ export function renderGameOver(rc: RenderContext, winner: Player, reason = '', d
   // Decorative line
   drawDecorativeLine(ctx, width * 0.2, height / 2 + 48, width * 0.6);
 
-  ctx.font = themeFont(14);
   ctx.fillStyle = COLORS.textMuted;
   ctx.textAlign = 'center';
-  ctx.font = monoFont(11);
-  ctx.fillText(reason, width / 2, height / 2 + 70);
-  ctx.fillText('Tap to play again', width / 2, height / 2 + 94);
+  ctx.font = monoFont(12);
+  ctx.fillText(reason, width / 2, height / 2 + 72, width - 32);
+  ctx.fillText('Tap to continue', width / 2, height / 2 + 98);
 }
 
 // --- Scenario Select ---
@@ -1350,9 +1349,9 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
       ctx.fillText('TAKE COMMAND  →', x + cardW / 2, y + 232);
     } else {
       drawRegiment(ctx, type, 1, x + 48, y + cardH / 2, Math.min(79, cardH * 1.25));
-      ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 14 : 18, 'bold');
+      ctx.textAlign = 'left'; ctx.fillStyle = '#f4e7c8'; ctx.font = themeFont(width < 380 ? 16 : 18, 'bold');
       ctx.fillText(scenario.name, x + 96, y + cardH / 2 - 9 - 2 * squeeze, cardW - 128);
-      ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 8 : 10);
+      ctx.fillStyle = '#b4bfaa'; ctx.font = monoFont(width < 380 ? 10 : 11);
       ctx.fillText(scenario.description, x + 96, y + cardH / 2 + 15 + 4 * squeeze, cardW - 125);
       ctx.fillStyle = '#cdb782'; ctx.font = themeFont(23); ctx.textAlign = 'right'; ctx.fillText('›', x + cardW - 16, y + cardH / 2);
     }
@@ -1360,7 +1359,7 @@ export function renderScenarioSelect(rc: RenderContext, scenarios: readonly Scen
   const footerY = startY + (wide ? cardH + 24 : scenarios.length * (cardH + gap)) + (height < 520 ? 6 : 18);
   if (footerY + 30 < height) {
     drawDecorativeLine(ctx, width / 2 - 80, footerY, 160);
-    ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(width < 380 ? 8 : 9);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#c4c5a7'; ctx.font = monoFont(10);
     ctx.fillText('HOLD THE LINE. TAKE THEIR FLAG.', width / 2, footerY + 24);
   }
   ctx.restore();

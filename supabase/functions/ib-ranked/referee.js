@@ -2,7 +2,7 @@
 var SCENARIOS = [
   {
     name: "Border Clash",
-    description: "Open flanks • 3 regiments",
+    description: "3 regiments a side · quick",
     army: [
       { type: "infantry", level: 2 },
       { type: "cavalry", level: 2 },
@@ -11,7 +11,7 @@ var SCENARIOS = [
   },
   {
     name: "Battle Lines",
-    description: "Combined arms • reserves",
+    description: "7 regiments a side · reserves",
     army: [
       { type: "infantry", level: 3 },
       { type: "infantry", level: 2 },
@@ -24,7 +24,7 @@ var SCENARIOS = [
   },
   {
     name: "Grand Assault",
-    description: "Large armies • gun batteries",
+    description: "12 regiments a side · batteries",
     army: [
       { type: "infantry", level: 3 },
       { type: "infantry", level: 3 },
@@ -627,7 +627,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
       const training = troopPowerBonus(unit);
       if (training) {
         unitPower += training;
-        modifiers.push(`Horde rank & upgrades +${training}`);
+        modifiers.push(`rank & upgrades +${training}`);
       }
       pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }

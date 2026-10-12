@@ -6,7 +6,7 @@ import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, OPEN_GROUND_PEN
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
-const WARRIOR_ROLE = `Ambush: move up to two tiles and strike after moving one. +${AMBUSH_POWER} damage per figure attacking from woods, −${OPEN_GROUND_PENALTY} from open ground. Never pinned: they slip out of and along an enemy line. Cannot form square or hold a farmhouse.`;
+const WARRIOR_ROLE = `Ambush: move up to two tiles and strike after moving one. +${AMBUSH_POWER} damage per figure attacking from woods, −${OPEN_GROUND_PENALTY} from open ground. Never pinned: they slip out of and along an enemy line. Cannot form square or enter a farmhouse.`;
 /** Display name of one regiment; mounted braves are cavalry by type. */
 export const unitName = (unit: Unit): string => isBrave(unit) ? 'Mounted braves' : UNIT_NAMES[unit.type];
 /** Display name of an attacking regiment's pool. */
@@ -40,7 +40,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     return `${unitName(u)}: ${restriction ?? (u.hasMoved ? `Moved one tile: ready to ${u.type === 'warriors' ? 'strike' : 'charge'}. ` + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
   });
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
-  if (!reserve) reasons.push(`Each figure has 40 health (Horde Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
+  if (!reserve) reasons.push(`Each figure has 40 health (Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
   if (!reserve && units.some((u, i) => !isNative(u) && isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged: withdraw to ground with no adjacent enemy musketeers or cavalry. You cannot slide along their line.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
@@ -80,7 +80,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     }
     if (plan.defenders.every(u => u.type === 'artillery')) reasons.push('Unescorted guns take +4 damage per attacking musketeer or cavalry figure.');
     if (plan.bonuses.length && plan.pools.some(p => p.type === 'artillery')) reasons.push('Guns ignore these bonuses and use their own range-based damage.');
-    reasons.push(`Base musketeer and cavalry damage per figure: ${plan.power} (capped at 36, never below 2), before charge, square and Horde bonuses. Each regiment's total follows.`);
+    reasons.push(`Base musketeer and cavalry damage per figure: ${plan.power} (capped at 36, never below 2), before charge, square, rank and upgrade bonuses. Each regiment's total follows.`);
   }
   for (const pool of plan.pools) reasons.push(`${poolName(pool)}: ${pool.shots} × ${pool.power} = ${pool.shots * pool.power} damage${pool.type === 'artillery' ? ` at range ${pool.distance}` : ''}${pool.modifiers.length ? ` (${pool.modifiers.join(', ')})` : ''}.`);
   reasons.push(`Defence order: musketeers → ${plan.defenders.some(u => u.type === 'warriors') ? 'warriors → ' : ''}cavalry → guns. Within a type, arrival order breaks ties. Damage spills to the next regiment only after the front regiment is destroyed.`);
@@ -96,7 +96,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     : 'No fallback: a regiment falls back only after losing two figures (one under bombardment) with room behind it. Elites and farmhouse garrisons always hold.');
   if (plan.corneredCount) reasons.push(`Cornered: ${plan.corneredCount} regiment${plan.corneredCount === 1 ? ' has' : 's have'} no room to fall back, so ${plan.corneredCount === 1 ? 'it loses' : 'each loses'} one more figure.`);
   if (plan.advanceIds.length) reasons.push('The tile is cleared: the adjacent attacking musketeers and cavalry may advance into it this turn.');
-  reasons.push('Each figure has 40 health (Horde Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
+  reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 attack order`,

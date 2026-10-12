@@ -1,8 +1,9 @@
 // src/ui/campaign-map.ts
 // The campaign: five linked battles with a persistent army, its map between battles and its autosave.
+import { ELITE_XP, VETERAN_XP } from '../types';
 import { CAMPAIGN_BATTLES, CAMPAIGN_TITLE, campaignArmySummary, campaignComplete, campaignObjective, campaignRanks, completeCampaignBattle, createCampaignBattle, currentCampaignBattle, startCampaign, type CampaignBattle, type CampaignRun } from '../campaign';
 import { loadCampaignSave, writeCampaignSave } from '../campaign-save';
-import { troopRank } from '../horde';
+import { regimentCount, troopRank } from '../horde';
 import { victoryReason } from '../battle-summary';
 import { activeAnimation, computerRunning, returnToMenu, startBattle, state } from '../battle-controller';
 import { opponent, setChoosingMap, setOpponent, setPlayMode, settings } from './menus';
@@ -56,13 +57,14 @@ const TROOP = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'gun' } a
 function enemySummary(battle: CampaignBattle): string {
   const types = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, battle.enemy.filter(u => u.type === type).length] as const)
     .filter(([, count]) => count).map(([type, count]) => `${count} ${count === 1 ? TROOP[type] : TROOPS[type]}`).join(', ');
-  const elites = battle.enemy.filter(u => (u.xp ?? 0) >= 6).length;
-  return `${types}${elites ? ` · ${elites} Elite` : ''}`;
+  const elites = battle.enemy.filter(u => (u.xp ?? 0) >= ELITE_XP).length;
+  const veterans = battle.enemy.filter(u => (u.xp ?? 0) >= VETERAN_XP && (u.xp ?? 0) < ELITE_XP).length;
+  return `${types}${elites ? ` · ${elites} Elite` : ''}${veterans ? ` · ${veterans} Veteran` : ''}`;
 }
 function campaignReward(battle: CampaignBattle): string {
   if (battle === CAMPAIGN_BATTLES.at(-1)) return 'Victory in the war';
   const joining = (['infantry', 'cavalry', 'artillery'] as const).map(type => [type, battle.reinforcements.filter(t => t === type).length] as const)
-    .filter(([, count]) => count).map(([type, count]) => `+${count} ${count === 1 ? TROOP[type] : TROOPS[type]}`);
+    .filter(([, count]) => count).map(([type, count]) => `+${regimentCount(type, count)}`);
   return [...joining, `+${battle.experience} XP`].join(' · ');
 }
 /** The campaign map: battles won, the next one in full, and those still ahead. */
@@ -136,9 +138,8 @@ function showCampaignResult() {
 /** The menu's campaign button, refreshed on every draw. */
 export function syncCampaignButton() {
   const next = savedCampaign && currentCampaignBattle(savedCampaign.run);
-  campaignButton.querySelector('strong')!.textContent = !savedCampaign ? 'Campaign'
-    : next ? `Continue Campaign · ${savedCampaign.run.battle + 1}/${CAMPAIGN_BATTLES.length}` : 'Campaign won';
-  campaignButton.querySelector('.mode-text > span')!.textContent = next ? `Autosaved · next: ${next.title}`
+  campaignButton.querySelector('strong')!.textContent = !savedCampaign ? 'Campaign' : next ? 'Continue Campaign' : 'Campaign won';
+  campaignButton.querySelector('.mode-text > span')!.textContent = next && savedCampaign ? `Battle ${savedCampaign.run.battle + 1}/${CAMPAIGN_BATTLES.length} · ${next.title}`
     : savedCampaign ? 'Play the five battles again' : `${CAMPAIGN_BATTLES.length} linked battles · your army carries over`;
 }
 
