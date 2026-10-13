@@ -82,31 +82,16 @@ function stepMoves(state: GameState, unit: Unit, from: Position): Position[] {
   if (isFast(unit) || forcedMarch(state, unit)) {
     for (const dir of ORTHOGONAL) {
       const step1: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(step1) && canFitInSquare(state, step1, unit) && allowed(step1)) {
-        moves.push(step1);
-        // Both stop when entering enemy control.
-        if (isEngaged(state, step1, unit.owner)) continue;
-        const step2: Position = { col: step1.col + dir.col, row: step1.row + dir.row };
-        if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2)) {
+      if (!isInBounds(step1) || !allowed(step1)) continue;
+      if (canFitInSquare(state, step1, unit)) moves.push(step1);
+      // They may pass through friendly tiles, even full ones, but stop when entering enemy control.
+      if (hasEnemyUnits(state, step1, unit.owner) || !canEnterTerrain(state, step1, unit) || isEngaged(state, step1, unit.owner)) continue;
+      for (const dir2 of ORTHOGONAL) {
+        if (dir2.col === -dir.col && dir2.row === -dir.row) continue; // no backtracking
+        const step2: Position = { col: step1.col + dir2.col, row: step1.row + dir2.row };
+        if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2) &&
+          !moves.some(m => m.col === step2.col && m.row === step2.row)) {
           moves.push(step2);
-        }
-      }
-      // L-shaped 2-square moves (change direction after first step)
-      if (isInBounds(step1) && !hasEnemyUnits(state, step1, unit.owner) && canEnterTerrain(state, step1, unit) && allowed(step1) && !isEngaged(state, step1, unit.owner)) {
-        for (const dir2 of ORTHOGONAL) {
-          if (dir2.col === -dir.col && dir2.row === -dir.row) continue; // no backtracking
-          if (dir2.col === dir.col && dir2.row === dir.row) continue; // already handled
-          const step2: Position = { col: step1.col + dir2.col, row: step1.row + dir2.row };
-          if (
-            isInBounds(step2) &&
-            canFitInSquare(state, step2, unit) && allowed(step2) &&
-            !(step2.col === from.col && step2.row === from.row) // no returning to start
-          ) {
-            // Avoid duplicates
-            if (!moves.some(m => m.col === step2.col && m.row === step2.row)) {
-              moves.push(step2);
-            }
-          }
         }
       }
     }
@@ -209,6 +194,11 @@ export function getValidAttacks(state: GameState, from: Position, unitId?: strin
 export function isEngaged(state: GameState, pos: Position, owner: Player): boolean {
   return ORTHOGONAL.some(d => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })
     ?.units.some(u => u.owner !== owner && u.type !== 'artillery'));
+}
+
+/** Empty tiles and friendly tiles under enemy control: where riders stop and from which units can only withdraw. */
+export function enemyControl(state: GameState, owner: Player): Position[] {
+  return state.grid.flat().filter(sq => !hasEnemyUnits(state, sq.position, owner) && isEngaged(state, sq.position, owner)).map(sq => sq.position);
 }
 
 /** The route used by both the movement preview and the march animation. */

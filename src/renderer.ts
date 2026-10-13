@@ -5,9 +5,9 @@ import type { BattleAnimation, TroopPose } from './battle-animation';
 import { boardToScreen, screenToBoard, GROUND_SCALE } from './battlefield-view';
 import { canReadyDeployment } from './deployment';
 import { sortedReserve } from './game-state';
-import { isFast } from './rules';
+import { enemyControl, feinting, isFast } from './rules';
 import type { MoveForecast } from './forecast';
-import { defenceOrder, figureHp, isBrave, isElite, isGuard } from './combat';
+import { defenceOrder, figureHp, isBrave, isElite, isGuard, isNative } from './combat';
 import { armyName, coordinate } from './feedback';
 import { drawTerrain, drawRegiment, regimentBounds, regimentLayout, figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT, artRevision, type RegimentFlair } from './art';
 import { assaultVerb, FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, VETERAN_XP, WOODS_COVER } from './types';
@@ -130,7 +130,13 @@ export function render(
 
 
   const gridTop = rc.gridOffsetY + rc.reserveHeight;
-  renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped);
+  // While one of your regiments on the field is selected, hatch the ground the enemy line controls.
+  const selectingField = state.phase === 'playing' && !animation && !computerRunning && !plannedTarget && selectedSquares.length > 0 &&
+    state.grid.some(row => row.some(sq => sq.units.some(u => u.owner === state.currentPlayer && selectedUnitIds.includes(u.id))));
+  const control = selectingField ? enemyControl(state, state.currentPlayer) : [];
+  // Selected regiments that could still move from that ground are pinned (native troops never are): their tile is marked more boldly.
+  const pinned = control.filter(pos => state.grid[pos.row]![pos.col]!.units.some(u => selectedUnitIds.includes(u.id) && !isNative(u) && !u.hasMoved && (!u.hasAttacked || feinting(state, u))));
+  renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped, control, pinned);
   renderCellLabels(rc, state, flipped);
   if (movePreview && !animation) {
     const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? 2 - p.col : p.col) + 0.5, (flipped ? p.row : 3 - p.row) + 0.5));
@@ -471,7 +477,7 @@ let projectedGround: HTMLCanvasElement | null = null;
 let groundCacheKey = '';
 
 /** Cache static terrain at device resolution; draw animated overlays directly on screen. */
-function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean): void {
+function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, control: Position[] = [], pinned: Position[] = []): void {
   const dpr = rc.canvas.width / rc.width;
   const key = JSON.stringify([rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY,
     rc.reserveHeight, rc.groundScale, flipped, artRevision, state.grid.map(row => row.map(sq => sq.terrain))]);
@@ -514,6 +520,26 @@ function renderGround(rc: RenderContext, state: GameState, moves: Position[], at
   rc.ctx.shadowBlur = 0; rc.ctx.shadowOffsetY = 0;
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
   rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
+  for (const pos of control) {
+    const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
+    const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([x, y]) => boardToScreen(rc, x!, y!));
+    const ctx = rc.ctx, xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    const pin = pinned.some(p => p.col === pos.col && p.row === pos.row), line = Math.max(1.5, rc.cellSize * 0.02);
+    ctx.save(); ctx.beginPath();
+    corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+    ctx.fillStyle = COLORS.enemyControl; ctx.fill(); ctx.clip();
+    if (pin) {
+      // Stroked inside the clip, so only the inner half shows and the outline stays on this tile.
+      ctx.save(); ctx.strokeStyle = COLORS.pinnedOutline; ctx.lineWidth = line * 4; ctx.setLineDash([10, 7]);
+      ctx.stroke(); ctx.restore();
+    }
+    ctx.strokeStyle = pin ? COLORS.pinnedHatch : COLORS.enemyControlHatch; ctx.lineWidth = pin ? line * 1.6 : line;
+    ctx.beginPath();
+    const gap = rc.cellSize * 0.14;
+    for (let d = left - (bottom - top); d < right; d += gap) { ctx.moveTo(d, bottom); ctx.lineTo(d + bottom - top, top); }
+    ctx.stroke(); ctx.restore();
+  }
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
       const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;

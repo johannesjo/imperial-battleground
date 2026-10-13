@@ -177,10 +177,12 @@ describe('card effects', () => {
   });
 
   test('Forced March is only offered to musketeers it takes two tiles', () => {
-    // Pinned between enemy lines with every way out blocked, the march would add nothing.
+    // Pinned between enemy lines with every way out blocked, the march would add nothing: it may cross
+    // the full tile behind, but the tile beyond is full too.
     const line = unit('infantry', 1, 3), free = unit('infantry', 1, 2);
     const state = holding(field([[1, 2, line], [0, 2, unit('infantry', 2, 1)], [2, 2, unit('infantry', 2, 1)], [1, 3, unit('infantry', 2, 1)],
-      [1, 1, unit('cavalry', 1, 1)], [1, 1, unit('cavalry', 1, 1)], [1, 1, unit('cavalry', 1, 1)], [0, 0, free]]), 'march');
+      [1, 1, unit('cavalry', 1, 1)], [1, 1, unit('cavalry', 1, 1)], [1, 1, unit('cavalry', 1, 1)],
+      [1, 0, unit('artillery', 1, 1)], [1, 0, unit('artillery', 1, 1)], [1, 0, unit('artillery', 1, 1)], [0, 0, free]]), 'march');
     expect(cardTargets(state, 'march').map(t => t.id)).toEqual([free.id]);
     expect(playCard(state, 0, { id: line.id })).toBe(state);
   });
