@@ -26,6 +26,7 @@ let sound = false;
 
 const playMenu = document.getElementById('play-menu')!;
 const soundButton = document.getElementById('sound') as HTMLButtonElement;
+const cardsButton = document.getElementById('command-cards') as HTMLButtonElement;
 const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
 
 export function setPlayMode(mode: PlayMode) {
@@ -59,6 +60,8 @@ export function syncMenus(): boolean {
   const modeHint = document.getElementById('mode-hint')!;
   if (modeHint.textContent !== hint) modeHint.textContent = hint; // A live region: only changes are announced.
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
+  // Command Cards are a local variant: online and ranked battles stay classic.
+  cardsButton.hidden = onlineMode;
   syncDifficulty();
   return choosingMode;
 }
@@ -133,6 +136,12 @@ export function setupMenus() {
     soundButton.disabled = false;
     if (sound) battleSound.cue('ready');
   };
+  const syncCards = () => {
+    cardsButton.setAttribute('aria-pressed', String(settings.commandCards));
+    document.getElementById('command-cards-note')!.textContent = settings.commandCards ? 'On · 3 cards a turn, play 1' : 'Off · classic battle';
+  };
+  cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncCards(); };
+  syncCards();
   settingToggle('quick-battles', 'quickBattles', 'Quick battles');
   settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
   difficultyButtons.forEach((button, index) => {

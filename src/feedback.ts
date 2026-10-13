@@ -1,4 +1,5 @@
 import { forecastAttack } from './forecast';
+import { CARDS, feinting, forcedMarch, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
@@ -42,7 +43,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
   if (!reserve) reasons.push(`Each figure has 40 health (Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
   if (!reserve && units.some((u, i) => !isNative(u) && isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged (red hatching): withdraw to ground without hatching. You cannot slide along the enemy line.');
-  else if (!reserve && units.some(u => !u.hasMoved && !u.hasAttacked) && enemyControl(state, units[0]!.owner).length) reasons.push('Red hatching: ground next to enemy musketeers or cavalry. Riders stop there; troops starting there can only withdraw.');
+  else if (!reserve && units.some(u => !u.hasMoved && (!u.hasAttacked || feinting(state, u))) && enemyControl(state, units[0]!.owner).length) reasons.push('Red hatching: ground next to enemy musketeers or cavalry. Riders stop there; troops starting there can only withdraw.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
@@ -63,7 +64,10 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
       : first.type === 'warriors' ? first.hasMoved ? 'Moved one tile: may still strike. +' + AMBUSH_POWER + ' per figure from woods, −' + OPEN_GROUND_PENALTY + ' from open ground.' : 'Strike from the woods: move up to 2, attack after moving 1. Never pinned by an enemy line.'
       : first.type === 'cavalry' ? first.hasMoved ? 'Moved one tile: charge +6 per rider if both tiles are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 and charge, or move 2 without attacking. Avoid square formations.'
       : `Pressure the line: ${canister(first) ? CANISTER_POWER : 6} / 20 / 6 damage per gun at 1 / 2 / 3 tiles. 40+ gun damage: survivors fall back after losing one figure.`) : '';
-  return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
+  // Command Cards in play on this regiment come first: they change what it may still do.
+  const card = !reserve && first && units.length === 1 ? forcedMarch(state, first) && !first.hasMoved ? 'Forced March: may move two tiles. '
+    : feinting(state, first) && first.hasAttacked ? 'Feint: may still move after attacking. ' : '' : '';
+  return { title, summary: card + summary, reasons: card ? [card.trim(), ...reasons] : reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
 
 export function assaultFeedback(state: GameState, sources: Position[], target: Position, ids: string[]): Feedback {
@@ -107,10 +111,10 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
 
 export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position, target: Position): Feedback {
   let reason = 'No legal route there. No regiment can pass through enemies, and riders stop on red-hatched ground next to enemy musketeers or cavalry.';
-  if (unit.hasMoved || unit.hasAttacked) reason = 'This regiment has already acted. It cannot move again this turn.';
+  if (unit.hasMoved || (unit.hasAttacked && !feinting(state, unit))) reason = 'This regiment has already acted. It cannot move again this turn.';
   else if ((getSquare(state, target)?.units.length ?? 0) >= 3) reason = 'That tile is full: at most three regiments fit on a tile.';
   else if (unit.type === 'artillery' && target.row !== from.row) reason = 'Field guns can move only along their home row.';
-  else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (isFast(unit) ? 2 : 1)) reason = `${unitName(unit)} cannot move that far in one turn.`;
+  else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (isFast(unit) || forcedMarch(state, unit) ? 2 : 1)) reason = `${unitName(unit)} cannot move that far in one turn.`;
   else if (getSquare(state, target)?.terrain === 'farmhouse' && unit.type !== 'infantry') reason = 'Only musketeers can enter a farmhouse.';
   else if (!isNative(unit) && isEngaged(state, from, unit.owner) && isEngaged(state, target, unit.owner)) reason = 'Pinned by the enemy line: from red-hatched ground you can only withdraw to ground without hatching.';
   return { title: 'Movement blocked', summary: reason, reasons: [reason, 'Green highlights show legal destinations. Tap the selected regiment again to deselect it.'], tags: [] };
@@ -127,6 +131,14 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       return `${unitName(unit)}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}${result.cornered?.includes(d.unitId) ? '; cornered with no room to fall back' : ''}`;
     });
     return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
+  }
+  const card = !before.cards?.played ? playedCard(after) : null;
+  if (card) {
+    const { id, at } = after.cards!.played!;
+    const target = id ? after.grid.flat().find(sq => sq.units.some(u => u.id === id)) : undefined;
+    const unit = target?.units.find(u => u.id === id);
+    const on = unit ? ` on ${unitName(unit)} at ${coordinate(target!.position)}` : at ? ` at ${coordinate(at)}` : '';
+    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} played ${CARDS[card].name}${on}`, details: `${CARDS[card].text} No attack orders spent.` };
   }
   const formed = after.grid.flat().find(sq => sq.units.some(u => u.square && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.square))));
   if (formed && after.actionPoints < before.actionPoints) return { turn: before.turnNumber, player: before.currentPlayer,
