@@ -103,7 +103,7 @@ export function battleStateLabel(battle: RankedBattle): string {
 
 /** How a rated battle ended, from this player's side. */
 export function resultHeadline(result: Pick<RankedResult, 'won' | 'reason'>): string {
-  if (result.reason === 'resign') return result.won ? 'Won by resignation' : 'Resigned';
+  if (result.reason === 'resign') return result.won ? 'Won by concession' : 'Conceded';
   if (result.reason === 'timeout') return result.won ? 'Won on time' : 'Lost on time';
   return result.won ? 'Victory' : 'Defeat';
 }

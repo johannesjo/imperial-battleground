@@ -179,6 +179,6 @@ test('horde training and elite experience affect forecasts and resolved damage f
     const forecast = forecastAttack(state, from, target);
     expect(forecast.damagePoints).toBe(forecastAttack(basic, from, target).damagePoints + 24);
     expect(forecast.unitDamage).toEqual(attackSquare(state, from, target).attackResult.unitDamage);
-    expect(forecast.pools[0]!.modifiers).toContain('Horde rank & upgrades +12');
+    expect(forecast.pools[0]!.modifiers).toContain('rank & upgrades +12');
   }
 });

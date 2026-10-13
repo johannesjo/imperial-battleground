@@ -27,7 +27,6 @@ function resize() {
 }
 
 export function setupView() {
-  window.addEventListener('resize', resize);
   resize();
   rc = createRenderContext(canvas, state.phase === 'deployment');
   // Recreate render context on resize

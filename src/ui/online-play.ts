@@ -18,7 +18,7 @@ import type { RankedBattleView } from '../ranked';
 import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from '../ranked-view';
 import type { RankedViewState } from '../ranked-view';
 import { activeAnimation, animationEnd, beginAnimation, clearOrders, clearSelection, computeSquarePreviews, handOverTurn, recording, recordingFailed, returnToMenu, setOpeningState, setState, startBattle, state } from '../battle-controller';
-import { battleSound, setPlayMode } from './menus';
+import { backLabel, battleSound, setPlayMode } from './menus';
 import { setFeedback } from './command-panel';
 import { clearHordeRun, closeCamp } from './horde-camp';
 import { closeCampaignMap, dropCampaign } from './campaign-map';
@@ -57,6 +57,21 @@ const inviteButton = document.getElementById('online-invite') as HTMLButtonEleme
 const leaveButton = document.getElementById('online-leave') as HTMLButtonElement;
 const onlineDialog = document.getElementById('online-dialog') as HTMLDialogElement;
 const stopSearchButton = document.getElementById('online-cancel') as HTMLButtonElement;
+/** The online request in flight, if any. Cancelling its dialog drops the reply, so a slow server can never pull the
+ *  player into a battle after they moved on to something else. */
+let onlineRequest = 0, requestPending = false;
+function beginRequest(title: string, text: string): number {
+  showOnlineDialog(title, text);
+  document.getElementById('online-close')!.textContent = 'Cancel';
+  requestPending = true;
+  return ++onlineRequest;
+}
+/** Whether the reply to `token` still counts; it ends the request either way. */
+function requestCurrent(token: number): boolean {
+  if (token !== onlineRequest) return false;
+  requestPending = false;
+  return true;
+}
 
 export function setupOnline() {
   // Created before any online code can run, since leaving a ranked battle refreshes its count.
@@ -81,6 +96,7 @@ export function setupOnline() {
     if (status === 'abandoned') exitOnline();
   };
   document.getElementById('online-close')!.onclick = () => onlineDialog.close();
+  onlineDialog.addEventListener('close', () => { if (requestPending) { requestPending = false; onlineRequest++; } });
   document.getElementById('online-copy')!.onclick = async () => {
     const input = document.getElementById('online-link') as HTMLInputElement;
     try { await navigator.clipboard.writeText(input.value); document.getElementById('online-copy')!.textContent = 'Copied'; }
@@ -134,6 +150,8 @@ function showOnlineDialog(title: string, text: string, link?: string) {
   (document.getElementById('online-link') as HTMLInputElement).value = link ?? '';
   document.getElementById('online-share')!.hidden = !link || !navigator.share;
   stopSearchButton.hidden = true;
+  document.getElementById('online-close')!.textContent = backLabel();
+  document.getElementById('online-copy')!.textContent = 'Copy';
   if (!onlineDialog.open) onlineDialog.showModal();
   document.getElementById('online-title')!.focus({ preventScroll: true });
 }
@@ -159,6 +177,13 @@ function exitOnline() {
   leaveOnline();
   returnToMenu(); draw();
 }
+/** Leaves the online battle on screen for the menu once the player confirms. The battle itself stays open to return to. */
+export function leaveOnlineBattle() {
+  if (!online) return;
+  const question = online.pending ? 'Your last orders have not reached the server yet. Leave anyway?'
+    : online.match.ranked ? 'Leave this battle? It stays open: return to it from Ranked.' : 'Leave this battle? It stays open, and you can return with the same link.';
+  if (window.confirm(question)) exitOnline();
+}
 
 export function onlineWaitFeedback(): Feedback | null {
   if (!online) return null;
@@ -182,11 +207,12 @@ function setOnlineError(message: string | null) {
 }
 
 export async function hostOnline(scenario: number) {
-  showOnlineDialog('Raising the battle…', 'Creating an online battle.');
+  const token = beginRequest('Raising the battle…', 'Creating an online battle.');
   const initial = createDeploymentState(SCENARIOS[scenario]!);
   let match: MatchRecord | null;
   try { match = await createMatch(scenario, initial); }
-  catch (error) { showOnlineDialog('Could not create the battle', error instanceof Error ? error.message : 'Try again.'); return; }
+  catch (error) { if (requestCurrent(token)) showOnlineDialog('Could not create the battle', error instanceof Error ? error.message : 'Try again.'); return; }
+  if (!requestCurrent(token)) return;
   if (!match) { showOnlineDialog('Could not create the battle', 'Online play is unavailable right now. Check your connection and try again.'); return; }
   enterOnline(match, 1);
   showInvite();
@@ -194,19 +220,21 @@ export async function hostOnline(scenario: number) {
 
 /** Ranked random matchmaking: joins a waiting player's battle, or opens one that waits for the next searcher. */
 async function matchmakeRanked() {
-  showOnlineDialog('Finding an opponent…', 'Looking for a commander who is waiting for a ranked battle.');
+  const token = beginRequest('Finding an opponent…', 'Looking for a commander who is waiting for a ranked battle.');
   let id: string;
   try { id = (await rankedRequest<{ match: { id: string } }>('matchmake')).match.id; }
-  catch (error) { showOnlineDialog('Could not find an opponent', error instanceof Error ? error.message : 'Try again.'); return; }
+  catch (error) { if (requestCurrent(token)) showOnlineDialog('Could not find an opponent', error instanceof Error ? error.message : 'Try again.'); return; }
+  if (!requestCurrent(token)) return; // The battle stays listed under Ranked.
   await joinOnline(id, true);
   if (online?.id === id && !online.match.guestPlayer) showInvite();
 }
 
 async function joinOnline(id: string, ranked = false) {
-  showOnlineDialog('Joining battle…', 'Connecting to the battlefield.');
+  const token = beginRequest('Joining battle…', 'Connecting to the battlefield.');
   let result: Awaited<ReturnType<typeof openMatch>>;
   try { result = await openMatch(id, ranked); }
-  catch (error) { showOnlineDialog('Could not join', error instanceof Error ? error.message : 'Try again.'); return; }
+  catch (error) { if (requestCurrent(token)) showOnlineDialog('Could not join', error instanceof Error ? error.message : 'Try again.'); return; }
+  if (!requestCurrent(token)) return;
   if ('error' in result) { setMatchInUrl(null); showOnlineDialog('Could not join', result.error); return; }
   // Checked first: other rules may also mean other scenario armies. The referee voids such ranked battles.
   const mismatch = rulesMismatch(result.match.initialState.rules ?? 1);
@@ -301,7 +329,7 @@ function applyMatchStatus(session: OnlineSession, snapshot: MatchSnapshot): bool
 /** The resignation/timeout dialog text. Ranked battles name the exact outcome once it is rated. */
 function showResultText(session: OnlineSession, winner: Player) {
   const { match, ranked } = session;
-  let text = `${armyName(winner)} wins by resignation or timeout.`;
+  let text = `${armyName(winner)} wins: the other side conceded or ran out of time.`;
   if (ranked.view?.result) text = `${rankedBattleNote(ranked.view).text}.`;
   else if (match.ranked) text += !rankedViewSettled(ranked, match) ? ' Updating your Elo…' : ' Open Ranked from the menu to see your new rating.';
   ranked.resultText = text;

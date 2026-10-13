@@ -167,6 +167,8 @@ export function syncTutorial() {
   document.getElementById('start-tutorial')!.classList.toggle('suggested', !tutorialSeen());
   // Mid-battle the tutorial would abandon the battle, so How to play only offers it from the menu.
   document.getElementById('help-tutorial-row')!.hidden = state.phase !== 'scenario-select' && !tutorial;
+  // Inside a drill the button starts over from the first one.
+  document.getElementById('help-tutorial')!.textContent = tutorial ? 'Restart tutorial' : 'Start tutorial';
   updateCoach();
 }
 
