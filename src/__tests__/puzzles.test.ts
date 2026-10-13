@@ -60,6 +60,14 @@ describe('puzzles', () => {
     expect(hint.units).toEqual([first!.type === 'move' ? first!.id : '']);
   });
 
+  test('hints tell apart regiments of one kind sharing a tile', () => {
+    let state = puzzleField(PUZZLES.find(p => p.id === 'pincer')!);
+    const [ride, assault] = solvePuzzle(state)!;
+    state = applyPuzzleStep(state, ride!);
+    // A3 holds a 3-figure and a 1-figure squadron; only the stronger one joins.
+    expect(puzzleGuidance(view(state, [assault!])).text).toBe('Hint: attack A2 with your cavalry on B2 and 3-figure cavalry on A3.');
+  });
+
   test('a puzzle is done once Blue has won', () => {
     const lesson = PUZZLE_LESSONS[0]!;
     let state = lesson.setup();

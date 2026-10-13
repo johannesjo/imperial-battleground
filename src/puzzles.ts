@@ -2,19 +2,16 @@
 // Puzzles: fixed positions Blue must win in a single turn, by taking the red flag or destroying
 // Red's whole army. Combat is exact, so every puzzle has a provable answer; the solver below finds it,
 // checks each puzzle in the tests, and gives the player hints.
-import type { GameState, Position, Square, Unit, UnitType } from './types';
+import type { GameState, Position, Unit } from './types';
 import { attackSquare, checkWinCondition, moveUnit } from './actions';
 import { stateFingerprint } from './commands';
 import { getValidAttacks, getValidMoves } from './rules';
-import { drillField, type Guidance, type TutorialLesson, type TutorialView } from './tutorial';
+import { drillField, list, name, NAMES, type Guidance, type Placement, type Terrain, type TutorialLesson, type TutorialView } from './tutorial';
 
 /** One order in a puzzle's answer: a regiment marching, or an assault by the given regiments. */
 export type PuzzleStep =
   | { readonly type: 'move'; readonly id: string; readonly from: Position; readonly to: Position }
   | { readonly type: 'attack'; readonly ids: readonly string[]; readonly target: Position };
-
-type Placement = readonly [type: UnitType, owner: 1 | 2, level: number, square: string];
-type Terrain = NonNullable<Square['terrain']>;
 
 export interface Puzzle {
   readonly id: string;
@@ -100,7 +97,7 @@ export const PUZZLES: readonly Puzzle[] = [
     units: [['cavalry', 1, 3, 'A3'], ['cavalry', 1, 3, 'C2'], ['cavalry', 1, 1, 'A3'], ['cavalry', 2, 3, 'C4'], ['artillery', 2, 1, 'A4'], ['cavalry', 2, 3, 'A2'], ['cavalry', 2, 1, 'A2']] },
   { id: 'two-targets', title: 'Two Targets', tip: 'Two attack orders, two red regiments. Make each order count.',
     units: [['cavalry', 1, 2, 'C3'], ['cavalry', 1, 2, 'B3'], ['infantry', 1, 3, 'C1'], ['infantry', 1, 1, 'B2'], ['infantry', 2, 3, 'B4'], ['infantry', 2, 3, 'C2']] },
-  { id: 'breach', title: 'Into the Breach', tip: 'Victors may advance into the tile they cleared, even after attacking.',
+  { id: 'breach', title: 'Into the Breach', tip: 'Clear a tile, then send a fresh rider through it.',
     units: [['cavalry', 1, 3, 'A3'], ['infantry', 1, 2, 'C2'], ['cavalry', 1, 3, 'B2'], ['cavalry', 1, 1, 'B2'], ['cavalry', 2, 2, 'B3'], ['infantry', 2, 3, 'C3']],
     terrain: { C3: 'woods', C2: 'farmhouse' } },
   { id: 'surrounded', title: 'Surrounded', tip: 'Three sides beat two. Bring every rider you can.',
@@ -118,19 +115,20 @@ export const PUZZLES: readonly Puzzle[] = [
     units: [['cavalry', 1, 2, 'B2'], ['cavalry', 1, 3, 'A3'], ['infantry', 2, 3, 'A4'], ['artillery', 2, 1, 'B4'], ['cavalry', 2, 1, 'B4']] },
 ];
 
-const TROOPS: Record<UnitType, string> = { infantry: 'musketeers', cavalry: 'cavalry', artillery: 'guns', warriors: 'warriors' };
-const tileName = (p: Position) => `${String.fromCharCode(65 + p.col)}${p.row + 1}`;
-const list = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-
 function located(state: GameState, ids: readonly string[]): Array<{ unit: Unit; at: Position }> {
   return state.grid.flat().flatMap(sq => sq.units.filter(u => ids.includes(u.id)).map(unit => ({ unit, at: sq.position })));
 }
 
-/** "your guns on B1 and cavalry on B2": who the hint means, by troop and tile. */
+/** "your guns on A1 and 3-figure cavalry on B2": who the hint means. Figures tell regiments apart only where
+ *  the tile also holds one of the same kind that the hint leaves out. */
 function describe(state: GameState, ids: readonly string[]): string {
-  const tiles = new Map<string, Set<string>>();
-  for (const { unit, at } of located(state, ids)) tiles.set(tileName(at), (tiles.get(tileName(at)) ?? new Set()).add(TROOPS[unit.type]));
-  return `your ${list([...tiles].map(([at, troops]) => `${list([...troops])} on ${at}`))}`;
+  const groups = new Map<string, string[]>();
+  for (const { unit, at } of located(state, ids)) {
+    const twin = state.grid[at.row]![at.col]!.units.some(u => u.type === unit.type && u.owner === unit.owner && !ids.includes(u.id));
+    const troops = `${twin ? `${unit.level}-figure ` : ''}${NAMES[unit.type]}`;
+    groups.set(troops, [...groups.get(troops) ?? [], name(at)]);
+  }
+  return `your ${list([...groups].map(([troops, tiles]) => `${troops} on ${list(tiles)}`))}`;
 }
 
 export const PUZZLE_GOAL = 'Win this turn: take the flag on B4, or destroy every red regiment.';
@@ -141,8 +139,8 @@ export function puzzleGuidance(view: TutorialView): Guidance {
   if (hint === null) return { text: 'No win from here. Tap Retry to start over.', control: 'restart' };
   const step = hint?.[0];
   if (!step) return { text: PUZZLE_GOAL };
-  if (step.type === 'move') return { text: `Hint: move ${describe(state, [step.id])} to ${tileName(step.to)}.`, units: [step.id], tiles: [step.to] };
-  return { text: `Hint: attack ${tileName(step.target)} with ${describe(state, step.ids)}.`, units: [...step.ids], tiles: [step.target] };
+  if (step.type === 'move') return { text: `Hint: move ${describe(state, [step.id])} to ${name(step.to)}.`, units: [step.id], tiles: [step.to] };
+  return { text: `Hint: attack ${name(step.target)} with ${describe(state, step.ids)}.`, units: [...step.ids], tiles: [step.target] };
 }
 
 /** The puzzles as coach lessons: no step-by-step guidance, only the goal and hints on request. */

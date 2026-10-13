@@ -29,7 +29,7 @@ import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, setting
 import { closeCommands, closeOptions, setFeedback } from './ui/command-panel';
 import { campOpen, clearHordeRun, dailyDay, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
-import { dropTutorial, exitTutorial, heldBack, lessonDecided, lessonTurnEnded, noteTutorialAttack, tutorial, tutorialHold } from './ui/tutorial-coach';
+import { dropTutorial, exitTutorial, heldBack, inPuzzles, lessonDecided, lessonTurnEnded, noteTutorialAttack, tutorial, tutorialHold } from './ui/tutorial-coach';
 import { hostOnline, leaveOnline, online, onlineWaitFeedback, resignOnline, sealFormation, sendOnlineTurn } from './ui/online-play';
 import { draw, needsAnimation, rc, startAnimLoop } from './ui/view';
 
@@ -746,7 +746,8 @@ export function narrateAnimation() {
 }
 /** The local player has spent every attack order, or no regiment can do anything more. */
 export function endTurnSuggested(): boolean {
-  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen()) return false;
+  // In a puzzle ending the turn gives up, often just before the winning march: never urge it.
+  if (state.phase !== 'playing' || activeAnimation || inputLocked() || modeDialogOpen() || inPuzzles()) return false;
   return state.actionPoints <= 0 || !regimentEntries().some(entry => availableOrders(entry).length);
 }
 let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null = null;

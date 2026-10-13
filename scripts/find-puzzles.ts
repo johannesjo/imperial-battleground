@@ -1,5 +1,5 @@
 // Searches random positions for one-turn puzzles: solvable, not obvious, and missed by the computer.
-// Usage: bun scripts/find-puzzles.ts [count] [seed]
+// Usage: bun scripts/find-puzzles.ts [count] [seed] [seconds]
 import { computerStep } from '../src/ai';
 import { checkWinCondition } from '../src/actions';
 import { applyPuzzleStep, puzzleField, puzzleSteps, solvePuzzle, type Puzzle } from '../src/puzzles';
@@ -54,7 +54,7 @@ let found = 0;
 const shapes = new Set<string>();
 const stats = { tried: 0, solvable: 0, long: 0, narrow: 0, ai: 0 };
 const deadline = Date.now() + Number(process.argv[4] ?? 120) * 1000;
-for (; found < want && Date.now() < deadline;) {
+while (found < want && Date.now() < deadline) {
   stats.tried++;
   const puzzle = randomPuzzle();
   const shape = JSON.stringify([puzzle.units, puzzle.terrain]);
