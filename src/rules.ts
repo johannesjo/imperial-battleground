@@ -3,7 +3,6 @@ import type { GameState, Position, Unit, Player } from './types';
 import { GRID_COLS, GRID_ROWS, MAX_UNITS_PER_SQUARE } from './types';
 import { getSquare, getHomeRow } from './game-state';
 import { isNative } from './combat';
-import { feinting, forcedMarch } from './cards';
 
 function isInBounds(pos: Position): boolean {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
@@ -27,6 +26,11 @@ const ORTHOGONAL: readonly Position[] = [
   { col: -1, row: 0 },
   { col: 1, row: 0 },
 ];
+
+/** Command Cards: the musketeers on a Forced March this turn may move two tiles. */
+export const forcedMarch = (state: GameState, unit: Unit) => state.cards?.march === unit.id && unit.type === 'infantry';
+/** Command Cards: the regiment on a Feint may still move after attacking this turn. */
+export const feinting = (state: GameState, unit: Unit) => state.cards?.feint === unit.id && !unit.hasMoved;
 
 /** Returns all valid positions a unit can move to from its current position */
 export function getValidMoves(state: GameState, unit: Unit, from: Position): Position[] {

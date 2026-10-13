@@ -140,13 +140,13 @@ function closingCard(state: GameState): GameState | null {
     const sq = state.grid.flat().find(s => s.units.some(u => u.id === feint && u.owner === state.currentPlayer));
     const unit = sq?.units.find(u => u.id === feint);
     if (!sq || !unit || unit.hasMoved) return null;
-    let best: { gain: number; moved: GameState } | null = null;
+    let escape: { gain: number; moved: GameState } | null = null;
     for (const to of getValidMoves(state, unit, sq.position)) {
       const moved = moveUnit(state, unit.id, sq.position, to);
       const gain = checkWinCondition(moved) === state.currentPlayer ? 1000 : before - replyRisk(moved);
-      if (gain >= CARD_THRESHOLD && (!best || gain > best.gain + 0.01)) best = { gain, moved };
+      if (gain >= CARD_THRESHOLD && (!escape || gain > escape.gain + 0.01)) escape = { gain, moved };
     }
-    return best?.moved ?? null;
+    return escape?.moved ?? null;
   }
   if (before >= 500) return null; // A lost flag isn't saved by cover.
   let best: { gain: number; play: GameState } | null = null;

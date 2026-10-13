@@ -92,10 +92,8 @@ export function dugIn(state: GameState, pos: Position): boolean {
     && !!getSquare(state, pos)?.units.some(u => u.owner === dug.player);
 }
 
-/** The musketeers on a Forced March this turn may move two tiles. */
-export const forcedMarch = (state: GameState, unit: Unit) => state.cards?.march === unit.id && unit.type === 'infantry';
-/** The regiment that may still move after attacking this turn. */
-export const feinting = (state: GameState, unit: Unit) => state.cards?.feint === unit.id && !unit.hasMoved;
+// Card effects on movement live with the movement rules, which this module builds on.
+export { feinting, forcedMarch } from './rules';
 
 function ownUnits(state: GameState): Array<{ unit: Unit; position: Position }> {
   return state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(unit => ({ unit, position: sq.position })));
