@@ -7,6 +7,8 @@ import { timeAgo } from '../ranked';
 import { SCENARIOS } from '../types';
 import { chooseMap } from './menus';
 
+const LOAD_TIMEOUT_MS = 15_000;
+
 export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
   const dialog = document.getElementById('battles-dialog') as HTMLDialogElement;
   const list = document.getElementById('my-battles')!;
@@ -17,6 +19,7 @@ export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
   let battles: MyBattle[] = [];
   // Bumped by each load, so a slow answer can't repaint over a newer one.
   let generation = 0;
+  let latest: Promise<boolean> = Promise.resolve(true);
 
   function show() {
     const waiting = battles.filter(battle => battle.state === 'your_turn').length;
@@ -49,15 +52,20 @@ export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
     return item;
   }
 
-  /** Reloads the list; returns false when it could not be read. */
-  async function check(): Promise<boolean> {
+  /** Reloads the list; resolves false when it could not be read. A load overtaken by a newer one answers with the newer one's result. */
+  function check(): Promise<boolean> {
     const started = ++generation;
-    const loaded = await loadMyBattles();
-    if (started !== generation) return true;
-    if (!loaded) return false;
-    battles = loaded;
-    show();
-    return true;
+    // A stalled mobile connection must not leave "Checking…" up for good.
+    const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), LOAD_TIMEOUT_MS));
+    const run = Promise.race([loadMyBattles(), timeout]).then(loaded => {
+      if (started !== generation) return latest;
+      if (!loaded) return false;
+      battles = loaded;
+      show();
+      return true;
+    });
+    latest = run;
+    return run;
   }
 
   async function open() {

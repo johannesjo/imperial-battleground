@@ -10,7 +10,7 @@ import { SCENARIOS } from '../types';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from '../online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from '../online-core';
 import type { MatchStatus, TurnRecord } from '../online-core';
-import { commitDeployment, createMatch, finishMatch, forgetFormation, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from '../online-match';
+import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattleEnded, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from '../online-match';
 import type { MatchRecord, MatchSnapshot } from '../online-match';
 import { setupRankedMenu } from '../ranked-ui';
 import { setupMyBattles } from './my-battles';
@@ -271,7 +271,10 @@ export function leaveOnline() {
   if (!online) return;
   online.stop();
   if (online.match.ranked) void rankedMenu.check(); else void myBattles.check();
-  if (online.phase === 'over' || ['host_won', 'guest_won', 'abandoned'].includes(online.match.status)) forgetFormation(online.id);
+  if (online.phase === 'over' || ['host_won', 'guest_won', 'abandoned'].includes(online.match.status)) {
+    forgetFormation(online.id);
+    if (!online.match.ranked) markBattleEnded(online.id);
+  }
   online = null;
   setMatchInUrl(null);
   inviteButton.hidden = true;

@@ -121,19 +121,44 @@ export async function finishMatch(id: string, status: MatchStatus, ranked = fals
 export async function loadMyBattles(): Promise<MyBattle[] | null> {
   const client = getSupabaseClient();
   let uid: string | undefined;
-  try { uid = (await client.auth.getSession()).data.session?.user.id; } catch { return null; }
+  try {
+    // Not always local: an expired token is refreshed over the network, and offline that fails with an error
+    // while the session is kept. That is "unknown", not "no battles".
+    const { data, error } = await client.auth.getSession();
+    if (error) return null;
+    uid = data.session?.user.id;
+  } catch { return null; }
   if (!uid) return [];
   // Row-level security already limits reads to the player's own seats.
   const matches = await withRetry(() => client.from('ib_matches')
     .select('id, host_player, guest_player, scenario, status, turn_count, last_move_at')
     .eq('ranked', false).in('status', ['open', 'active']).order('last_move_at', { ascending: false }).limit(50)).catch(() => null);
   if (!matches || matches.error || !matches.data) return null;
-  const rows = matches.data as MatchListRow[];
+  const ended = endedBattles();
+  const all = matches.data as MatchListRow[], rows = all.filter(row => !ended.includes(row.id));
+  // Once the server lists a battle as over, there is nothing left to hide.
+  const stillOpen = ended.filter(id => all.some(row => row.id === id));
+  if (stillOpen.length !== ended.length) saveEndedBattles(stillOpen);
   if (!rows.length) return [];
   const deployments = await withRetry(() => client.from('ib_deployments').select('match_id, seat, revealed_at')
     .in('match_id', rows.map(row => row.id))).catch(() => null);
   if (!deployments || deployments.error || !deployments.data) return null;
   return sortMyBattles(rows.flatMap(row => myBattle(row, deployments.data as DeploymentListRow[], uid) ?? []));
+}
+
+// A battle won by its last logged turn stays active until the loser's client confirms it. This device saw it
+// end, so it leaves the list here rather than wait on the loser.
+const ENDED_KEY = 'ib-ended-battles';
+function endedBattles(): string[] {
+  try { const ids: unknown = JSON.parse(localStorage.getItem(ENDED_KEY) ?? '[]'); return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []; }
+  catch { return []; }
+}
+function saveEndedBattles(ids: string[]): void {
+  try { if (ids.length) localStorage.setItem(ENDED_KEY, JSON.stringify(ids.slice(-50))); else localStorage.removeItem(ENDED_KEY); } catch { /* listed until the server catches up */ }
+}
+export function markBattleEnded(id: string): void {
+  const ids = endedBattles();
+  if (!ids.includes(id)) saveEndedBattles([...ids, id]);
 }
 
 // --- deployment commit–reveal ----------------------------------------------------------------

@@ -53,8 +53,8 @@ the select policies already limit rows to the player's own seats, so no
 migration is needed. It never signs in, so a player who has never gone online
 sees none. Whose move it is comes from `turn_count` and the deployment rows
 (`src/online-battles.ts`). A battle won by the last logged turn stays `active`
-until the loser's client confirms it, so the winner may see it as "Opponent's
-turn" until then. The list belongs to this device's anonymous session; another
+until the loser's client confirms it; the device that saw it end hides it
+(`ib-ended-battles` in `localStorage`) until the server lists it as over. The list belongs to this device's anonymous session; another
 device or browser is another player.
 
 `continue` (the pass-and-play handoff screen) is never logged: online
