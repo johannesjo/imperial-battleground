@@ -155,3 +155,46 @@ test('rules dialog', async ({ page }) => {
   await expectUnobstructed(help.locator('h2').first());
   await expectUnobstructed(page.locator('#close-help'));
 });
+
+test('command cards', async ({ page }) => {
+  await openGame(page);
+  await page.getByRole('button', { name: /^Solo/ }).tap();
+  await settle(page, 1000);
+  const toggle = page.locator('#command-cards');
+  await toggle.scrollIntoViewIfNeeded();
+  await expectUnobstructed(toggle);
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await tapMap(page, 0);
+  await tapBoardButton(page, 'quickFormation');
+  await tapBoardButton(page, 'endTurn'); // Ready
+  await settle(page, 8000);
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.cards?.drawn}`)).toBe('playing:1:0');
+  const cards = page.locator('#card-strip .command-card');
+  await expect(cards).toHaveCount(3);
+  await expectScreen(page, 'command-cards');
+  for (const card of await cards.all()) await expectUnobstructed(card);
+  // The hand never covers the board: the end-turn button and Blue's regiments stay tappable.
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+  for (const type of ['infantry', 'cavalry', 'artillery']) {
+    const own = await find(page, 1, type);
+    if (own) await expectBoardTargetClear(page, { type: 'grid', col: own[0], row: own[1], unitIndex: own[2] });
+  }
+  // A card that needs a target marks where it can go and explains itself.
+  const targeted = await page.evaluate(() => [...document.querySelectorAll('#card-strip .command-card')]
+    .findIndex(b => /Forced March|Dig In|Feint/.test(b.textContent ?? '') && b.getAttribute('aria-disabled') !== 'true'));
+  expect(targeted).toBeGreaterThanOrEqual(0);
+  await cards.nth(targeted).tap();
+  await settle(page, 500);
+  await expect(cards.nth(targeted)).toHaveAttribute('aria-pressed', 'true');
+  await expectScreen(page, 'command-card-target');
+  await expectUnobstructed(cards.nth(targeted));
+  // Tapping a marked regiment plays it; the hand shows the card as played and the others stay for later turns.
+  const marked = await battle(page, s => { for (const sq of s.grid.flat()) { const i = sq.units.findIndex((u: { owner: number; hasMoved: boolean }) => u.owner === 1 && !u.hasMoved);
+    if (i >= 0) return [sq.position.col, sq.position.row, i]; } return null; });
+  await tapTile(page, marked![0], marked![1], marked![2]);
+  await settle(page, 1500);
+  expect(await battle(page, s => s.cards.played?.slot)).toBe(targeted);
+  await expect(cards.nth(targeted)).toContainText('Played');
+  await expectScreen(page, 'command-card-played');
+});

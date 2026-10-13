@@ -8,6 +8,8 @@ import { createDeploymentState, quickDeployment, readyDeployment } from '../depl
 import { createInitialState, createUnit } from '../game-state';
 import { isFairInitialState, playTurn } from '../online-core';
 import { getValidAttacks, getValidMoves } from '../rules';
+import { battleEvent, selectionFeedback } from '../feedback';
+import { randomTerrain, withTerrain } from '../terrain';
 import { SCENARIOS, WOODS_COVER } from '../types';
 import type { GameState, GridRow, Unit } from '../types';
 
@@ -198,6 +200,28 @@ describe('card effects', () => {
     expect(state.actionPoints).toBe(1);
     expect(attackSquare(state, [{ col: 1, row: 0 }], { col: 1, row: 2 }).attackResult.attackerIds).toEqual([guns.id]);
     expect(confirmHandoff(endTurn(state)).actionPoints).toBe(2);
+  });
+});
+
+describe('presentation', () => {
+  test('the deck survives a local battle start: varied ground, then both deployments', () => {
+    const ground = withTerrain(createDeploymentState(SCENARIOS[1]!), randomTerrain({ symmetric: true }));
+    let state = withCards(ground, SEED);
+    state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
+    state = confirmHandoff(readyDeployment(quickDeployment({ ...state, phase: 'deployment', currentPlayer: 1 })));
+    expect(state.phase).toBe('playing');
+    expect(state.cards).toEqual({ seed: SEED, drawn: 0 });
+  });
+
+  test('the battle log names the card and its target; a selected regiment says what its card allows', () => {
+    const line = unit('infantry', 1, 3), foe = unit('infantry', 2, 3);
+    const state = holding(field([[0, 0, line], [2, 3, foe]]), 'march');
+    const marched = playCard(state, 0, { id: line.id });
+    expect(battleEvent(state, marched).action).toBe('Blue army played Forced March on Musketeers at A1');
+    expect(selectionFeedback(marched, [line], [{ col: 0, row: 0 }]).summary).toStartWith('Forced March: may move two tiles.');
+    expect(selectionFeedback(state, [line], [{ col: 0, row: 0 }]).summary).not.toContain('Forced March');
+    const dug = playCard(holding(state, 'dig-in'), 0, { at: { col: 0, row: 0 } });
+    expect(battleEvent(holding(state, 'dig-in'), dug).action).toBe('Blue army played Dig In at A1');
   });
 });
 

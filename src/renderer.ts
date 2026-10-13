@@ -400,6 +400,7 @@ function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePrevi
     const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
       : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? `Cover −${FARMHOUSE_COVER} dmg`
+      : preview.terrainNotes?.some(n => n.startsWith('Dug in')) ? `Dug in −${WOODS_COVER} dmg`
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
     if (note && !planned) lines.push(note);
@@ -694,6 +695,16 @@ function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean)
       const w = ctx.measureText(label).width;
       ctx.fillStyle = '#17251ecc'; ctx.fillRect(right.x - w - 8, right.y + 3, w + 5, 13);
       ctx.fillStyle = '#f0e3b7'; ctx.fillText(label, right.x - 5, right.y + 5);
+    }
+    // A Dig In card's cover lasts through the enemy's turn; woods and farmhouses already give as much.
+    const dug = state.cards?.dugIn;
+    if (dug && dug.at.col === square.position.col && dug.at.row === square.position.row && square.units.some(u => u.owner === dug.player)
+        && square.terrain !== 'woods' && square.terrain !== 'farmhouse') {
+      const label = `DUG IN −${WOODS_COVER}`, top = right.y + (square.terrain === 'hill' ? 19 : 3);
+      ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
+      const w = ctx.measureText(label).width;
+      ctx.fillStyle = dug.player === 1 ? '#1d3550e6' : '#4a1f1ce6'; ctx.fillRect(right.x - w - 8, top, w + 5, 13);
+      ctx.fillStyle = '#f0e3b7'; ctx.fillText(label, right.x - 5, top + 2);
     }
   }
   ctx.restore();

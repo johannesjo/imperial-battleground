@@ -9,13 +9,13 @@ function memoryStorage() {
 describe('pacing settings', () => {
   test('are off until the player opts in', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toEqual({ quickBattles: false, autoEndTurn: false, difficulty: 'veteran' });
+    expect(DEFAULT_SETTINGS).toEqual({ quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false });
   });
 
   test('round-trip through storage', () => {
     const storage = memoryStorage();
-    saveSettings({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal' }, storage);
-    expect(loadSettings(storage)).toEqual({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal' });
+    saveSettings({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal', commandCards: true }, storage);
+    expect(loadSettings(storage)).toEqual({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal', commandCards: true });
   });
 
   test('keep the solo opponent from older saves and reject unknown levels', () => {

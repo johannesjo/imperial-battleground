@@ -15,7 +15,8 @@ import { armyTotals, flagExposed } from '../battle-summary';
 import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank } from '../horde';
 import { CAMPAIGN_BATTLES, campaignComplete } from '../campaign';
 import { assaultVerb } from '../types';
-import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
+import { CARDS, cardUnavailable, hand } from '../cards';
+import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, cardSlot, chooseCard, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
 import { backLabel } from './menus';
 import { horde, hordeSaved } from './horde-camp';
 import { campaign, campaignSaved } from './campaign-map';
@@ -39,6 +40,8 @@ const optionsToggle = document.getElementById('toggle-options')!;
 const speedButton = document.getElementById('speed') as HTMLButtonElement;
 export const undoButton = document.getElementById('undo') as HTMLButtonElement;
 const nextButton = document.getElementById('next-ready') as HTMLButtonElement;
+const cardStrip = document.getElementById('card-strip')!;
+const cardButtons = [...cardStrip.querySelectorAll<HTMLButtonElement>('.command-card')];
 const UNDO_ICON = undoButton.querySelector('path')!.getAttribute('d')!;
 const UNDO_SHIFT = undoButton.querySelector('path')!.getAttribute('transform')!;
 const CANCEL_ICON = 'M7 7l10 10M17 7 7 17';
@@ -176,8 +179,34 @@ function primaryAction(): PrimaryAction | null {
   return null;
 }
 
+/** The Command Cards hand: below the board on portrait phones, in the command panel elsewhere. Its room is
+ *  kept for the whole battle, so the board does not jump between turns. */
+function syncCardStrip() {
+  cardStrip.hidden = !state.cards || !!tutorial || state.phase === 'scenario-select';
+  if (cardStrip.hidden) return;
+  const stage = document.getElementById('stage')!;
+  if (rc.mobile && !landscapePhone.matches) { if (cardStrip.previousElementSibling !== stage) stage.after(cardStrip); }
+  else if (cardStrip.parentElement !== commandPanel) tags.after(cardStrip);
+  cardStrip.classList.toggle('waiting', state.phase !== 'playing');
+  const cards = hand(state), played = state.cards?.played?.slot;
+  cardButtons.forEach((button, slot) => {
+    const card = cards[slot]!, info = CARDS[card];
+    const [name, short] = [button.querySelector('strong')!, button.querySelector('span')!];
+    if (name.textContent !== info.name) name.textContent = info.name;
+    const note = played === slot ? '✓ Played' : info.short;
+    if (short.textContent !== note) short.textContent = note;
+    button.classList.toggle('played', played === slot);
+    button.setAttribute('aria-pressed', String(cardSlot === slot));
+    button.setAttribute('aria-disabled', String(played !== slot && !!cardUnavailable(state, card)));
+    button.setAttribute('aria-label', `${info.name}: ${info.text}${played === slot ? ' Played this turn.' : ''}`);
+    button.title = info.text;
+    button.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing';
+  });
+}
+
 /** Keeps the battle controls (replay, speed, undo, main button, options) in step with the battle. */
 export function syncCommandBar() {
+  syncCardStrip();
   (document.getElementById('export-replay') as HTMLButtonElement).disabled = !recording.hasCommands || recordingFailed || savingReplay || !!tutorial;
   speedButton.hidden = state.phase === 'scenario-select' || state.phase === 'deployment';
   undoButton.hidden = rc.mobile ? state.phase !== 'playing' : speedButton.hidden;
@@ -246,6 +275,7 @@ export function setupCommandPanel() {
     if (plannedMove) handleAction({ type: 'selectGrid', ...plannedMove, unitIndex: -1 });
   };
   squareButton.onclick = orderFormSquare;
+  cardButtons.forEach((button, slot) => { button.onclick = () => chooseCard(slot); });
   cancelButton.onclick = cancelOrders;
 
   commandToggle.onclick = () => {

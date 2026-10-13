@@ -1,5 +1,5 @@
 import { forecastAttack } from './forecast';
-import { CARDS, playedCard } from './cards';
+import { CARDS, feinting, forcedMarch, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
@@ -63,7 +63,10 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
       : first.type === 'warriors' ? first.hasMoved ? 'Moved one tile: may still strike. +' + AMBUSH_POWER + ' per figure from woods, −' + OPEN_GROUND_PENALTY + ' from open ground.' : 'Strike from the woods: move up to 2, attack after moving 1. Never pinned by an enemy line.'
       : first.type === 'cavalry' ? first.hasMoved ? 'Moved one tile: charge +6 per rider if both tiles are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 and charge, or move 2 without attacking. Avoid square formations.'
       : `Pressure the line: ${canister(first) ? CANISTER_POWER : 6} / 20 / 6 damage per gun at 1 / 2 / 3 tiles. 40+ gun damage: survivors fall back after losing one figure.`) : '';
-  return { title, summary, reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
+  // Command Cards in play on this regiment come first: they change what it may still do.
+  const card = !reserve && first && units.length === 1 ? forcedMarch(state, first) && !first.hasMoved ? 'Forced March: may move two tiles. '
+    : feinting(state, first) && first.hasAttacked ? 'Feint: may still move after attacking. ' : '' : '';
+  return { title, summary: card + summary, reasons: card ? [card.trim(), ...reasons] : reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
 
 export function assaultFeedback(state: GameState, sources: Position[], target: Position, ids: string[]): Feedback {
