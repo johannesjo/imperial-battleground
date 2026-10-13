@@ -21,6 +21,8 @@ export const COLORS = {
   validAttackStroke: 'rgba(255, 100, 50, 0.6)',
   enemyControl: 'rgba(200, 60, 40, 0.14)',
   enemyControlHatch: 'rgba(240, 110, 80, 0.45)',
+  pinnedHatch: 'rgba(250, 120, 90, 0.7)',
+  pinnedOutline: 'rgba(255, 120, 90, 0.95)',
   reserve: '#15201a',
   text: '#e8dcc8',
   textMuted: '#acb5a4',
