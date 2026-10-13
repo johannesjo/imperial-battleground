@@ -54,6 +54,7 @@ export function syncMenus(): boolean {
   document.body.classList.toggle('choosing-modes', choosingMode);
   playMenu.hidden = !choosingMode;
   document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
+  document.getElementById('map-menu')!.dataset.mode = rankedMode ? 'ranked' : onlineMode ? 'online' : solo ? 'solo' : 'local';
   const hint = onlineMode ? 'Multiplayer · Choose a battle, then invite a friend' : solo ? 'Solo · Choose a battle' : 'Pass & Play · Choose a battle';
   const modeHint = document.getElementById('mode-hint')!;
   if (modeHint.textContent !== hint) modeHint.textContent = hint; // A live region: only changes are announced.
