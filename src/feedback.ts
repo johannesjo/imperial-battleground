@@ -1,4 +1,5 @@
 import { forecastAttack } from './forecast';
+import { CARDS, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
@@ -126,6 +127,14 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       return `${unitName(unit)}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}${result.cornered?.includes(d.unitId) ? '; cornered with no room to fall back' : ''}`;
     });
     return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
+  }
+  const card = !before.cards?.played ? playedCard(after) : null;
+  if (card) {
+    const { id, at } = after.cards!.played!;
+    const target = id ? after.grid.flat().find(sq => sq.units.some(u => u.id === id)) : undefined;
+    const unit = target?.units.find(u => u.id === id);
+    const on = unit ? ` on ${unitName(unit)} at ${coordinate(target!.position)}` : at ? ` at ${coordinate(at)}` : '';
+    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} played ${CARDS[card].name}${on}`, details: `${CARDS[card].text} No attack orders spent.` };
   }
   const formed = after.grid.flat().find(sq => sq.units.some(u => u.square && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.square))));
   if (formed && after.actionPoints < before.actionPoints) return { turn: before.turnNumber, player: before.currentPlayer,

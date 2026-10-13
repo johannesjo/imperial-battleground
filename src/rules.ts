@@ -3,6 +3,7 @@ import type { GameState, Position, Unit, Player } from './types';
 import { GRID_COLS, GRID_ROWS, MAX_UNITS_PER_SQUARE } from './types';
 import { getSquare, getHomeRow } from './game-state';
 import { isNative } from './combat';
+import { feinting, forcedMarch } from './cards';
 
 function isInBounds(pos: Position): boolean {
   return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
@@ -30,9 +31,20 @@ const ORTHOGONAL: readonly Position[] = [
 /** Returns all valid positions a unit can move to from its current position */
 export function getValidMoves(state: GameState, unit: Unit, from: Position): Position[] {
   if (unit.owner !== state.currentPlayer) return [];
+  const advance = unit.advance && canFitInSquare(state, unit.advance, unit) ? [unit.advance] : [];
+  // A Feint card lets a regiment that has attacked still make its move, or advance.
+  if (feinting(state, unit)) {
+    const moves = stepMoves(state, unit, from);
+    return [...moves, ...advance.filter(a => !moves.some(m => m.col === a.col && m.row === a.row))];
+  }
   // Victors may advance into the square they just cleared, even after attacking or charging.
-  if (unit.advance) return canFitInSquare(state, unit.advance, unit) ? [unit.advance] : [];
+  if (unit.advance) return advance;
   if (unit.hasMoved || unit.hasAttacked) return [];
+  return stepMoves(state, unit, from);
+}
+
+/** Where a regiment could march from `from` on its own move. */
+function stepMoves(state: GameState, unit: Unit, from: Position): Position[] {
 
   const moves: Position[] = [];
   const homeRow = getHomeRow(unit.owner);
@@ -51,8 +63,8 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
     return moves;
   }
 
-  // Infantry: 1 square orthogonal
-  if (unit.type === 'infantry') {
+  // Infantry: 1 square orthogonal, or two on a Forced March
+  if (unit.type === 'infantry' && !forcedMarch(state, unit)) {
     for (const dir of ORTHOGONAL) {
       const to: Position = { col: from.col + dir.col, row: from.row + dir.row };
       if (isInBounds(to) && canFitInSquare(state, to, unit) && allowed(to)) {
@@ -62,8 +74,8 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
     return moves;
   }
 
-  // Cavalry and warriors: up to 2 squares orthogonal, can change direction
-  if (isFast(unit)) {
+  // Cavalry and warriors (and marching musketeers): up to 2 squares orthogonal, can change direction
+  if (isFast(unit) || forcedMarch(state, unit)) {
     for (const dir of ORTHOGONAL) {
       const step1: Position = { col: from.col + dir.col, row: from.row + dir.row };
       if (isInBounds(step1) && canFitInSquare(state, step1, unit) && allowed(step1)) {

@@ -2,6 +2,8 @@ import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, prev
 import { remainingHealth } from './combat';
 import { getHomeRow, getReserve, getSquare } from './game-state';
 import { canDeploy, getValidMoves } from './rules';
+import { cardTargets, hand, playCard } from './cards';
+import type { CardId } from './cards';
 import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import type { AttackResult, GameState, GridRow, Position } from './types';
 
@@ -92,7 +94,96 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
   return planStep(state, AI_PROFILES[difficulty], random);
 }
 
-function planStep(state: GameState, profile: AIProfile, random?: () => number): { state: GameState; attackResult?: AttackResult } | null {
+/** Gains below this (in figures of damage or risk) don't justify spending a card. */
+const CARD_THRESHOLD = 0.4;
+
+/** Command Cards worth playing now, each with its gain in figures. Volley, Rally and Extra Orders pay off
+ *  in this turn's attacks; Forced March only when it takes the flag or saves our own. */
+function cardOptions(state: GameState, risk: (s: GameState) => number): Array<{ gain: number; play: GameState }> {
+  if (!state.cards || state.cards.played) return [];
+  const options: Array<{ gain: number; play: GameState }> = [];
+  const attack = strongestAttack(state);
+  let danger: number | null = null;
+  for (const [slot, card] of hand(state).entries()) {
+    for (const target of cardTargets(state, card)) {
+      const play = playCard(state, slot, target);
+      let gain = 0;
+      // A Volley is played just before the attack it strengthens; see volleyFirst.
+      if (card === 'rally') gain = strongestAttack(play) - attack;
+      // Saved for when the orders run out: the extra order then goes to the best attack left.
+      else if (card === 'orders' && state.actionPoints === 0) gain = strongestAttack(play);
+      else if (card === 'march') {
+        const sq = play.grid.flat().find(s => s.units.some(u => u.id === target.id))!;
+        const unit = sq.units.find(u => u.id === target.id)!;
+        for (const to of getValidMoves(play, unit, sq.position)) {
+          if (Math.abs(to.col - sq.position.col) + Math.abs(to.row - sq.position.row) < 2) continue;
+          const moved = moveUnit(play, unit.id, sq.position, to);
+          if (checkWinCondition(moved) === state.currentPlayer) gain = Math.max(gain, 100);
+          else if ((danger ??= risk(state)) >= 500 && risk(moved) < 500) gain = Math.max(gain, 20);
+        }
+      }
+      if (gain >= CARD_THRESHOLD) options.push({ gain, play });
+    }
+  }
+  return options;
+}
+
+/** At the end of the turn: Dig In where it most blunts the enemy's best reply, or Feint a regiment that
+ *  has attacked out of harm's way. Only played when it clearly lowers that reply. */
+function closingCard(state: GameState): GameState | null {
+  if (!state.cards) return null;
+  const feint = state.cards.feint;
+  if (state.cards.played && !feint) return null;
+  const before = replyRisk(state);
+  // A Feint already played: make its move now, to where the enemy's best reply is weakest.
+  if (feint) {
+    const sq = state.grid.flat().find(s => s.units.some(u => u.id === feint && u.owner === state.currentPlayer));
+    const unit = sq?.units.find(u => u.id === feint);
+    if (!sq || !unit || unit.hasMoved) return null;
+    let best: { gain: number; moved: GameState } | null = null;
+    for (const to of getValidMoves(state, unit, sq.position)) {
+      const moved = moveUnit(state, unit.id, sq.position, to);
+      const gain = checkWinCondition(moved) === state.currentPlayer ? 1000 : before - replyRisk(moved);
+      if (gain >= CARD_THRESHOLD && (!best || gain > best.gain + 0.01)) best = { gain, moved };
+    }
+    return best?.moved ?? null;
+  }
+  if (before >= 500) return null; // A lost flag isn't saved by cover.
+  let best: { gain: number; play: GameState } | null = null;
+  const consider = (gain: number, play: GameState) => { if (gain >= CARD_THRESHOLD && (!best || gain > best.gain + 0.01)) best = { gain, play }; };
+  for (const [slot, card] of hand(state).entries()) {
+    const kind: CardId = card;
+    if (kind === 'dig-in') for (const target of cardTargets(state, kind)) {
+      const play = playCard(state, slot, target);
+      consider(before - replyRisk(play), play);
+    }
+    if (kind === 'feint') for (const target of cardTargets(state, kind)) {
+      const sq = state.grid.flat().find(s => s.units.some(u => u.id === target.id))!;
+      if (!sq.units.find(u => u.id === target.id)!.hasAttacked) continue;
+      const play = playCard(state, slot, target);
+      const unit = getSquare(play, sq.position)!.units.find(u => u.id === target.id)!;
+      for (const to of getValidMoves(play, unit, sq.position)) {
+        const moved = moveUnit(play, unit.id, sq.position, to);
+        if (checkWinCondition(moved) === state.currentPlayer) return play;
+        consider(before - replyRisk(moved), play);
+      }
+    }
+  }
+  return (best as { play: GameState } | null)?.play ?? null;
+}
+
+/** A Volley in hand, played first if it adds enough to the chosen attack. */
+function volleyFirst(state: GameState, attack: { sources: Position[]; target: Position; ids?: string[] }): GameState | null {
+  if (!state.cards || state.cards.played) return null;
+  const slot = hand(state).indexOf('volley');
+  if (slot < 0) return null;
+  const play = playCard(state, slot);
+  const hp = getSquare(state, attack.target)!.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
+  const damage = (s: GameState) => Math.min(hp, previewAttack(s, attack.sources, attack.target, attack.ids).damage);
+  return damage(play) - damage(state) >= CARD_THRESHOLD ? play : null;
+}
+
+function planStep(state: GameState, profile: AIProfile, random?: () => number, cards = true): { state: GameState; attackResult?: AttackResult } | null {
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
@@ -102,6 +193,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number): 
   const offer = (score: number, action: Action) => {
     candidates.push({ score: score + (random ? (random() - 0.5) * AI_VARIETY : 0), action });
   };
+  const attacks = new Map<Action, { sources: Position[]; target: Position; ids?: string[] }>();
   const bestAttack = strongestAttack;
   // What a square at pos is worth: riders in reach it blunts, less the guns in its column it draws.
   const squareValue = (pos: Position) => {
@@ -126,8 +218,9 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number): 
       if (state.actionPoints > 0 && plan.totalShots > 0) {
         const hp = target.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
         const flagThreat = target.position.row === getHomeRow(state.currentPlayer) + (state.currentPlayer === 1 ? 1 : -1);
-        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08,
-          () => attackSquare(state, group.sources, target.position, group.ids));
+        const action: Action = () => attackSquare(state, group.sources, target.position, group.ids);
+        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08, action);
+        attacks.set(action, { sources: group.sources, target: target.position, ids: group.ids });
       }
     }
   }
@@ -174,6 +267,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number): 
     }
   }
   const risk = (next: GameState) => profile.replies ? replyRisk(next) * 1.2 : 0;
+  if (cards) for (const option of cardOptions(state, replyRisk)) offer(option.gain * 3, () => ({ state: option.play }));
   let bestScore = -risk(state) + strongestAttack(state) * 0.7;
   let chosen: Action | null = null;
   const ranked: Array<{ score: number; action: Action | null; projected: GameState | null }> = [{ score: bestScore, action: null, projected: null }];
@@ -193,7 +287,14 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number): 
       if (value > best + 0.01) { best = value; chosen = option.action; }
     }
   }
-  return chosen?.() ?? null;
+  if (chosen) {
+    const attack = cards && attacks.get(chosen);
+    const volley = attack ? volleyFirst(state, attack) : null;
+    return volley ? { state: volley } : chosen();
+  }
+  // Nothing more to order: a card that guards the army through the enemy's turn may still help.
+  const closing = cards ? closingCard(state) : null;
+  return closing ? { state: closing } : null;
 }
 
 /** Figures left on both sides, reserves included, as seen by player. */
@@ -211,7 +312,7 @@ function turnOutcome(next: GameState | null, start: GameState): number {
   const orders = start.maxActionPoints + start.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === me).length, 0)
     + getReserve(start, me).length;
   for (let i = 0; next && i < orders && !checkWinCondition(state); i++) {
-    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 });
+    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 }, undefined, false);
     if (!step) break;
     state = step.state;
   }

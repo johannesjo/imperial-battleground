@@ -42,7 +42,8 @@ export function isFairInitialState(state: unknown, scenario: number): state is G
   const ids = new Set<string>();
   const shape = (s: GameState) => {
     const unit = (u: Unit) => { ids.add(String(u.id)); return [u.type, u.owner, u.level, u.wounds ?? 0, u.hasMoved, u.hasAttacked, u.movedSquares, u.experience, u.maxLevel, u.powerBonus]; };
-    return JSON.stringify([s.currentPlayer, s.phase, s.turnNumber, s.actionPoints, s.maxActionPoints, s.winner, s.extraOrders, s.deploymentReady, s.holdTurns,
+    // Command Cards are a local variant: an online starting state must not carry a deck.
+    return JSON.stringify([s.currentPlayer, s.phase, s.turnNumber, s.actionPoints, s.maxActionPoints, s.winner, s.extraOrders, s.deploymentReady, s.holdTurns, s.cards,
       s.grid?.map(row => row.map(sq => [sq.position, sq.terrain, sq.units.length])), s.p1Reserve?.map(unit), s.p2Reserve?.map(unit)]);
   };
   try {
@@ -99,6 +100,7 @@ export function playTurn(state: GameState, seat: Player, commands: BattleCommand
   for (const [i, command] of commands.entries()) {
     if (current.phase !== 'playing') throw new Error('Orders after the turn ended');
     if (command?.type === 'continue' || command?.type === 'concede') throw new Error('Not a turn order');
+    if (command?.type === 'card') throw new Error('Command Cards are not played online');
     const { state: next, attackResult } = applyBattleCommand(current, commandEnvelope(current, 0, command), 0);
     steps.push({ before: current, after: next, attack: attackResult });
     current = next.phase === 'handoff' ? confirmHandoff(next) : next;

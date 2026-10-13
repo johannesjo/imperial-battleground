@@ -3,12 +3,15 @@ import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
 import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
+import { cardsFingerprint, playCard, validCards } from './cards';
 
 export type BattleCommand =
   | { type: 'move'; ids: string[]; from: Position; to: Position }
   | { type: 'deploy'; id: string; to: Position }
   | { type: 'attack'; ids: string[]; target: Position }
   | { type: 'square'; at: Position }
+  /** Command Cards only: play the card in hand slot `slot`, on a regiment or a tile if it needs one. */
+  | { type: 'card'; slot: number; id?: string; at?: Position }
   | { type: 'endTurn' | 'continue' | 'concede' };
 export interface CommandEnvelope {
   sequence: number;
@@ -40,6 +43,8 @@ function validCommand(value: unknown): value is BattleCommand {
     case 'deploy': return typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100 && position(value.to);
     case 'attack': return ids(value.ids) && position(value.target);
     case 'square': return position(value.at);
+    case 'card': return integer(value.slot, 0, 2) && (value.id === undefined || (typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100))
+      && (value.at === undefined || position(value.at));
     case 'endTurn': case 'continue': case 'concede': return true;
     default: return false;
   }
@@ -58,6 +63,8 @@ export function stateFingerprint(state: GameState): string {
   const canister = state.canister?.length ? [['canister', ...[...state.canister].sort()]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
     ...opening, ...canister, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []),
+    // Command Cards are appended only when present, so fingerprints of ordinary battles are unchanged.
+    ...(state.cards ? [cardsFingerprint(state.cards)] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -99,6 +106,7 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
       break;
     }
     case 'square': next = formSquare(state, command.at); break;
+    case 'card': next = playCard(state, command.slot, { ...command.id !== undefined ? { id: command.id } : {}, ...command.at ? { at: command.at } : {} }); break;
     case 'endTurn': next = endTurn(state); break;
     case 'concede': next = { ...state, phase: 'game-over', winner: state.currentPlayer === 1 ? 2 : 1 }; break;
   }
@@ -126,6 +134,7 @@ function validOrders(value: Record<string, unknown>): boolean {
 function validSnapshot(value: unknown): value is GameState {
   if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
       || (value.holdTurns !== undefined && !integer(value.holdTurns, 1, 100))
+      || (value.cards !== undefined && !validCards(value.cards))
       || !validOrders(value) || value.phase !== 'playing' || value.winner !== null
       || !Array.isArray(value.grid) || value.grid.length !== 4 || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
   const seen = new Set<string>();
@@ -193,7 +202,10 @@ export class BattleRecording {
     if (attack) command = { type: 'attack', ids: attack.attackerIds, target: attack.targetSquare };
     else if (before.phase === 'handoff') command = { type: 'continue' };
     else if (before.currentPlayer !== after.currentPlayer) command = { type: 'endTurn' };
-    else {
+    else if (after.cards?.played && !before.cards?.played) {
+      const { slot, id, at } = after.cards.played;
+      command = { type: 'card', slot, ...id !== undefined ? { id } : {}, ...at ? { at } : {} };
+    } else {
       const moved = after.grid.flat().flatMap(sq => sq.units.map(unit => ({ unit, to: sq.position,
         from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
         .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
