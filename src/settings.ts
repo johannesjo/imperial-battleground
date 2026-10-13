@@ -9,12 +9,14 @@ export interface Settings {
   autoEndTurn: boolean;
   /** Strength of the computer in solo battles and ordinary Horde runs (never the Daily March). */
   difficulty: AIDifficulty;
+  /** Deal Command Cards in new Solo and Pass & Play battles. */
+  commandCards: boolean;
 }
 
 export const DIFFICULTIES: readonly AIDifficulty[] = ['recruit', 'veteran', 'marshal'];
 
 const KEY = 'imperial-battleground:settings';
-export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false, difficulty: 'veteran' };
+export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false };
 
 /** Quick battles play assaults at this share of their full length. */
 export const QUICK_BATTLE_SCALE = 0.55;
@@ -29,6 +31,7 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): Settings {
       quickBattles: saved?.quickBattles === true,
       autoEndTurn: saved?.autoEndTurn === true,
       difficulty: DIFFICULTIES.find(level => level === saved?.difficulty) ?? DEFAULT_SETTINGS.difficulty,
+      commandCards: saved?.commandCards === true,
     };
   } catch { return { ...DEFAULT_SETTINGS }; }
 }

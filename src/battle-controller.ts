@@ -22,6 +22,7 @@ import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
 import { hordeMarshal } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
+import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
 import { passEnemyTurn } from './tutorial';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
@@ -43,6 +44,8 @@ export let chargeTargets: Position[] = [];
 export let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
 // Regiments that could join the planned assault; marked for the player, never selected automatically.
 export let assaultCandidates: string[] = [];
+/** Hand slot of a Command Card waiting for the player to tap its regiment or tile. */
+export let cardSlot: number | null = null;
 export let deployMode = false;
 export let activeAnimation: BattleAnimation | null = null;
 let lastEvent: Feedback | null = null;
@@ -107,6 +110,7 @@ export function clearSelection() {
   validAttacks = [];
   chargeTargets = [];
   assaultCandidates = [];
+  cardSlot = null;
   deployMode = false;
   squarePreviews = new Map();
   state = { ...state, selectedSquare: null };
@@ -158,6 +162,13 @@ export function computeSquarePreviews(): void {
   if (state.phase === 'game-over' && state.winner && openingState) {
     setFeedback({ title: `${armyName(state.winner)} wins · Turn ${state.turnNumber}`, summary: victoryReason(state),
       reasons: [...battleReport(openingState, state), ...battleHighlights(state, onlineMode ? null : strongestAssault)], tags: ['Battle complete', 'Why / details: casualty report'] }, 'pin');
+    return;
+  }
+  if (cardSlot !== null && state.cards) {
+    const card = CARDS[hand(state)[cardSlot]!];
+    setFeedback({ title: `${card.name} · tap ${card.target === 'tile' ? 'one of your tiles' : 'a marked regiment'}`,
+      summary: `${card.text} Tap the card again to cancel.`,
+      reasons: [card.text, 'One card per turn. Cards you do not play are discarded when your turn ends.'], tags: ['Command card', '0 attack orders'] }, 'pin');
     return;
   }
   for (const m of validMoves) squarePreviews.set(`${m.col},${m.row}`, { type: 'move', apCost: 0 });
@@ -229,6 +240,44 @@ export function selectNextReady() {
   clearSelection();
   handleAction(next.reserve ? { type: 'selectReserve', player: next.unit.owner, unitIndex: next.index }
     : { type: 'selectGrid', ...next.position, unitIndex: next.index });
+}
+
+/** Regiments marked while a card waits for its target: those it can be played on, or every regiment on a tile it can dig in. */
+export function cardCandidates(): string[] {
+  const card = cardSlot !== null ? hand(state)[cardSlot] : undefined;
+  if (!card) return [];
+  const targets = cardTargets(state, card);
+  return state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer
+    && targets.some(t => t.id === u.id || (t.at && samePos(t.at, sq.position)))).map(u => u.id));
+}
+
+/** A card in hand that would still let a regiment act this turn: Extra Orders or Rally for a regiment that could
+ *  then attack, or Feint for one that has fired and could then move. Auto end turn waits for these only;
+ *  optional plays such as Dig In don't hold the turn open. */
+function cardStillActs(): boolean {
+  if (!state.cards || state.cards.played || state.phase !== 'playing') return false;
+  const canAct = (next: GameState) => next.grid.flat().some(sq => sq.units.some(u => u.owner === next.currentPlayer
+    && (getValidAttacks(next, sq.position, u.id).length > 0 && next.actionPoints > 0 || (u.hasAttacked && getValidMoves(next, u, sq.position).length > 0))));
+  return hand(state).some((card, slot) => (card === 'orders' || card === 'rally' || card === 'feint')
+    && cardTargets(state, card).some(target => canAct(playCard(state, slot, target))));
+}
+
+/** Tapping a card in hand: play it, or wait for its target; tapping the waiting card again puts it back. */
+export function chooseCard(slot: number) {
+  if (activeAnimation || inputLocked() || modeDialogOpen() || state.phase !== 'playing' || !state.cards) return;
+  const card = hand(state)[slot];
+  if (!card) return;
+  if (cardSlot === slot) { clearSelection(); computeSquarePreviews(); draw(); return; }
+  const reason = state.cards.played?.slot === slot ? 'Played this turn. One card per turn.' : cardUnavailable(state, card);
+  if (reason) {
+    battleSound.cue('invalid');
+    setFeedback({ title: `${CARDS[card].name} · ${state.cards.played?.slot === slot ? 'played' : 'not now'}`, summary: reason, reasons: [CARDS[card].text], tags: ['Command card'] }, 'pin');
+    draw(); return;
+  }
+  clearSelection();
+  if (CARDS[card].target === 'none') beginAnimation(state, playCard(state, slot));
+  else cardSlot = slot;
+  computeSquarePreviews(); draw();
 }
 
 // --- Command panel orders ---
@@ -401,7 +450,8 @@ export function handleAction(action: GameAction) {
       else if (idx != null) {
         clearHordeRun(); dropCampaign();
         // Local battles vary the ground; online battles keep the classic field both sides verify.
-        startBattle(withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true })));
+        const ground = withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true }));
+        startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground);
       }
     }
     draw();
@@ -489,6 +539,26 @@ export function handleAction(action: GameAction) {
 
     case 'selectGrid': {
       const pos: Position = { col: action.col, row: action.row };
+
+      // A card waiting for its target: the tapped regiment or tile, or the only one it can go to there.
+      if (cardSlot !== null) {
+        const slot = cardSlot, card = hand(state)[slot]!;
+        const targets = cardTargets(state, card);
+        const own = getSquare(state, pos)?.units.filter(u => u.owner === state.currentPlayer) ?? [];
+        const options = CARDS[card].target === 'tile' ? targets.filter(t => t.at && samePos(t.at, pos)) : targets.filter(t => own.some(u => u.id === t.id));
+        const tapped = own[action.unitIndex];
+        const target = CARDS[card].target === 'regiment' && tapped ? options.find(t => t.id === tapped.id) : options.length === 1 ? options[0] : undefined;
+        clearSelection();
+        if (target) {
+          beginAnimation(beforeAction, playCard(beforeAction, slot, target));
+          computeSquarePreviews(); draw();
+          return;
+        }
+        // A miss keeps the card waiting: tap a marked target, or the card again to put it back.
+        cardSlot = slot;
+        feedbackOverride = { title: `${CARDS[card].name} · not there`, summary: `Tap a ${CARDS[card].target === 'tile' ? 'tile you hold' : 'marked regiment'}, or the card again to cancel.`, reasons: [CARDS[card].text], tags: ['Command card'] };
+        break;
+      }
 
       // If in deploy mode, try to deploy
       if (deployMode) {
@@ -754,7 +824,8 @@ let autoEnd: { timer: ReturnType<typeof setTimeout>; state: GameState } | null =
 /** Auto end turn: once nothing is left to order, end the turn after a short pause; any new order or undo restarts it. */
 export function scheduleAutoEnd() {
   // Drills teach ending the turn by hand, so auto end turn waits for real battles.
-  const idle = settings.autoEndTurn && !tutorial && endTurnSuggested() && !regimentEntries().some(entry => availableOrders(entry).length);
+  const cardLeft = cardStillActs();
+  const idle = settings.autoEndTurn && !tutorial && endTurnSuggested() && !cardLeft && !regimentEntries().some(entry => availableOrders(entry).length);
   if (idle && autoEnd?.state === state) return;
   if (autoEnd) { clearTimeout(autoEnd.timer); autoEnd = null; }
   if (!idle) return;
