@@ -427,7 +427,8 @@
     body.choosing-modes { background: radial-gradient(ellipse at 50% 30%, #2c4134, #0c1414 75%); }
     body.choosing-modes #rules, body.choosing #export-replay { display: none; }
     #map-menu { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; flex-shrink: 0; }
-    #back-to-modes { min-height: 40px; }
+    #back-to-modes, #my-battles-open { min-height: 40px; }
+    #map-menu:not([data-mode="online"]) #my-battles-open { display: none; }
     #mode-hint { font-size: 12px; color: #cbd0be; }
     body.choosing { overflow-y: auto; }
     body.choosing #stage { min-height: 440px; }
@@ -479,7 +480,7 @@
     .sheet > h2:focus { outline: none; }
     .sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 8px; overscroll-behavior: contain; }
     .sheet-foot, .ranked-foot { flex-shrink: 0; padding: 12px 22px 14px; border-top: 1px solid var(--edge); background: #121c19; }
-    .sheet-foot button, #ranked-close { width: 100%; min-height: 44px; }
+    .sheet-foot button, #ranked-close, #battles-close { width: 100%; min-height: 44px; }
     #help .sheet-body > p, .rules-section > p { font-size: 15px; line-height: 1.5; }
     #help-tutorial { margin-left: 4px; padding: 4px 10px; border-color: #c9b17a; }
     /* The rules fold into topics: on a phone the headings fit one screen, and Basics opens first. */
@@ -508,8 +509,8 @@
     .mode-text :is(strong, span), #horde-cards strong, #campaign-battles .name, dialog h2 { text-wrap: balance; }
     #horde-cards :is(span, dd), dialog p { text-wrap: pretty; }
     /* Ranked: fixed header and Back bar around a scrolling body. */
-    #ranked-dialog { width: min(460px, calc(100vw - 24px)); max-width: none; max-height: min(88dvh, 860px); padding: 0; overflow: hidden; }
-    #ranked-dialog[open] { display: flex; flex-direction: column; }
+    #ranked-dialog, #battles-dialog { width: min(460px, calc(100vw - 24px)); max-width: none; max-height: min(88dvh, 860px); padding: 0; overflow: hidden; }
+    :is(#ranked-dialog, #battles-dialog)[open] { display: flex; flex-direction: column; }
     .ranked-head { display: flex; align-items: center; gap: 14px; padding: 20px 22px 16px; border-bottom: 1px solid var(--edge); background: linear-gradient(180deg, #c9b17a14, transparent); }
     .ranked-head h2 { margin: 0; padding: 0; border: 0; font-size: 22px; line-height: 1.2; }
     .ranked-head h2:focus { outline: none; }
@@ -517,17 +518,17 @@
     .ranked-crest { flex-shrink: 0; width: 44px; height: 44px; padding: 9px; border-radius: 50%; fill: none; stroke: #f0d79d; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
       background: radial-gradient(circle at 50% 35%, #5a5233, #262a1e); border: 1px solid #cfb37799; box-shadow: 0 0 18px #cfb37733, inset 0 1px #fff2; }
     .ranked-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 18px; overscroll-behavior: contain; }
-    #ranked-status { margin: 0; color: #f3dab0; font-size: 13px; }
-    #ranked-status:not(:empty) { margin-bottom: 14px; padding: 10px 12px; border-radius: 6px; border: 1px solid #cfb37740; background: #cfb3770f; }
+    #ranked-status, #battles-status { margin: 0; color: #f3dab0; font-size: 13px; }
+    :is(#ranked-status, #battles-status):not(:empty) { margin-bottom: 14px; padding: 10px 12px; border-radius: 6px; border: 1px solid #cfb37740; background: #cfb3770f; }
     #ranked-dialog a { color: #eed6a1; }
     #ranked-intro { list-style: none; display: grid; gap: 8px; margin-bottom: 16px; }
     #ranked-intro li { position: relative; padding: 10px 12px 10px 38px; border-radius: 6px; border: 1px solid #b7bd9120; background: #080f0d40; }
     #ranked-intro li::before { content: '◆' / ''; position: absolute; left: 14px; top: 11px; color: var(--brass); font-size: 11px; }
     #ranked-intro strong { display: block; font: 700 14px Cinzel, serif; color: #f0deb2; }
     #ranked-intro span { display: block; font-size: 12px; color: #aeb7a6; }
-    #ranked-dialog .ranked-primary { width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 15px; font-weight: 700; letter-spacing: .3px;
+    :is(#ranked-dialog, #battles-dialog) .ranked-primary { width: 100%; min-height: 48px; margin-bottom: 10px; font-size: 15px; font-weight: 700; letter-spacing: .3px;
       background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; text-shadow: 0 1px #fff3; }
-    #ranked-dialog .ranked-primary:hover:not(:disabled) { background: #eddaa9; color: #17221b; }
+    :is(#ranked-dialog, #battles-dialog) .ranked-primary:hover:not(:disabled) { background: #eddaa9; color: #17221b; }
     /* Profile card: Elo medallion, record chips and progress to the next title. */
     #ranked-account:not(:empty) { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; margin-bottom: 14px; padding: 14px; border-radius: 8px;
       border: 1px solid #cfb37766; background: radial-gradient(ellipse at 0 0, #cfb37722, transparent 60%), #0b1311a0; box-shadow: inset 0 1px #e8d29b18; }
@@ -545,24 +546,32 @@
     .ranked-progress i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #9b8350, #f0d79d); box-shadow: 0 0 8px #f0d79d66; }
     .ranked-progress small, .ranked-note { display: block; margin-top: 5px; font-size: 11px; color: #aeb7a6; }
     .ranked-note { grid-column: 1 / -1; margin-top: 2px; }
+    #battles-dialog .ranked-note { margin-top: 2px; }
+    #battles-dialog #battles-new { margin: 14px 0 10px; }
+    /* Landscape phones: a slim heading leaves the list room. */
+    @media (orientation: landscape) and (max-height: 599px) {
+      #battles-dialog .ranked-head { padding-top: 10px; padding-bottom: 8px; }
+      #battles-dialog .ranked-head p, #battles-dialog .ranked-crest { display: none; }
+      #battles-dialog .ranked-body { padding-top: 10px; }
+    }
     /* Lists */
-    #ranked-dialog h3 { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; font: 700 12px Cinzel, serif; letter-spacing: 1.5px; text-transform: uppercase; color: #c9b98e; }
-    #ranked-dialog h3::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
-    #ranked-battles, #ranked-history, #ranked-leaderboard { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+    :is(#ranked-dialog, #battles-dialog) h3 { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; font: 700 12px Cinzel, serif; letter-spacing: 1.5px; text-transform: uppercase; color: #c9b98e; }
+    :is(#ranked-dialog, #battles-dialog) h3::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
+    #ranked-battles, #my-battles, #ranked-history, #ranked-leaderboard { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
     .ranked-row { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.35; }
     li.ranked-row { padding: 9px 12px; border-radius: 6px; border: 1px solid #b7bd9118; background: #080f0d40; }
     .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .ranked-main small { color: #aeb7a6; font-size: 12px; }
     .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .ranked-empty { color: #aeb7a6; font-size: 13px; padding: 12px; text-align: center; border: 1px dashed #b7bd9130; border-radius: 6px; }
-    #ranked-dialog button.ranked-row { width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; }
-    #ranked-dialog button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
-    #ranked-dialog button.ranked-row .ranked-side::after { content: ' ›'; font-size: 15px; }
-    #ranked-dialog button.ranked-your-turn { border-color: #e6c36a; background: linear-gradient(110deg, #5c4f2d, #26302299); box-shadow: inset 3px 0 0 #e6c36a, 0 0 16px #e6c36a1f; }
-    #ranked-dialog button.ranked-your-turn:hover:not(:disabled) { background: linear-gradient(110deg, #6b5c34, #2e3a2999); box-shadow: inset 3px 0 0 #f0d79d, 0 0 20px #e6c36a33; }
-    #ranked-dialog button.ranked-your-turn strong { color: #ffe1a0; }
-    #ranked-dialog button.ranked-your-turn .ranked-side { padding: 5px 12px; border-radius: 999px; background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; font-size: 13px; }
-    #ranked-dialog button.ranked-your-turn .ranked-side::after { content: none; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-row { width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-row .ranked-side::after { content: ' ›'; font-size: 15px; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-your-turn { border-color: #e6c36a; background: linear-gradient(110deg, #5c4f2d, #26302299); box-shadow: inset 3px 0 0 #e6c36a, 0 0 16px #e6c36a1f; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-your-turn:hover:not(:disabled) { background: linear-gradient(110deg, #6b5c34, #2e3a2999); box-shadow: inset 3px 0 0 #f0d79d, 0 0 20px #e6c36a33; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-your-turn strong { color: #ffe1a0; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-your-turn .ranked-side { padding: 5px 12px; border-radius: 999px; background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; font-size: 13px; }
+    :is(#ranked-dialog, #battles-dialog) button.ranked-your-turn .ranked-side::after { content: none; }
     .ranked-outcome { flex-shrink: 0; display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; font: 700 13px Cinzel, serif; }
     .ranked-win .ranked-outcome { background: #8fc46f26; color: #b9e3a0; border: 1px solid #8fc46f80; }
     .ranked-loss .ranked-outcome { background: #c9654f26; color: #f0a58f; border: 1px solid #c9654f80; }
@@ -592,7 +601,7 @@
     #ranked-manage #ranked-delete { color: #d98d7a; }
     #ranked-manage #ranked-delete:hover:not(:disabled) { color: #f0a58f; }
     @media (max-width: 560px) {
-      #ranked-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); }
+      #ranked-dialog, #battles-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); }
       .ranked-head, .ranked-body, .ranked-foot { padding-left: 16px; padding-right: 16px; }
       .ranked-medal { width: 64px; height: 64px; }
       .ranked-medal b { font-size: 18px; }
@@ -765,6 +774,7 @@
       <button id="play-online" data-mode="online" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
         <span class="mode-text"><strong>Multiplayer</strong><span>Invite a friend online</span></span>
+        <span id="online-waiting-badge" class="mode-badge" hidden></span>
       </button>
       <button data-mode="local" class="mode-card">
         <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20v-1a6 6 0 0 1 10-4.5A6 6 0 0 1 22 19v1"/></svg>
@@ -783,6 +793,7 @@
   </section>
   <section id="map-menu" aria-label="Choose a battle" hidden>
     <button id="back-to-modes">← Game modes</button>
+    <button id="my-battles-open" hidden>Your battles</button>
     <p id="mode-hint" role="status"></p>
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
       <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button>
@@ -879,7 +890,7 @@
       <summary>Opponents</summary>
       <p><strong>Solo opponent:</strong> set Opponent above the battle choices before you pick one; your choice is remembered and also sets new Campaigns and ordinary Horde runs, which keep their level when resumed. Recruit (easy) picks from its first few ideas and ignores your replies. Veteran (normal) also weighs enemy replies, screens, and flanking positions. Marshal (hard) plays each promising order through to the end of its turn before choosing. All use the same deterministic combat rules.</p>
       <p><strong>Pass &amp; Play:</strong> two commanders share one device. Hand it over when prompted; each army is arranged in private and stays hidden until both are ready.</p>
-      <p><strong>Multiplayer:</strong> choose Multiplayer from the main menu, pick a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later from the same link.</p>
+      <p><strong>Multiplayer:</strong> choose Multiplayer from the main menu, pick a battle, and send the invite link. You play Blue and move first; your friend plays Red. Formations stay sealed until both armies are ready. Turns are saved, so either commander can close the game and continue later: tap Multiplayer to see your battles.</p>
       <p><strong>Ranked (Android):</strong> sign in under Ranked to find a random opponent for a rated battle. Everyone starts at 1200 Elo as a Sergeant; beating stronger opponents earns more, and your first 10 rated battles move your rating faster. During a ranked battle, the top line of the command panel (behind the ⓘ button on phones) shows your opponent and what a win or loss is worth. Titles rise from Recruit through Corporal, Sergeant, Lieutenant, Captain, Major, Colonel and General to Marshal at 1850.</p>
     </details>
     <p class="rules-privacy"><a id="privacy-link" href="./privacy-policy.html" target="_blank" rel="noopener">Privacy policy</a></p>
@@ -957,6 +968,19 @@
       </div>
     </div>
     <div class="ranked-foot"><button id="ranked-close">Back</button></div>
+  </dialog>
+  <dialog id="battles-dialog" aria-labelledby="battles-title">
+    <div class="ranked-head">
+      <svg class="ranked-crest" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+      <div><h2 id="battles-title" tabindex="-1" autofocus>Your battles</h2><p>Online battles with friends</p></div>
+    </div>
+    <div class="ranked-body">
+      <p id="battles-status" role="status"></p>
+      <ul id="my-battles" aria-label="Battles in progress"></ul>
+      <button id="battles-new" class="ranked-primary">New battle · invite a friend</button>
+      <p class="ranked-note">Saved for this device. A battle left idle for 14 days ends without a winner.</p>
+    </div>
+    <div class="ranked-foot"><button id="battles-close">Back</button></div>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <h2 id="online-title" tabindex="-1"></h2>

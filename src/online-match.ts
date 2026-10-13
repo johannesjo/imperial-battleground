@@ -5,6 +5,7 @@ import { hashFormation, randomSalt, type Formation, type MatchStatus, type TurnR
 import type { BattleCommand } from './commands';
 import type { GameState, Player } from './types';
 import { getRankedClient, RankedError, rankedRequest } from './ranked';
+import { myBattle, sortMyBattles, type DeploymentListRow, type MatchListRow, type MyBattle } from './online-battles';
 
 export interface MatchRecord {
   id: string;
@@ -113,6 +114,26 @@ export async function finishMatch(id: string, status: MatchStatus, ranked = fals
     .eq('id', id).in('status', ['open', 'active']).select('id'));
   if (res.error && isPermanentError(res.error.code)) console.warn('finishMatch refused', res.error);
   return !res.error || isPermanentError(res.error.code);
+}
+
+/** The casual battles this device's player is still in, or null when they can't be read (offline).
+ *  Never signs in: a player who has not played online yet simply has none. */
+export async function loadMyBattles(): Promise<MyBattle[] | null> {
+  const client = getSupabaseClient();
+  let uid: string | undefined;
+  try { uid = (await client.auth.getSession()).data.session?.user.id; } catch { return null; }
+  if (!uid) return [];
+  // Row-level security already limits reads to the player's own seats.
+  const matches = await withRetry(() => client.from('ib_matches')
+    .select('id, host_player, guest_player, scenario, status, turn_count, last_move_at')
+    .eq('ranked', false).in('status', ['open', 'active']).order('last_move_at', { ascending: false }).limit(50)).catch(() => null);
+  if (!matches || matches.error || !matches.data) return null;
+  const rows = matches.data as MatchListRow[];
+  if (!rows.length) return [];
+  const deployments = await withRetry(() => client.from('ib_deployments').select('match_id, seat, revealed_at')
+    .in('match_id', rows.map(row => row.id))).catch(() => null);
+  if (!deployments || deployments.error || !deployments.data) return null;
+  return sortMyBattles(rows.flatMap(row => myBattle(row, deployments.data as DeploymentListRow[], uid) ?? []));
 }
 
 // --- deployment commit–reveal ----------------------------------------------------------------

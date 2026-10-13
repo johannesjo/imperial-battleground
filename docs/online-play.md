@@ -42,8 +42,20 @@ Unlike 7 seconds, which resolves simultaneous rounds, Imperial Battleground has
    opponent's win. Resigning (Retreat) does the same, and works at any point
    in the battle, including on the opponent's turn. While waiting for an
    opponent to join or reveal, "Leave battle" returns to the menu, and the
-   link still resumes the match. Idle matches become `abandoned` after `abandon_after`
+   match can be resumed from "Your battles" (below) or its link. Idle matches become `abandoned` after `abandon_after`
    (14 days), and an abandoned battle has no winner.
+
+**Your battles.** Tapping Multiplayer opens a list of the player's open and
+active casual matches whenever there are any (the map menu keeps a "Your
+battles" button too, and the Multiplayer card shows how many wait on the
+player). The list is read straight from `ib_matches` and `ib_deployments`:
+the select policies already limit rows to the player's own seats, so no
+migration is needed. It never signs in, so a player who has never gone online
+sees none. Whose move it is comes from `turn_count` and the deployment rows
+(`src/online-battles.ts`). A battle won by the last logged turn stays `active`
+until the loser's client confirms it, so the winner may see it as "Opponent's
+turn" until then. The list belongs to this device's anonymous session; another
+device or browser is another player.
 
 `continue` (the pass-and-play handoff screen) is never logged: online
 handoffs are confirmed automatically. The log is append-only, and a match can
@@ -120,7 +132,9 @@ so the game can share the 7 seconds Supabase project.
 | ------------------------ | -------------------------------------------------------------------- |
 | `src/online-core.ts`     | **pure**: formations, commit hashing, battle start, turn replay and verification (tested in `src/__tests__/online-core.test.ts`) |
 | `src/online.ts`          | Supabase client, anonymous auth, match links, retry helper           |
-| `src/online-match.ts`    | create/join, commit/reveal, submit turns, live snapshot feed (Realtime with a 15 s poll fallback) |
+| `src/online-match.ts`    | create/join, the "Your battles" query, commit/reveal, submit turns, live snapshot feed (Realtime with a 15 s poll fallback) |
+| `src/online-battles.ts`  | **pure**: the "Your battles" list: whose move each match waits on, and its order |
+| `src/ui/my-battles.ts`   | the "Your battles" dialog, the Multiplayer card badge and the map menu button |
 | `src/ui/online-play.ts`  | "Online · invite a friend" mode, invite dialog, replaying opponent turns; input locking is in `src/battle-controller.ts` |
 | `src/daily.ts`           | Daily March leaderboard: submit a run, read the board (helpers tested in `src/__tests__/daily.test.ts`) |
 
@@ -215,7 +229,6 @@ and returned 0 expired matches. Expiration does not delete match data or anonymo
 ## Next phases
 
 - **Phase 2:**
-  - a "My battles" list so a player can resume several matches
   - "your turn" Web Push, reusing 7 seconds' `notify-turn` function
   - lazy-loading the Supabase bundle so solo play starts faster
 - **Phase 3:** quick match against random opponents; a server referee (an
