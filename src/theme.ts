@@ -19,6 +19,8 @@ export const COLORS = {
   validMoveStroke: 'rgba(76, 175, 80, 0.6)',
   validAttack: 'rgba(255, 100, 50, 0.30)',
   validAttackStroke: 'rgba(255, 100, 50, 0.6)',
+  enemyControl: 'rgba(200, 60, 40, 0.14)',
+  enemyControlHatch: 'rgba(240, 110, 80, 0.45)',
   reserve: '#15201a',
   text: '#e8dcc8',
   textMuted: '#acb5a4',
