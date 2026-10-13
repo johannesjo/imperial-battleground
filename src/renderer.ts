@@ -134,8 +134,8 @@ export function render(
   const selectingField = state.phase === 'playing' && !animation && !computerRunning && !plannedTarget && selectedSquares.length > 0 &&
     state.grid.some(row => row.some(sq => sq.units.some(u => u.owner === state.currentPlayer && selectedUnitIds.includes(u.id))));
   const control = selectingField ? enemyControl(state, state.currentPlayer) : [];
-  // Selected regiments standing in that ground are pinned (native troops never are): their tile is marked more boldly.
-  const pinned = control.filter(pos => state.grid[pos.row]![pos.col]!.units.some(u => selectedUnitIds.includes(u.id) && !isNative(u)));
+  // Selected regiments that could still move from that ground are pinned (native troops never are): their tile is marked more boldly.
+  const pinned = control.filter(pos => state.grid[pos.row]![pos.col]!.units.some(u => selectedUnitIds.includes(u.id) && !isNative(u) && !u.hasMoved && !u.hasAttacked && !u.advance));
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped, control, pinned);
   renderCellLabels(rc, state, flipped);
   if (movePreview && !animation) {

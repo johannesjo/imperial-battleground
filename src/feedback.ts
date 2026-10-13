@@ -42,7 +42,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
   if (!reserve) reasons.push(`Each figure has 40 health (Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
   if (!reserve && units.some((u, i) => !isNative(u) && isEngaged(state, positions[i]!, u.owner))) reasons.push('Engaged (red hatching): withdraw to ground without hatching. You cannot slide along the enemy line.');
-  else if (!reserve && units[0] && enemyControl(state, units[0].owner).length) reasons.push('Red hatching: ground next to enemy musketeers or cavalry. Riders stop there; troops starting there can only withdraw.');
+  else if (!reserve && units.some(u => !u.hasMoved && !u.hasAttacked) && enemyControl(state, units[0]!.owner).length) reasons.push('Red hatching: ground next to enemy musketeers or cavalry. Riders stop there; troops starting there can only withdraw.');
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
