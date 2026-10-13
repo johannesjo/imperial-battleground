@@ -28,8 +28,10 @@ test('main menu', async ({ page }) => {
   await expectUnobstructed(page.locator('#menu-title'));
   await expectUnobstructed(page.locator('#start-horde'));
   await expectUnobstructed(page.locator('#toggle-options'));
+  // Online play sits right under Horde, so it shows without a scroll.
+  await expectUnobstructed(page.locator('#play-online'));
   // Lower modes may need a scroll on short screens, but must be reachable and uncovered.
-  for (const name of [/^Tutorial/, /^Solo/, /^Multiplayer/, /^Pass & Play/]) {
+  for (const name of [/^Tutorial/, /^Solo/, /^Pass & Play/]) {
     const button = page.getByRole('button', { name });
     await button.scrollIntoViewIfNeeded();
     await expectUnobstructed(button);
