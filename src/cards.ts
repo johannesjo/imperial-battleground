@@ -5,6 +5,8 @@
 // the turn, so every turn brings a fresh choice and no one can hoard a combination for later.
 import type { CardState, GameState, GridRow, Player, Position, Unit } from './types';
 import { getSquare } from './game-state';
+import { getValidMoves } from './rules';
+import { TERRAIN_COVER, WOODS_COVER } from './types';
 import { seeded } from './random';
 
 export type CardId = 'march' | 'rally' | 'volley' | 'dig-in' | 'feint' | 'orders';
@@ -101,12 +103,18 @@ function ownUnits(state: GameState): Array<{ unit: Unit; position: Position }> {
 
 /** Regiments or tiles a card in hand may be played on right now; for cards without a target, one empty entry if playable. */
 export function cardTargets(state: GameState, card: CardId): Array<{ id?: string; at?: Position }> {
-  if (!state.cards || state.cards.played || state.phase !== 'playing' || state.winner) return [];
+  const cards = state.cards;
+  if (!cards || cards.played || state.phase !== 'playing' || state.winner) return [];
   const own = ownUnits(state);
   switch (card) {
-    case 'march': return own.filter(({ unit }) => unit.type === 'infantry' && !unit.hasMoved && !unit.hasAttacked).map(({ unit }) => ({ id: unit.id }));
+    // Only musketeers the march takes further than their usual one tile.
+    case 'march': return own.filter(({ unit, position }) => unit.type === 'infantry' && !unit.hasMoved && !unit.hasAttacked
+      && getValidMoves({ ...state, cards: { ...cards, march: unit.id } }, unit, position)
+        .some(to => Math.abs(to.col - position.col) + Math.abs(to.row - position.row) === 2)).map(({ unit }) => ({ id: unit.id }));
     case 'feint': return own.filter(({ unit }) => !unit.hasMoved).map(({ unit }) => ({ id: unit.id }));
-    case 'dig-in': return [...new Map(own.map(({ position }) => [`${position.col},${position.row}`, position])).values()].map(at => ({ at }));
+    // Woods and farmhouses already give at least as much cover.
+    case 'dig-in': return [...new Map(own.filter(({ position }) => (TERRAIN_COVER[getSquare(state, position)?.terrain ?? 'plain'] ?? 0) < WOODS_COVER)
+      .map(({ position }) => [`${position.col},${position.row}`, position])).values()].map(at => ({ at }));
     case 'rally': return own.some(({ unit }) => unit.shaken) ? [{}] : [];
     case 'volley': return state.actionPoints > 0 ? [{}] : [];
     case 'orders': return [{}];
@@ -119,8 +127,9 @@ export function cardUnavailable(state: GameState, card: CardId): string | null {
   if (state.cards.played) return 'One card per turn: you have played yours.';
   if (cardTargets(state, card).length) return null;
   switch (card) {
-    case 'march': return 'No musketeer regiment is ready to march.';
+    case 'march': return 'No musketeer regiment can march two tiles now.';
     case 'feint': return 'Every regiment has already moved.';
+    case 'dig-in': return 'Woods and farmhouses already give your tiles this cover.';
     case 'rally': return 'None of your regiments is shaken.';
     case 'volley': return 'No attack orders left.';
     default: return 'Not now.';

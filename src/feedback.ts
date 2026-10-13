@@ -110,10 +110,10 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
 
 export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position, target: Position): Feedback {
   let reason = 'No legal route there. No regiment can pass through enemies, and cavalry stop when they reach ground next to enemy musketeers or cavalry.';
-  if (unit.hasMoved || unit.hasAttacked) reason = 'This regiment has already acted. It cannot move again this turn.';
+  if (unit.hasMoved || (unit.hasAttacked && !feinting(state, unit))) reason = 'This regiment has already acted. It cannot move again this turn.';
   else if ((getSquare(state, target)?.units.length ?? 0) >= 3) reason = 'That tile is full: at most three regiments fit on a tile.';
   else if (unit.type === 'artillery' && target.row !== from.row) reason = 'Field guns can move only along their home row.';
-  else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (isFast(unit) ? 2 : 1)) reason = `${unitName(unit)} cannot move that far in one turn.`;
+  else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (isFast(unit) || forcedMarch(state, unit) ? 2 : 1)) reason = `${unitName(unit)} cannot move that far in one turn.`;
   else if (getSquare(state, target)?.terrain === 'farmhouse' && unit.type !== 'infantry') reason = 'Only musketeers can enter a farmhouse.';
   else if (!isNative(unit) && isEngaged(state, from, unit.owner) && isEngaged(state, target, unit.owner)) reason = 'Pinned by the enemy line: withdraw to a tile with no adjacent enemy musketeers or cavalry.';
   return { title: 'Movement blocked', summary: reason, reasons: [reason, 'Green highlights show legal destinations. Tap the selected regiment again to deselect it.'], tags: [] };

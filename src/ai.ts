@@ -133,7 +133,7 @@ function cardOptions(state: GameState, risk: (s: GameState) => number): Array<{ 
 function closingCard(state: GameState): GameState | null {
   if (!state.cards) return null;
   const feint = state.cards.feint;
-  if (state.cards.played && !feint) return null;
+  if (state.cards.played ? !feint : !hand(state).some(card => card === 'dig-in' || card === 'feint')) return null;
   const before = replyRisk(state);
   // A Feint already played: make its move now, to where the enemy's best reply is weakest.
   if (feint) {

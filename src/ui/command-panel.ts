@@ -15,7 +15,7 @@ import { armyTotals, flagExposed } from '../battle-summary';
 import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank } from '../horde';
 import { CAMPAIGN_BATTLES, campaignComplete } from '../campaign';
 import { assaultVerb } from '../types';
-import { CARDS, cardUnavailable, hand } from '../cards';
+import { CARDS, cardUnavailable, feinting, hand } from '../cards';
 import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, cardSlot, chooseCard, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
 import { backLabel } from './menus';
 import { horde, hordeSaved } from './horde-camp';
@@ -115,7 +115,7 @@ function updateArmyPanel() {
     const orders = availableOrders(entry);
     const button = document.createElement('button');
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = !reserve && !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
+    const spent = !reserve && !unit.advance && ((unit.hasAttacked && !feinting(state, unit)) || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
     button.textContent = `${isGuard(unit) ? 'Guard Cuirassiers' : unitName(unit)} · ${unit.level} · ${reserve ? 'Reserve' : coordinate(position)}${unit.wounds ? ` · ${remainingHealth(unit)} HP` : ''}${!reserve && defenceOrder(getSquare(state, position)!.units)[0]?.id === unit.id ? ' · front' : ''}${unit.shaken ? ' · shaken' : ''}${unit.square ? ' · in square' : ''}${spent ? ' · spent' : orders.length ? ` · ${orders.join(' / ')}` : ' · blocked'}`;
     // Horde and campaign armies carry their experience from battle to battle.
     if (horde || campaign) {
@@ -187,7 +187,9 @@ function syncCardStrip() {
   const stage = document.getElementById('stage')!;
   if (rc.mobile && !landscapePhone.matches) { if (cardStrip.previousElementSibling !== stage) stage.after(cardStrip); }
   else if (cardStrip.parentElement !== commandPanel) tags.after(cardStrip);
-  cardStrip.classList.toggle('waiting', state.phase !== 'playing');
+  // Only the hand of a side commanded on this screen shows: in Solo the computer's stays hidden.
+  const local = localArmy();
+  cardStrip.classList.toggle('waiting', state.phase !== 'playing' || (local !== null && state.currentPlayer !== local));
   const cards = hand(state), played = state.cards?.played?.slot;
   cardButtons.forEach((button, slot) => {
     const card = cards[slot]!, info = CARDS[card];

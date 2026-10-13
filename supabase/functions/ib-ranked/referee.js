@@ -301,16 +301,17 @@ function ownUnits(state) {
   return state.grid.flat().flatMap((sq) => sq.units.filter((u) => u.owner === state.currentPlayer).map((unit) => ({ unit, position: sq.position })));
 }
 function cardTargets(state, card) {
-  if (!state.cards || state.cards.played || state.phase !== "playing" || state.winner)
+  const cards = state.cards;
+  if (!cards || cards.played || state.phase !== "playing" || state.winner)
     return [];
   const own = ownUnits(state);
   switch (card) {
     case "march":
-      return own.filter(({ unit }) => unit.type === "infantry" && !unit.hasMoved && !unit.hasAttacked).map(({ unit }) => ({ id: unit.id }));
+      return own.filter(({ unit, position }) => unit.type === "infantry" && !unit.hasMoved && !unit.hasAttacked && getValidMoves({ ...state, cards: { ...cards, march: unit.id } }, unit, position).some((to) => Math.abs(to.col - position.col) + Math.abs(to.row - position.row) === 2)).map(({ unit }) => ({ id: unit.id }));
     case "feint":
       return own.filter(({ unit }) => !unit.hasMoved).map(({ unit }) => ({ id: unit.id }));
     case "dig-in":
-      return [...new Map(own.map(({ position }) => [`${position.col},${position.row}`, position])).values()].map((at) => ({ at }));
+      return [...new Map(own.filter(({ position }) => (TERRAIN_COVER[getSquare(state, position)?.terrain ?? "plain"] ?? 0) < WOODS_COVER).map(({ position }) => [`${position.col},${position.row}`, position])).values()].map((at) => ({ at }));
     case "rally":
       return own.some(({ unit }) => unit.shaken) ? [{}] : [];
     case "volley":
@@ -1029,7 +1030,7 @@ function closingCard(state) {
   if (!state.cards)
     return null;
   const feint = state.cards.feint;
-  if (state.cards.played && !feint)
+  if (state.cards.played ? !feint : !hand(state).some((card) => card === "dig-in" || card === "feint"))
     return null;
   const before = replyRisk(state);
   if (feint) {
@@ -1238,7 +1239,7 @@ function validCommand(value) {
     case "square":
       return position(value.at);
     case "card":
-      return integer(value.slot, 0, 2) && (value.id === undefined || typeof value.id === "string" && value.id.length > 0 && value.id.length <= 100) && (value.at === undefined || position(value.at));
+      return integer(value.slot, 0, HAND_SIZE - 1) && (value.id === undefined || typeof value.id === "string" && value.id.length > 0 && value.id.length <= 100) && (value.at === undefined || position(value.at));
     case "endTurn":
     case "continue":
     case "concede":

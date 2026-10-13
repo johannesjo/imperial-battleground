@@ -3,7 +3,7 @@ import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
 import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
-import { cardsFingerprint, playCard, validCards } from './cards';
+import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
 export type BattleCommand =
   | { type: 'move'; ids: string[]; from: Position; to: Position }
@@ -43,7 +43,7 @@ function validCommand(value: unknown): value is BattleCommand {
     case 'deploy': return typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100 && position(value.to);
     case 'attack': return ids(value.ids) && position(value.target);
     case 'square': return position(value.at);
-    case 'card': return integer(value.slot, 0, 2) && (value.id === undefined || (typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100))
+    case 'card': return integer(value.slot, 0, HAND_SIZE - 1) && (value.id === undefined || (typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100))
       && (value.at === undefined || position(value.at));
     case 'endTurn': case 'continue': case 'concede': return true;
     default: return false;
@@ -128,7 +128,9 @@ function validOrders(value: Record<string, unknown>): boolean {
       || value.canister.some(player => player !== 1 && player !== 2))) return false;
   const player = value.currentPlayer as Player;
   const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (value.turnNumber === 1 ? Number(opening?.[player] ?? 0) : 0);
-  return value.maxActionPoints === max && integer(value.actionPoints, 0, max);
+  // An Extra Orders card played this turn adds one order above the usual number.
+  const card = value.cards !== undefined && playedCard(value as unknown as GameState) === 'orders' ? 1 : 0;
+  return value.maxActionPoints === max && integer(value.actionPoints, 0, max + card);
 }
 
 function validSnapshot(value: unknown): value is GameState {

@@ -8,9 +8,9 @@ import { createDeploymentState, quickDeployment, readyDeployment } from '../depl
 import { createInitialState, createUnit } from '../game-state';
 import { isFairInitialState, playTurn } from '../online-core';
 import { getValidAttacks, getValidMoves } from '../rules';
-import { battleEvent, selectionFeedback } from '../feedback';
+import { battleEvent, blockedMoveFeedback, selectionFeedback } from '../feedback';
 import { randomTerrain, withTerrain } from '../terrain';
-import { SCENARIOS, WOODS_COVER } from '../types';
+import { RULES_VERSION, SCENARIOS, WOODS_COVER } from '../types';
 import type { GameState, GridRow, Unit } from '../types';
 
 const SEED = 20261013;
@@ -164,15 +164,25 @@ describe('card effects', () => {
       .toBe(previewAttack(open, [{ col: 1, row: 2 }], { col: 1, row: 1 }, [foe.id]).damagePoints);
   });
 
-  test('Dig In adds nothing to woods or a farmhouse', () => {
-    const line = unit('infantry', 1, 3), foe = unit('infantry', 2, 3);
-    const base = holding(field([[1, 1, line], [1, 2, foe]]), 'dig-in');
+  test('Dig In is not offered on woods or a farmhouse, which already give that cover', () => {
+    const line = unit('infantry', 1, 3), other = unit('infantry', 1, 2), foe = unit('infantry', 2, 3);
+    const base = holding(field([[1, 1, line], [0, 0, other], [1, 2, foe]]), 'dig-in');
     for (const terrain of ['woods', 'farmhouse'] as const) {
       const state: GameState = { ...base, grid: base.grid.map(row => row.map(sq => sq.position.row === 1 && sq.position.col === 1 ? { ...sq, terrain } : sq)) as unknown as GridRow[] };
-      const dug = confirmHandoff(endTurn(playCard(state, 0, { at: { col: 1, row: 1 } })));
-      expect(previewAttack(dug, [{ col: 1, row: 2 }], { col: 1, row: 1 }).damagePoints)
-        .toBe(previewAttack(confirmHandoff(endTurn(state)), [{ col: 1, row: 2 }], { col: 1, row: 1 }).damagePoints);
+      expect(cardTargets(state, 'dig-in')).toEqual([{ at: { col: 0, row: 0 } }]);
+      expect(playCard(state, 0, { at: { col: 1, row: 1 } })).toBe(state);
+      const covered: GameState = { ...state, grid: state.grid.map(row => row.map(sq => sq.position.row === 0 ? { ...sq, terrain } : sq)) as unknown as GridRow[] };
+      expect(cardUnavailable(covered, 'dig-in')).toMatch(/already give/);
     }
+  });
+
+  test('Forced March is only offered to musketeers it takes two tiles', () => {
+    // Pinned between enemy lines with every way out blocked, the march would add nothing.
+    const line = unit('infantry', 1, 3), free = unit('infantry', 1, 2);
+    const state = holding(field([[1, 2, line], [0, 2, unit('infantry', 2, 1)], [2, 2, unit('infantry', 2, 1)], [1, 3, unit('infantry', 2, 1)],
+      [1, 1, unit('cavalry', 1, 1)], [1, 1, unit('cavalry', 1, 1)], [1, 1, unit('cavalry', 1, 1)], [0, 0, free]]), 'march');
+    expect(cardTargets(state, 'march').map(t => t.id)).toEqual([free.id]);
+    expect(playCard(state, 0, { id: line.id })).toBe(state);
   });
 
   test('Feint: one regiment may still move after attacking', () => {
@@ -189,6 +199,15 @@ describe('card effects', () => {
     // Played before the attack, it still lets the regiment move afterwards.
     const early = attackSquare(playCard(state, 0, { id: line.id }), [{ col: 1, row: 1 }], { col: 1, row: 2 }).state;
     expect(getValidMoves(early, unitAt(early, line.id), { col: 1, row: 1 })).toContainEqual({ col: 1, row: 0 });
+  });
+
+  test('a regiment on a Feint or Forced March gets the right explanation for a blocked move', () => {
+    const line = unit('infantry', 1, 3), foe = unit('infantry', 2, 1), rear = unit('infantry', 2, 1);
+    const state = holding(field([[1, 1, line], [1, 2, foe], [2, 3, rear]]), 'feint');
+    const fired = playCard(attackSquare(state, [{ col: 1, row: 1 }], { col: 1, row: 2 }).state, 0, { id: line.id });
+    expect(blockedMoveFeedback(fired, unitAt(fired, line.id), { col: 1, row: 1 }, { col: 1, row: 3 }).summary).not.toMatch(/already acted/);
+    const marching = playCard(holding(field([[0, 0, line], [2, 3, foe]]), 'march'), 0, { id: line.id });
+    expect(blockedMoveFeedback(marching, line, { col: 0, row: 0 }, { col: 2, row: 0 }).summary).not.toMatch(/that far/);
   });
 
   test('Extra Orders: one more attack order this turn', () => {
@@ -309,6 +328,17 @@ describe('determinism and records', () => {
     // A different deck seed in the record no longer matches.
     expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { seed: SEED + 1, drawn: 0 } } })).toThrow();
     expect(() => replayBattle({ ...replay, initial: { ...replay.initial, cards: { seed: -1, drawn: 0 } } })).toThrow('Invalid replay');
+  });
+
+  test('a replay may start mid-turn after Extra Orders', () => {
+    const line = unit('infantry', 1, 3), foe = unit('infantry', 2, 3);
+    const played = playCard(holding(field([[0, 0, line], [2, 3, foe]]), 'orders'), 0);
+    expect(played.actionPoints).toBeGreaterThan(played.maxActionPoints);
+    const initial = JSON.parse(JSON.stringify(played));
+    expect(replayBattle({ version: 2, rules: RULES_VERSION, initial, commands: [], final: stateFingerprint(played) })).toHaveLength(1);
+    // Without the card, so many orders are refused.
+    const { cards: _, ...plain } = initial;
+    expect(() => replayBattle({ version: 2, rules: RULES_VERSION, initial: plain, commands: [], final: stateFingerprint(plain) })).toThrow('Invalid replay');
   });
 
   test('card orders go through the command authority', () => {

@@ -226,7 +226,7 @@
     .route-map i.hill { background: #a8935a; box-shadow: inset 0 -4px #7d6b3d; }
     .route-map i.farmhouse { background: #8a5a3c; box-shadow: inset 0 0 0 2px #5e3a26; }
     #horde-cards button.forced-card { border-color: #e0875a; }
-    .mode-card.daily:has(+ .campaign) { margin-bottom: 8px; }
+    .mode-card.daily:has(+ :is(.campaign, .puzzles)) { margin-bottom: 8px; }
     /* Edge-to-edge on Android: keep the pinned March button clear of the system bars. */
     #campaign { width: 520px; max-width: min(520px, 96vw); max-height: calc(100dvh - 16px - 2 * max(var(--sat), var(--sab))); padding: 16px 16px 0; overflow-y: auto; }
     #campaign-kicker { margin: 0; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #c9b98e; }
@@ -703,15 +703,16 @@
     /* Floating above the board the coach has a fixed height, so one header row holds the step, title and
        every button, the actionable line goes first, and text that runs past the box fades out to hint it scrolls. */
     @media not all and (min-width: 900px) and (min-height: 600px) {
-      body > #tutorial-coach:not(.side) { container-type: inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 6px; row-gap: 5px; }
+      body > #tutorial-coach:not(.side) { container-type: inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 6px; row-gap: 5px; }
       body > #tutorial-coach:not(.side) > :is(.coach-head, .coach-actions) { display: contents; }
       body > #tutorial-coach:not(.side) #coach-step { grid-area: 1 / 1; }
       body > #tutorial-coach:not(.side) #coach-title { grid-area: 1 / 2; }
       body > #tutorial-coach:not(.side) #coach-progress { display: none; }
       body > #tutorial-coach:not(.side) #coach-restart { grid-area: 1 / 3; }
-      body > #tutorial-coach:not(.side) #coach-next { grid-area: 1 / 4; margin-left: 0; white-space: nowrap; }
+      body > #tutorial-coach:not(.side) #coach-hint { grid-area: 1 / 4; }
+      body > #tutorial-coach:not(.side) #coach-next { grid-area: 1 / 5; margin-left: 0; white-space: nowrap; }
       /* Set apart from Next, so the exit's wider touch target stays clear of it. */
-      body > #tutorial-coach:not(.side) #coach-exit { grid-area: 1 / 5; margin-left: 8px; width: 24px; height: 24px; }
+      body > #tutorial-coach:not(.side) #coach-exit { grid-area: 1 / 6; margin-left: 8px; width: 24px; height: 24px; }
       body > #tutorial-coach:not(.side) .coach-actions button { padding: 4px 8px; font-size: 12px; }
       body > #tutorial-coach:not(.side) #coach-task { order: -1; }
       body > #tutorial-coach:not(.side) #coach-body { grid-area: 2 / 1 / 3 / -1; align-self: stretch; padding-bottom: 8px;
@@ -750,6 +751,8 @@
     @container (max-width: 345px) {
       #tutorial-coach #coach-restart { font-size: 0; }
       #coach-restart::before { content: '↺'; content: '↺' / ''; font-size: 16px; line-height: 1; }
+      #tutorial-coach #coach-hint { font-size: 0; }
+      #coach-hint::before { content: '?'; content: '?' / ''; font-size: 16px; font-weight: 700; line-height: 1; }
     }
     @container (max-width: 240px) {
       #coach-step { display: none; }
@@ -788,6 +791,10 @@
     <button id="start-campaign" class="mode-card daily campaign">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>
       <span class="mode-text"><strong>Campaign</strong><span>5 linked battles · your army carries over</span></span>
+    </button>
+    <button id="start-puzzles" class="mode-card daily puzzles">
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v3a2 2 0 1 0 4 0V4h6v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4z"/></svg>
+      <span class="mode-text"><strong>Puzzles</strong><span>12 puzzles · win in one turn</span></span>
     </button>
     <div class="mode-grid" role="group" aria-label="Battle mode">
       <button id="start-tutorial" class="mode-card">
@@ -921,9 +928,10 @@
       <p><strong>Final wave:</strong> the tenth battle is the enemy's strongest army, always a forced march plus two more regiments, every one a Veteran or better. Break it to win the run.</p>
     </details>
     <details class="rules-section">
-      <summary>Daily March &amp; Campaign</summary>
+      <summary>Daily March, Campaign &amp; Puzzles</summary>
       <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared and then by fewest regiments lost over the whole run; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
       <p><strong>Campaign:</strong> five linked battles along the Valmont Road, each with its own fixed armies, ground and goal. Your army carries over: after a victory survivors heal and gain experience, the fallen stay lost, and new regiments join. A lost or conceded battle can be retried with the army you marched in with. Progress autosaves; Save &amp; exit continues later from the start of the battle.</p>
+      <p><strong>Puzzles:</strong> fixed positions where you must win in this one turn, by taking the red flag on B4 or destroying every red regiment. Red never moves. Combat has no dice, so every puzzle has an exact answer. Hint shows the next step of an answer from where your regiments stand, or tells you there is no win left; Retry starts over, and so does ending your turn. Solved puzzles are remembered on this device.</p>
     </details>
     <details class="rules-section">
       <summary>Opponents</summary>
@@ -948,6 +956,7 @@
     </div>
     <div class="coach-actions">
       <button id="coach-restart">Restart</button>
+      <button id="coach-hint" hidden>Hint</button>
       <button id="coach-next">Skip →</button>
     </div>
   </aside>

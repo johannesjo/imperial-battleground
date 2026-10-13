@@ -180,7 +180,7 @@ export function render(
   }
   const frontId = plannedTarget ? defenceOrder(state.grid[plannedTarget.row]![plannedTarget.col]!.units)[0]?.id : undefined;
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
-  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates);
+  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates, state.cards?.feint);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   // The tutorial outline goes under the forecast labels so it never hides their numbers.
   if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
@@ -761,14 +761,15 @@ function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean): void
   ctx.restore();
 }
 
-function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string, candidates: string[] = []): void {
+function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string, candidates: string[] = [], feint?: string): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   for (const pose of [...poses].sort((a, b) => a.y - b.y)) {
     const unit = pose.unit;
     const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
     const size = pose.size * cellSize * rc.unitScale;
     const selected = selectedUnitIds.includes(unit.id);
-    const spent = !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
+    // A Feint card leaves a regiment that has fired free to move.
+    const spent = !unit.advance && ((unit.hasAttacked && !(unit.id === feint && !unit.hasMoved)) || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
     ctx.save();
     ctx.globalAlpha = pose.opacity;
     if (selected) {
