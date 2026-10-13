@@ -4,6 +4,7 @@ import { assaultVerb } from './types';
 import { createInitialState, createUnit, getSquare } from './game-state';
 import { confirmHandoff, endTurn } from './actions';
 import { getValidAttacks, getValidMoves } from './rules';
+import type { PuzzleStep } from './puzzles';
 
 /** What the player has done so far in a drill: the battle itself plus their current selection and plans. */
 export interface TutorialView {
@@ -15,6 +16,8 @@ export interface TutorialView {
   readonly target: Position | null;
   /** The tile a move is being previewed to. */
   readonly move: Position | null;
+  /** Puzzles only: the rest of an answer from here once the player asked for a hint, or null if none is left. */
+  readonly hint?: readonly PuzzleStep[] | null;
 }
 
 /** The coach's next instruction and what it points at. */

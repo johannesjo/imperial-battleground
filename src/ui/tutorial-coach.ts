@@ -1,6 +1,6 @@
 // src/ui/tutorial-coach.ts
-// The guided tutorial: which drill is open, the coach that walks the player through it, and the
-// way into and out of the drills.
+// The guided tutorial and the puzzles: which drill or puzzle is open, the coach beside the board, and the
+// way into and out of them. Puzzles reuse the drills' coach, but it only gives the goal, and hints on request.
 import type { AttackResult } from '../types';
 import type { Feedback } from '../feedback';
 import { LANDSCAPE_PHONE_QUERY, setCoachFocus, upperStrip } from '../renderer';
@@ -8,8 +8,11 @@ import { regimentArt } from '../card-art';
 import { createDeploymentState } from '../deployment';
 import { randomTerrain, withTerrain } from '../terrain';
 import { SCENARIOS } from '../types';
-import { coachGuidance, TUTORIAL } from '../tutorial';
-import { activeAnimation, plannedMove, plannedTarget, queuedCharge, returnToMenu, selectedUnitIds, startBattle, startDrill, state } from '../battle-controller';
+import { coachGuidance, TUTORIAL, type TutorialLesson, type TutorialView } from '../tutorial';
+import { applyPuzzleStep, PUZZLE_LESSONS, PUZZLES, solvePuzzle, type PuzzleStep } from '../puzzles';
+import { stateFingerprint } from '../commands';
+import type { GameState } from '../types';
+import { activeAnimation, clearOrders, plannedMove, plannedTarget, queuedCharge, returnToMenu, selectedUnitIds, startBattle, startDrill, state } from '../battle-controller';
 import { battleSound, setChoosingMap, setOpponent, setPlayMode } from './menus';
 import { commandPanel, launchButton, moveButton, undoButton } from './command-panel';
 import { clearHordeRun, dropHorde } from './horde-camp';
@@ -17,10 +20,18 @@ import { dropCampaign } from './campaign-map';
 import { leaveOnline } from './online-play';
 import { canvas, draw, rc, startAnimLoop } from './view';
 
-/** The guided tutorial: which drill is open, the assaults resolved in it so far, and the pending move to the next drill. */
-export let tutorial: { index: number; attacks: AttackResult[]; complete: boolean; advance?: ReturnType<typeof setTimeout> } | null = null;
+/** The tutorial drills, or the puzzles. */
+export type Course = 'drills' | 'puzzles';
+const lessonsOf = (course: Course): readonly TutorialLesson[] => course === 'puzzles' ? PUZZLE_LESSONS : TUTORIAL;
+/** A puzzle hint: the answer from the position it was worked out for (null: no win from there). */
+interface Hint { readonly key: string; readonly state: GameState; readonly steps: readonly PuzzleStep[] | null }
+/** The open drill or puzzle: the assaults resolved in it so far, the pending move to the next one, and any hint. */
+export let tutorial: { course: Course; index: number; attacks: AttackResult[]; complete: boolean; advance?: ReturnType<typeof setTimeout>; hint?: Hint;
+  /** A puzzle started over because the turn ended: the fresh board's fingerprint, until the first order. */
+  retried?: string } | null = null;
 const TUTORIAL_KEY = 'tutorial-complete';
 const TUTORIAL_PROGRESS_KEY = 'tutorial-progress';
+const PUZZLES_SOLVED_KEY = 'puzzles-solved';
 const coach = document.getElementById('tutorial-coach')!;
 const tutorialDoneDialog = document.getElementById('tutorial-complete') as HTMLDialogElement;
 const coachTask = document.getElementById('coach-task')!;
@@ -37,38 +48,77 @@ function store(key: string, value: string) {
 export const tutorialSeen = () => stored(TUTORIAL_KEY) === '1';
 /** The first drill not yet completed, for resuming from the menu. */
 export const tutorialProgress = () => Math.min(TUTORIAL.length - 1, Math.max(0, Number(stored(TUTORIAL_PROGRESS_KEY)) || 0));
+/** Ids of the puzzles solved on this device. */
+export function solvedPuzzles(): Set<string> {
+  try { const ids: unknown = JSON.parse(stored(PUZZLES_SOLVED_KEY) ?? '[]'); return new Set(Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []); }
+  catch { return new Set(); }
+}
+function markSolved(index: number) {
+  const solved = solvedPuzzles().add(PUZZLES[index]!.id);
+  store(PUZZLES_SOLVED_KEY, JSON.stringify([...solved]));
+}
+/** The first puzzle not yet solved, or the first one once all are. */
+const nextPuzzle = () => Math.max(0, PUZZLES.findIndex(p => !solvedPuzzles().has(p.id)));
+export const inPuzzles = () => tutorial?.course === 'puzzles';
 /** A battle replaces the tutorial; a pending move to the next drill sees this and stays put. */
 export function dropTutorial() { tutorial = null; }
 export function noteTutorialAttack(attack: AttackResult) {
   if (tutorial) tutorial.attacks.push(attack);
 }
-export function startLesson(index: number) {
+export function startLesson(index: number, course: Course = 'drills') {
   leaveOnline();
   if (tutorial) clearTimeout(tutorial.advance);
-  tutorial = { index, attacks: [], complete: false };
+  tutorial = { course, index, attacks: [], complete: false };
   clearHordeRun(); dropCampaign(); setPlayMode('solo'); setChoosingMap(false);
-  // Drills are not real battles: nothing to record or save as a replay.
-  startDrill(TUTORIAL[index]!.setup());
+  // Drills and puzzles are not real battles: nothing to record or save as a replay.
+  startDrill(lessonsOf(course)[index]!.setup());
   draw(); startAnimLoop();
+}
+/** Starts the open drill or puzzle over. */
+export function restartLesson() {
+  if (tutorial && !activeAnimation) startLesson(tutorial.index, tutorial.course);
+}
+/** Ending the turn in a drill passes straight back to Blue; in a puzzle the turn was the whole puzzle. */
+export function lessonTurnEnded(): 'drill' | 'retry' {
+  if (!inPuzzles()) return 'drill';
+  restartLesson();
+  if (tutorial) tutorial.retried = stateFingerprint(state);
+  return 'retry';
+}
+/** A tap once a drill or puzzle is decided: on to the next one, or out. */
+export function lessonDecided() {
+  if (!tutorial) return;
+  const lessons = lessonsOf(tutorial.course), last = tutorial.index === lessons.length - 1;
+  if (tutorial.course === 'puzzles') {
+    if (tutorial.complete && !last) startLesson(tutorial.index + 1, 'puzzles');
+    else exitTutorial();
+    return;
+  }
+  if (!last) startLesson(tutorial.complete ? tutorial.index + 1 : tutorial.index);
+  else if (state.winner === 1) showTutorialComplete();
+  else exitTutorial();
 }
 function progressDots(list: HTMLElement) {
   const key = `${tutorial?.index}:${tutorial?.complete}`;
   if (list.dataset.key === key) return;
   list.dataset.key = key;
-  list.replaceChildren(...TUTORIAL.map((_, i) => {
+  const solved = solvedPuzzles();
+  list.replaceChildren(...lessonsOf(tutorial?.course ?? 'drills').map((_, i) => {
     const dot = document.createElement('li');
-    dot.className = i < (tutorial?.index ?? 0) || (i === tutorial?.index && tutorial.complete) ? 'cleared' : i === tutorial?.index ? 'current' : '';
+    const cleared = tutorial?.course === 'puzzles' ? solved.has(PUZZLES[i]!.id) : i < (tutorial?.index ?? 0);
+    dot.className = cleared || (i === tutorial?.index && tutorial.complete) ? 'cleared' : i === tutorial?.index ? 'current' : '';
     return dot;
   }));
 }
-/** Leaves the tutorial for the menu. Leaving early counts as seen too: it will not start by itself again. */
+/** Leaves the tutorial or the puzzles for the menu. Leaving the tutorial early counts as seen too: it will not start by itself again. */
 export function exitTutorial() {
-  store(TUTORIAL_KEY, '1');
+  const course = tutorial?.course ?? 'drills';
+  if (course === 'drills') store(TUTORIAL_KEY, '1');
   if (tutorial) clearTimeout(tutorial.advance);
   tutorial = null;
   tutorialDoneDialog.close();
   returnToMenu(); draw();
-  document.getElementById('start-tutorial')!.focus();
+  document.getElementById(course === 'puzzles' ? 'start-puzzles' : 'start-tutorial')!.focus();
 }
 export function showTutorialComplete() {
   if (tutorialDoneDialog.open) return;
@@ -85,7 +135,32 @@ export function tutorialHold(): string | undefined {
 }
 export function tutorialGuidance() {
   if (!tutorial || activeAnimation || queuedCharge) return undefined;
-  return coachGuidance(TUTORIAL[tutorial.index]!, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
+  return coachGuidance(lessonsOf(tutorial.course)[tutorial.index]!, lessonView(), tutorial.complete);
+}
+/** The hint still in force: carried along while the player follows it, dropped once they go their own way. */
+function currentHint(): Hint['steps'] | undefined {
+  const hint = tutorial?.hint;
+  if (!tutorial || !hint) return undefined;
+  const key = stateFingerprint(state);
+  if (hint.key === key) return hint.steps;
+  const [step, ...rest] = hint.steps ?? [];
+  if (step && rest.length && stateFingerprint(applyPuzzleStep(hint.state, step)) === key) {
+    tutorial.hint = { key, state, steps: rest };
+    return rest;
+  }
+  tutorial.hint = undefined;
+  return undefined;
+}
+function lessonView(): TutorialView {
+  return { state, attacks: tutorial?.attacks ?? [], selected: selectedUnitIds, target: plannedTarget, move: plannedMove, hint: currentHint() };
+}
+/** Works out the next step of an answer from the position on the board. */
+function showHint() {
+  if (!tutorial || tutorial.course !== 'puzzles' || tutorial.complete || activeAnimation || queuedCharge || state.phase !== 'playing') return;
+  tutorial.hint = { key: stateFingerprint(state), state, steps: solvePuzzle(state) };
+  // Whatever was lined up gives way, so the hinted regiments stand out.
+  clearOrders();
+  draw();
 }
 export const heldBack = (summary: string): Feedback => ({ title: 'Hold your fire!', summary, reasons: [summary], tags: ['Tutorial'] });
 function setPulse(element: Element, on: boolean) { element.classList.toggle('coach-pulse', on); }
@@ -98,45 +173,60 @@ function updateCoach() {
     for (const el of [launchButton, moveButton, undoButton]) setPulse(el, false);
     return;
   }
-  const lesson = TUTORIAL[tutorial.index]!;
-  const last = tutorial.index === TUTORIAL.length - 1;
+  const lessons = lessonsOf(tutorial.course), puzzles = tutorial.course === 'puzzles';
+  const lesson = lessons[tutorial.index]!;
+  const last = tutorial.index === lessons.length - 1;
   // Combat plays out before the coach moves on, so the payoff lands with the result.
   const busy = !!activeAnimation || !!queuedCharge;
-  const guidance = busy ? null : coachGuidance(lesson, { state, attacks: tutorial.attacks, selected: selectedUnitIds, target: plannedTarget, move: plannedMove }, tutorial.complete);
+  const guidance = busy ? null : coachGuidance(lesson, lessonView(), tutorial.complete);
   if (guidance?.done && !tutorial.complete) {
     tutorial.complete = true;
-    store(TUTORIAL_PROGRESS_KEY, String(Math.max(tutorialProgress(), Math.min(tutorial.index + 1, TUTORIAL.length - 1))));
+    if (puzzles) markSolved(tutorial.index);
+    else store(TUTORIAL_PROGRESS_KEY, String(Math.max(tutorialProgress(), Math.min(tutorial.index + 1, TUTORIAL.length - 1))));
     if (state.phase !== 'game-over') battleSound.cue('ready');
     // Restart the flourish even when the class was already set by an earlier drill.
     coach.classList.remove('celebrate'); void coach.offsetWidth; coach.classList.add('celebrate');
     coach.addEventListener('animationend', () => coach.classList.remove('celebrate'), { once: true });
     // Let the payoff sink in, then move straight on: no button to press between drills.
     const session = tutorial;
-    if (last) store(TUTORIAL_KEY, '1');
-    tutorial.advance = setTimeout(() => {
+    if (last && !puzzles) store(TUTORIAL_KEY, '1');
+    // The last puzzle stays on the board: there is nothing to move on to.
+    if (!(last && puzzles)) tutorial.advance = setTimeout(() => {
       if (tutorial !== session) return;
-      if (last) showTutorialComplete(); else startLesson(session.index + 1);
+      if (last) showTutorialComplete(); else startLesson(session.index + 1, session.course);
     }, last ? 1400 : 2200);
   }
   if (guidance) {
     coach.classList.toggle('done', guidance.done);
+    const retried = !guidance.done && !tutorial.hint && tutorial.retried === stateFingerprint(state);
+    const text = guidance.done && puzzles && last ? `${guidance.text} ${solvedPuzzles().size === PUZZLES.length ? 'Every puzzle solved!' : 'That was the last puzzle.'}`
+      : retried ? 'The turn ended and Red still stands. The board is reset: try another plan.' : guidance.text;
     // A live region: rewriting the same words would make screen readers announce them again.
-    if (coachTask.textContent !== guidance.text) coachTask.textContent = guidance.text;
+    if (coachTask.textContent !== text) coachTask.textContent = text;
   }
   setCoachFocus(guidance && !guidance.done ? { tiles: guidance.tiles ?? [], units: guidance.units, reserve: guidance.reserve, endTurn: ['end', 'launch', 'move'].includes(guidance.control ?? ''), exitLabel: true } : { tiles: [], exitLabel: true });
   setPulse(launchButton, guidance?.control === 'launch');
   setPulse(moveButton, guidance?.control === 'move');
   setPulse(undoButton, guidance?.control === 'undo');
   setPulse(document.getElementById('coach-restart')!, guidance?.control === 'restart');
-  document.getElementById('coach-step')!.textContent = `${tutorial.index + 1}/${TUTORIAL.length}`;
+  document.getElementById('coach-step')!.textContent = `${tutorial.index + 1}/${lessons.length}`;
   document.getElementById('coach-title')!.textContent = lesson.title;
   coachTip.textContent = lesson.tip;
   progressDots(document.getElementById('coach-progress')!);
   // Once a drill is done the next one follows by itself; eager players can jump straight there.
-  coachNext.hidden = tutorial.complete && last;
-  coachNext.textContent = tutorial.complete ? `Next: ${TUTORIAL[tutorial.index + 1]?.title} →` : last ? 'Skip' : 'Skip →';
+  coachNext.hidden = (tutorial.complete || puzzles) && last;
+  coachNext.textContent = tutorial.complete ? `Next: ${lessons[tutorial.index + 1]?.title} →` : last ? 'Skip' : 'Skip →';
   coachNext.classList.toggle('coach-pulse', tutorial.complete);
-  (document.getElementById('coach-restart') as HTMLButtonElement).disabled = busy;
+  const restart = document.getElementById('coach-restart') as HTMLButtonElement;
+  restart.disabled = busy;
+  restart.textContent = puzzles ? 'Retry' : 'Restart';
+  const hint = document.getElementById('coach-hint') as HTMLButtonElement;
+  hint.hidden = !puzzles || tutorial.complete;
+  hint.disabled = busy || state.phase !== 'playing';
+  coach.setAttribute('aria-label', puzzles ? 'Puzzle' : 'Tutorial');
+  const exit = document.getElementById('coach-exit')!;
+  exit.title = puzzles ? 'Exit puzzles' : 'Exit tutorial';
+  exit.setAttribute('aria-label', exit.title);
   // Wide, tall screens dock the coach atop the command panel; elsewhere it floats over the empty
   // enemy reserve, or beside the board when there is room.
   if (!dockedPanel.matches) {
@@ -166,9 +256,12 @@ export function syncTutorial() {
   badge.textContent = progress ? `Continue · drill ${progress + 1}` : 'New? Start here';
   document.getElementById('start-tutorial')!.classList.toggle('suggested', !tutorialSeen());
   // Mid-battle the tutorial would abandon the battle, so How to play only offers it from the menu.
-  document.getElementById('help-tutorial-row')!.hidden = state.phase !== 'scenario-select' && !tutorial;
+  document.getElementById('help-tutorial-row')!.hidden = inPuzzles() || (state.phase !== 'scenario-select' && !tutorial);
   // Inside a drill the button starts over from the first one.
   document.getElementById('help-tutorial')!.textContent = tutorial ? 'Restart tutorial' : 'Start tutorial';
+  const solved = solvedPuzzles().size;
+  document.querySelector('#start-puzzles .mode-text > span')!.textContent = solved
+    ? `${solved}/${PUZZLES.length} solved · win in one turn` : `${PUZZLES.length} puzzles · win in one turn`;
   updateCoach();
 }
 
@@ -181,11 +274,13 @@ export function setupTutorial() {
     if (state.phase !== 'scenario-select' && !tutorial) return;
     help.close(); startLesson(0);
   };
-  document.getElementById('coach-restart')!.onclick = () => { if (tutorial && !activeAnimation) startLesson(tutorial.index); };
+  document.getElementById('start-puzzles')!.onclick = () => startLesson(nextPuzzle(), 'puzzles');
+  document.getElementById('coach-restart')!.onclick = restartLesson;
+  document.getElementById('coach-hint')!.onclick = showHint;
   document.getElementById('coach-exit')!.onclick = () => exitTutorial();
   coachNext.onclick = () => {
     if (!tutorial || activeAnimation) return;
-    if (tutorial.index < TUTORIAL.length - 1) startLesson(tutorial.index + 1);
+    if (tutorial.index < lessonsOf(tutorial.course).length - 1) startLesson(tutorial.index + 1, tutorial.course);
     else exitTutorial();
   };
   document.getElementById('complete-menu')!.onclick = () => exitTutorial();

@@ -22,14 +22,14 @@ import type { GameAction } from './input';
 import { GRID_COLS, SCENARIOS } from './types';
 import { hordeMarshal } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
-import { passEnemyTurn, TUTORIAL } from './tutorial';
+import { passEnemyTurn } from './tutorial';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
 import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, settings, solo } from './ui/menus';
 import { closeCommands, closeOptions, setFeedback } from './ui/command-panel';
 import { campOpen, clearHordeRun, dailyDay, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
-import { dropTutorial, exitTutorial, heldBack, noteTutorialAttack, showTutorialComplete, startLesson, tutorial, tutorialHold } from './ui/tutorial-coach';
+import { dropTutorial, exitTutorial, heldBack, lessonDecided, lessonTurnEnded, noteTutorialAttack, tutorial, tutorialHold } from './ui/tutorial-coach';
 import { hostOnline, leaveOnline, online, onlineWaitFeedback, resignOnline, sealFormation, sendOnlineTurn } from './ui/online-play';
 import { draw, needsAnimation, rc, startAnimLoop } from './ui/view';
 
@@ -413,12 +413,7 @@ export function handleAction(action: GameAction) {
     // Once sending has failed, let the player go if they insist: a reload resumes from the log.
     if (online?.pending && (!online.error || !window.confirm('Your last orders have not reached the server yet. Leave anyway?'))) { draw(); return; }
     if (action.type === 'tap' || action.type === 'selectGrid' || action.type === 'selectReserve') {
-      if (tutorial) {
-        if (tutorial.index !== TUTORIAL.length - 1) startLesson(tutorial.complete ? tutorial.index + 1 : tutorial.index);
-        else if (state.winner === 1) showTutorialComplete();
-        else exitTutorial();
-        return;
-      }
+      if (tutorial) { lessonDecided(); return; }
       clearHordeRun(); dropCampaign();
       leaveOnline();
       returnToMenu();
@@ -642,9 +637,9 @@ export function handleAction(action: GameAction) {
       battleSound.cue('turn');
       maneuverHistory = [];
       if (tutorial) {
-        // Red holds still in drills, so the turn comes straight back with fresh orders.
-        state = passEnemyTurn(state);
-        clearSelection(); computeSquarePreviews(); draw();
+        // Red holds still in drills, so the turn comes straight back with fresh orders. A puzzle starts over.
+        if (lessonTurnEnded() === 'drill') { state = passEnemyTurn(state); clearSelection(); computeSquarePreviews(); }
+        draw();
         return;
       }
       state = recordedEndTurn(state);
