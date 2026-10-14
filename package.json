@@ -18,7 +18,7 @@
     "db:migrate": "bun scripts/apply-migrations.ts"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.1.0",
+    "@capacitor/cli": "8.5.3",
     "@playwright/test": "1.56.1",
     "@types/bun": "latest",
     "vite": "^7.3.1"
@@ -27,9 +27,9 @@
     "typescript": "^5"
   },
   "dependencies": {
-    "@capacitor/android": "8.1.0",
+    "@capacitor/android": "8.5.3",
     "@capacitor/app": "8.1.2",
-    "@capacitor/core": "8.1.0",
+    "@capacitor/core": "8.5.3",
     "@supabase/supabase-js": "^2.117.2"
   },
   "version": "1.0.1"
