@@ -212,9 +212,12 @@ export class BattleRecording {
         from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
         .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
       const first = moved[0];
-      if (moved.length > 1 && (moved.every(p => !p.from) || moved.some(p => p.unit.type === 'artillery'))) {
+      const formation = moved.length > 1 && first?.from && moved.every(p => p.from && p.from.col === first.from!.col && p.from.row === first.from!.row)
+        && stateFingerprint(moveUnits(before, moved.map(p => p.unit.id), first.from, first.to)) === stateFingerprint(after);
+      if (moved.length > 1 && (moved.every(p => !p.from) || moved.some(p => p.unit.type === 'artillery') || !formation)) {
         // Several reinforcements deployed at once replay as one deploy command each. Formations with
         // guns replay as one move each too, so referees from before gun formations still accept them.
+        // So do regiments that moved together from several tiles, or that could not march as one formation.
         const last = moved.reduce((step, p) => {
           const next = p.from ? moveUnit(step, p.unit.id, p.from, p.to) : deployUnit(step, p.unit.id, p.to);
           this.capture(step, next);

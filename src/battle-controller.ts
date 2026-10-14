@@ -5,7 +5,7 @@
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
+import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -225,7 +225,7 @@ export function computeSquarePreviews(): void {
     const plan = planAssault(target);
     if (plan) squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...forecastAttack(plan.state, plan.squares, target, plan.ids) });
   }
-  movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares[0] ?? null, plannedMove) : null;
+  movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares, plannedMove) : null;
   if (movePreview && plannedMove) {
     const route = movePreview.route.map(coordinate).join(' → ');
     setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
@@ -634,7 +634,7 @@ export function handleAction(action: GameAction) {
       // Tapping open ground (or the MOVE HERE label) in a valid destination previews the move.
       // Tapping a friendly regiment there selects it, so groups and assaults can still be built
       // across squares; once the move is previewed, a tap anywhere in that square confirms it.
-      if (selectedUnitIds.length >= 1 && selectedSquares.length === 1 && validMoves.some(m => samePos(m, pos))) {
+      if (selectedUnitIds.length >= 1 && validMoves.some(m => samePos(m, pos))) {
         const targetSq = getSquare(state, pos);
         const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
         const tappedExistingUnit = friendlyUnits[action.unitIndex];
@@ -642,11 +642,7 @@ export function handleAction(action: GameAction) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
-          if (selectedUnitIds.length === 1) {
-            state = moveUnit(state, selectedUnitIds[0]!, selectedSquares[0]!, pos);
-          } else {
-            state = moveUnits(state, selectedUnitIds, selectedSquares[0]!, pos);
-          }
+          state = moveSelection(state, selectedUnitIds, selectedSquares, pos);
           clearSelection();
           break;
         }
@@ -735,22 +731,15 @@ export function handleAction(action: GameAction) {
       } else if (enemy && state.actionPoints === 0) {
         feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to refill your attack orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
       } else if (selectedUnitIds.length && selectedSquares.length) {
-        const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
-        if (selectedSquares.length > 1) {
-          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments on the same tile can move together.', reasons: ['Deselect the other tiles, or cancel and select a single formation. Selecting several tiles is for coordinated assaults.'], tags: [] };
-        } else {
-          // Explain the regiment that actually holds the formation back, not just the first one picked.
-          const from = selectedSquares[0]!;
-          const blocker = units.find(u => !getValidMoves(state, u, from).some(m => samePos(m, pos)));
-          if (blocker) {
-            const blocked = blockedMoveFeedback(state, blocker, from, pos);
-            feedbackOverride = units.length > 1 ? { ...blocked, title: `Blocked: ${unitName(blocker)}` } : blocked;
-          } else if (units.length > 1) {
-            const reason = (getSquare(state, pos)?.units.length ?? 0) + units.length > 3 ? 'The formation will not fit: at most three regiments per tile.'
-              : units.some(u => u.advance) ? 'Regiments advancing into a cleared tile move on their own.'
-              : 'Mixed formations march one tile at a time. Only cavalry and warriors together move two.';
-            feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
-          }
+        // Explain the regiment that actually holds the selection back, not just the first one picked.
+        const units = selectedSquares.flatMap(from => getSquare(state, from)?.units.filter(u => selectedUnitIds.includes(u.id)).map(u => ({ u, from })) ?? []);
+        const blocker = units.find(({ u, from }) => !getValidMoves(state, u, from).some(m => samePos(m, pos)));
+        if (blocker) {
+          const blocked = blockedMoveFeedback(state, blocker.u, blocker.from, pos);
+          feedbackOverride = units.length > 1 ? { ...blocked, title: `Blocked: ${unitName(blocker.u)}` } : blocked;
+        } else if (units.length > 1) {
+          const reason = 'They will not all fit: at most three regiments per tile.';
+          feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
         }
       } else {
         clearSelection();
