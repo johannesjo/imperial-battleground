@@ -3,8 +3,8 @@
 // order would be carried out. Pure functions of the state and the selection.
 import type { GameState, Position } from './types';
 import { getSquare } from './game-state';
-import { getValidMoves, getValidGroupMoves, getValidAttacks, isFast } from './rules';
-import { chargeApproach, planRides, previewAttack } from './actions';
+import { getValidMoves, getValidAttacks, isFast } from './rules';
+import { chargeApproach, locateSelection, moveSelection, planRides, previewAttack } from './actions';
 import type { Ride } from './actions';
 import { coordinate, attackRestriction, unitName } from './feedback';
 
@@ -21,13 +21,12 @@ export function selectionMoves(state: GameState, selectedUnitIds: string[], sele
     const onlyUnit = getSquare(state, onlySq)?.units.find(u => u.id === onlyId);
     return onlyUnit ? getValidMoves(state, onlyUnit, onlySq) : [];
   }
-  // Multi-unit: only if all from same square
-  if (selectedSquares.length !== 1) return [];
-  const sq = getSquare(state, selectedSquares[0]!);
-  if (!sq) return [];
-  const units = selectedUnitIds.map(id => sq.units.find(u => u.id === id)).filter((u): u is typeof sq.units[number] => !!u);
-  if (units.length !== selectedUnitIds.length) return [];
-  return getValidGroupMoves(state, units, selectedSquares[0]!);
+  const units = locateSelection(state, selectedUnitIds, selectedSquares);
+  if (!units) return [];
+  // Any square one of them could reach, kept only if the whole selection really gets there.
+  const candidates = units.flatMap(({ unit, from }) => getValidMoves(state, unit, from))
+    .filter((p, i, all) => all.findIndex(q => samePos(p, q)) === i);
+  return candidates.filter(to => moveSelection(state, selectedUnitIds, selectedSquares, to) !== state);
 }
 
 /** Targets the selection can attack where it stands, and the ones it can only reach by riding in first. */
