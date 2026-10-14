@@ -1,0 +1,201 @@
+// src/render/hud.ts
+// The HUD around and over the board: status bars, the order buttons, and the forecast labels drawn on tiles.
+import type { GameState, Player, SquarePreview } from '../types';
+import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
+import { GROUND_SCALE } from '../battlefield-view';
+import { canReadyDeployment } from '../deployment';
+import { COLORS, monoFont, playerColorLight, roundRect } from '../theme';
+import { animTime, clamp, coachFocus, primaryAction, type PrimaryAction, type RenderContext } from './context';
+import { barSpan, battleButtons } from './layout';
+
+// --- Status Bar ---
+
+export function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y: number, _flipped: boolean): void {
+  const { ctx, width } = rc;
+  const current = state.currentPlayer === player;
+  const span = barSpan(rc, 14);
+  const left = span.x, right = span.x + span.width;
+  const bar = ctx.createLinearGradient(0, y, width, y);
+  bar.addColorStop(0, '#101b19'); bar.addColorStop(0.5, current ? '#2d382a' : '#1d2822'); bar.addColorStop(1, '#101b19');
+  ctx.fillStyle = bar; ctx.fillRect(0, y, width, rc.statusBarHeight);
+  ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
+  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + rc.statusBarHeight / 2 - 6, 5, 12);
+  ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + rc.statusBarHeight / 2);
+  ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
+  ctx.font = monoFont(11);
+  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK ORDER${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + rc.statusBarHeight / 2);
+}
+
+// --- Forecast labels ---
+
+const COMPACT_BONUS: Record<string, string> = {
+  'combined-arms-2': 'CA',
+  'combined-arms-3': 'CA+',
+  'flanking-2': 'FL',
+  'flanking-3': 'FL+',
+  'cavalry-charge': 'CH',
+};
+
+function drawBottomLabel(ctx: CanvasRenderingContext2D, text: string, color: string, x: number, y: number, cellSize: number): void {
+  const fontSize = clamp(cellSize * 0.14, 12, 16);
+  ctx.font = monoFont(fontSize, 'bold');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  const textWidth = ctx.measureText(text).width;
+  const pad = 3;
+  const stripH = fontSize + pad * 2;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+  roundRect(ctx, x + (cellSize - textWidth) / 2 - pad, y + cellSize - stripH, textWidth + pad * 2, stripH, 3);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + cellSize / 2, y + cellSize - pad);
+}
+
+function drawTopLabel(ctx: CanvasRenderingContext2D, text: string, color: string, x: number, y: number, cellSize: number): void {
+  const fontSize = clamp(cellSize * 0.11, 10, 13);
+  ctx.font = monoFont(fontSize, 'bold');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const textWidth = ctx.measureText(text).width;
+  const pad = 2;
+  const stripH = fontSize + pad * 2;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+  roundRect(ctx, x + (cellSize - textWidth) / 2 - pad, y, textWidth + pad * 2, stripH, 3);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + cellSize / 2, y + pad);
+}
+
+export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePreview, x: number, y: number, cellSize: number, planned = false, rowHeight = cellSize * GROUND_SCALE): void {
+  y += rowHeight - cellSize;
+  if (preview.type === 'move') {
+    drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
+  } else if (preview.type === 'attack') {
+    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'STANDS'}`;
+    // Once attackers are chosen, the target itself says how to carry the assault out.
+    const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
+      : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
+        preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
+    const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
+      : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
+      : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? `Cover −${FARMHOUSE_COVER} dmg`
+      : preview.terrainNotes?.some(n => n.startsWith('Dug in')) ? `Dug in −${WOODS_COVER} dmg`
+      : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
+      : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
+    if (note && !planned) lines.push(note);
+    // Lines far too wide for the tile split at their separators while the rows still fit its height;
+    // the rest shrink to 9px before fillText squeezes them.
+    let fontSize = Math.max(9, Math.min(11, cellSize / 10));
+    ctx.font = monoFont(fontSize, 'bold');
+    const limit = cellSize - 10;
+    const fits = (line: string) => ctx.measureText(line).width * 9 / fontSize <= limit * 1.15;
+    const whole = lines.map((text, i) => ({ text, headline: i === 0 }));
+    const split = lines.flatMap((line, i) => (fits(line) ? [line] : line.split(' · ')).map(text => ({ text, headline: i === 0 })));
+    const rows = split.length * 12 + 4 <= rowHeight - 4 ? split : whole;
+    const widest = Math.max(...rows.map(row => ctx.measureText(row.text).width));
+    if (widest > limit) fontSize = Math.max(9, fontSize * limit / widest);
+    const h = rows.length * (fontSize + 3) + 4;
+    ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
+    ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    rows.forEach((row, i) => {
+      ctx.fillStyle = row.headline ? '#fff1ca' : '#ddc898';
+      ctx.fillText(row.text, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), limit);
+    });
+  } else if (preview.type === 'selected') {
+    const lineShots = preview.lineShots ?? 0;
+    const gunShots = preview.gunShots ?? 0;
+    const totalShots = preview.totalShots ?? 0;
+    if (totalShots > 0) {
+      let shotsLabel: string;
+      if (lineShots > 0 && gunShots > 0) {
+        shotsLabel = `${lineShots} melee ${gunShots} art`;
+      } else {
+        shotsLabel = `${totalShots} shots`;
+      }
+      drawBottomLabel(ctx, shotsLabel, '#fff', x, y, cellSize);
+    }
+    const bonuses = preview.bonuses ?? [];
+    if (bonuses.length > 0) {
+      const bonusStr = bonuses.map(b => `\u2605${COMPACT_BONUS[b] ?? b}`).join(' ');
+      drawTopLabel(ctx, bonusStr, COLORS.textGold, x, y, cellSize);
+    }
+  }
+}
+
+// --- Buttons ---
+
+export function renderButtons(rc: RenderContext, state: GameState, locked: string | null = null, endTurnReady = false): void {
+  const { ctx } = rc;
+  const buttons = battleButtons(rc);
+  ctx.save();
+  const primary = !locked && state.phase === 'playing' ? primaryAction : null;
+  if (primary) renderPrimaryButton(rc, primary, buttons);
+  else {
+    if (locked || (state.phase === 'deployment' && !canReadyDeployment(state))) ctx.globalAlpha = 0.55;
+    const brass = ctx.createLinearGradient(0, buttons.y, 0, buttons.y + buttons.height);
+    brass.addColorStop(0, '#ead6a1'); brass.addColorStop(1, '#b49a62');
+    ctx.fillStyle = brass; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+    ctx.fillStyle = '#e7d2a3'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, 2);
+    ctx.fillStyle = '#796746'; ctx.fillRect(buttons.x, buttons.y + buttons.height - 3, buttons.endWidth, 3);
+    const ready = endTurnReady && !locked && state.phase === 'playing';
+    if (ready) {
+      // Every order is given: the end-turn button glows to draw the eye.
+      ctx.save();
+      ctx.globalAlpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(animTime * 4));
+      ctx.fillStyle = '#fff6d8'; ctx.fillRect(buttons.x, buttons.y, buttons.endWidth, buttons.height);
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(animTime * 4);
+      ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2; ctx.strokeRect(buttons.x - 1, buttons.y - 1, buttons.endWidth + 2, buttons.height + 2);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#19231c'; ctx.font = monoFont(13, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const readyLabel = 'ORDERS GIVEN · END TURN  →';
+    const label = locked ?? (state.phase === 'deployment' ? 'READY  →'
+      : ready && ctx.measureText(readyLabel).width + 24 <= buttons.endWidth ? readyLabel : 'END TURN  →');
+    // The max widths squeeze a label slightly on the narrowest phones instead of letting it run past its button.
+    ctx.fillText(label, buttons.x + buttons.endWidth / 2, buttons.y + buttons.height / 2, buttons.endWidth - 12);
+  }
+  ctx.globalAlpha = locked ? 0.55 : 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (buttons.quickWidth) {
+    ctx.fillStyle = '#304437'; ctx.fillRect(buttons.quickX, buttons.y, buttons.quickWidth, buttons.height);
+    ctx.strokeStyle = '#b7bf8e80'; ctx.lineWidth = 1;
+    ctx.strokeRect(buttons.quickX + 0.5, buttons.y + 0.5, buttons.quickWidth - 1, buttons.height - 1);
+    ctx.fillStyle = '#e9dfc6'; ctx.font = monoFont(11);
+    ctx.fillText('QUICK FORMATION', buttons.quickX + buttons.quickWidth / 2, buttons.y + buttons.height / 2, buttons.quickWidth - 10);
+  }
+  ctx.fillStyle = '#1b261f'; ctx.fillRect(buttons.retreatX, buttons.y, 80, buttons.height);
+  ctx.strokeStyle = '#7e80604d'; ctx.lineWidth = 1; ctx.strokeRect(buttons.retreatX + 0.5, buttons.y + 0.5, 79, buttons.height - 1);
+  ctx.fillStyle = '#adad96'; ctx.font = monoFont(11);
+  ctx.fillText(state.phase === 'deployment' ? 'RESET' : coachFocus?.exitLabel ? 'EXIT' : 'CONCEDE', buttons.retreatX + 40, buttons.y + buttons.height / 2, 70);
+  ctx.restore();
+}
+
+/** The main button while an order is lined up: battle-red when it will fire, dimmed while attackers are still missing. */
+function renderPrimaryButton(rc: RenderContext, action: PrimaryAction, buttons: ReturnType<typeof battleButtons>): void {
+  const { ctx } = rc;
+  const { x, y, endWidth: w, height: h } = buttons;
+  ctx.save();
+  if (!action.ready) ctx.globalAlpha = 0.6;
+  const fill = ctx.createLinearGradient(0, y, 0, y + h);
+  fill.addColorStop(0, action.ready ? '#e2804f' : '#8a6a52'); fill.addColorStop(1, action.ready ? '#a8432a' : '#5d4637');
+  ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#ffd2a866'; ctx.fillRect(x, y, w, 2);
+  ctx.fillStyle = '#5a2216'; ctx.fillRect(x, y + h - 3, w, 3);
+  if (action.ready) {
+    ctx.save();
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(animTime * 5);
+    ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#fff4e2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#0008'; ctx.shadowBlur = 3;
+  // Narrow landscape boards leave little room: prefer the full label, then the short one, shrinking before clipping.
+  const fits = (text: string, size: number) => { ctx.font = monoFont(size, 'bold'); return ctx.measureText(text).width + 12 <= w; };
+  const [text, size] = ([[action.label, 14], [action.label, 12], [action.short, 14], [action.short, 12], [action.short, 10]] as const)
+    .find(([t, s]) => fits(t, s)) ?? [action.short, 9];
+  ctx.font = monoFont(size, 'bold');
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillText(text, x + w / 2, y + h / 2);
+  ctx.restore();
+}
