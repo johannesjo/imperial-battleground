@@ -80,12 +80,7 @@ export function setupOnline() {
   rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
   myBattles = setupMyBattles(id => joinOnline(id));
   inviteButton.onclick = showInvite;
-  leaveButton.onclick = () => {
-    if (!online) return;
-    // Waiting on the opponent is safe to leave unasked, unless our orders are still being sent.
-    if (waitingOnOpponent() && !online.pending) { exitOnline(); return; }
-    leaveOnlineBattle();
-  };
+  leaveButton.onclick = leaveOnlineBattle;
   // Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
   // never become a rated resignation; a battle joined meanwhile simply carries on.
   stopSearchButton.onclick = async () => {
@@ -137,9 +132,11 @@ export function syncOnlineButtons() {
   leaveButton.textContent = waitingOnOpponent() ? 'Back to menu' : 'Leave battle';
 }
 
-/** Our orders are in and the opponent holds the turn. */
+/** Our orders are in and the opponent holds the turn. Not while their turn is being replayed: leaving then would
+ *  pull the animation out from under it. */
 function waitingOnOpponent(): boolean {
-  return !!online && online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat;
+  return !!online && online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat
+    && !online.busy && !activeAnimation;
 }
 
 /** Ranked battles name the opponent and the stakes above the board. */
@@ -192,6 +189,8 @@ function exitOnline() {
 /** Leaves the online battle on screen for the menu once the player confirms. The battle itself stays open to return to. */
 export function leaveOnlineBattle() {
   if (!online) return;
+  // Waiting on the opponent is safe to leave unasked, unless our orders are still being sent.
+  if (waitingOnOpponent() && !online.pending) { exitOnline(); return; }
   const question = online.pending ? 'Your last orders have not reached the server yet. Leave anyway?'
     : online.match.ranked ? 'Leave this battle? It stays open: return to it from Ranked.' : 'Leave this battle? It stays open: return to it from Multiplayer.';
   if (window.confirm(question)) exitOnline();
@@ -202,11 +201,12 @@ export function onlineWaitFeedback(): Feedback | null {
   if (online.pending) return { title: 'Sending orders…', summary: 'Your turn is being saved.', reasons: [], tags: ['Online'] };
   if (state.phase === 'game-over') return null;
   const enemy = armyName(online.seat === 1 ? 2 : 1);
+  const menu = online.match.ranked ? 'Ranked' : 'Multiplayer';
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
-  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from Multiplayer.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from ${menu}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
-    return { title: `${enemy} · planning`, summary: `Your turn is done. Waiting for the ${enemy.toLowerCase()}. Tap Back to menu: the battle stays open under ${online.match.ranked ? 'Ranked' : 'Multiplayer'}.`, reasons: [], tags: ['Online', 'Enemy turn'] };
+    return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu and return from ${menu} later.`, reasons: [], tags: ['Online', 'Enemy turn'] };
   }
   return null;
 }
@@ -543,6 +543,8 @@ async function playOnlineTurns() {
         beginAnimation(state, step.after, step.attack);
         draw();
         await animationEnd();
+        // Left for the menu meanwhile: nothing more may land on its screen.
+        if (online !== session) return;
       }
       if (stateFingerprint(state) !== turn.fingerprint) throw new Error('Replayed turn diverged');
       session.applied++;
