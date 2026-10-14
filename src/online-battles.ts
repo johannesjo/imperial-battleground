@@ -24,7 +24,7 @@ export function myBattle(row: MatchListRow, deployments: DeploymentListRow[], ui
   const seat: Player | null = row.host_player === uid ? 1 : row.guest_player === uid ? 2 : null;
   if (!seat || (row.status !== 'open' && row.status !== 'active')) return null;
   const base = { id: row.id, scenario: row.scenario, seat, turnCount: row.turn_count, lastMoveAt: row.last_move_at };
-  if (!row.guest_player) return { ...base, state: 'invite', deploying: true, sealed: false };
+  if (!row.guest_player) return { ...base, state: 'invite', deploying: true, sealed: deployments.some(d => d.match_id === row.id && d.seat === seat) };
   const mine = deployments.find(d => d.match_id === row.id && d.seat === seat);
   const theirs = deployments.find(d => d.match_id === row.id && d.seat !== seat);
   if (!mine?.revealed_at || !theirs?.revealed_at) {

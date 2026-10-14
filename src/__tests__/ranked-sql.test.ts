@@ -62,7 +62,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -185,6 +185,18 @@ test.skipIf(!enabled)('migration runner: dry run, fresh setup, repeat runs, chec
   expect(await sql(client(`select * from public.ib_ranked_profiles;`), true)).toContain('permission denied');
   const casualGuest = `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${guest}'; select status from public.ib_join_match('casual');`;
   expect(await sql(casualGuest)).toContain('active');
+});
+
+test.skipIf(!enabled)('a casual host can seal before the guest joins; only seated players commit', async () => {
+  const as = (uid: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${uid}'; ${q}`;
+  const commit = (uid: string, seat: number) => `insert into public.ib_deployments(match_id,seat,player,commit_hash) values('sealed',${seat},'${uid}',repeat('a',64));`;
+  await sql(as(host, `insert into public.ib_matches(id,host_player,scenario,initial_state) values('sealed','${host}',0,'{}');`));
+  expect(await sql(as(guest, commit(guest, 2)), true)).toContain('row-level security');
+  await sql(as(host, commit(host, 1)));
+  expect(await sql(as(host, `update public.ib_deployments set formation='[]',salt='s' where match_id='sealed' and seat=1;`), true)).toContain('both formations');
+  expect(await sql(as(guest, `select status from public.ib_join_match('sealed');`))).toContain('active');
+  await sql(as(guest, commit(guest, 2)));
+  await sql(as(host, `update public.ib_deployments set formation='[]',salt='s' where match_id='sealed' and seat=1;`));
 });
 
 (enabled ? test : test.skip)('turn persistence is ordered and retries award Elo exactly once', async () => {
