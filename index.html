@@ -233,8 +233,10 @@
     #horde-cards .record { display: block; grid-column: -2 / -1; margin-top: 4px; font-size: 12px; color: #c9b98e; }
     #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
     #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
-    #online-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    #online-actions button { flex: 1 1 auto; min-height: 44px; }
+    #online-actions, #alerts-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    #online-actions button, #alerts-actions button { flex: 1 1 auto; min-height: 44px; }
+    #alerts-title:focus { outline: none; }
+    #alerts-enable { font-weight: 700; background: linear-gradient(135deg, #ead5a0, #b89a5d); color: #20271e; border-color: #edd6a0; }
     #horde-leave, #horde-retry { min-height: 44px; }
     .camp-actions { display: flex; gap: 8px; }
     .camp-actions button { flex: 1; min-height: 44px; }
@@ -838,6 +840,7 @@
     <button id="speed" hidden>Speed 1×</button>
     <button id="quick-battles" title="Shorter assault animations; tap or press Space to skip one">Quick battles off</button>
     <button id="auto-end-turn" title="End your turn automatically once no regiment has an order left">Auto end turn off</button>
+    <button id="turn-alerts" title="A notification when an online battle is waiting on you" aria-pressed="false" hidden>Turn alerts off</button>
     </div>
     <button id="toggle-options" class="mobile-only" aria-label="Options" title="Options" aria-expanded="false" aria-controls="options-menu"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></svg></button>
     <button id="undo" aria-label="Undo last maneuver" title="Undo last maneuver" hidden disabled><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -2)"/></svg><span class="button-label">Undo</span></button>
@@ -1123,6 +1126,11 @@
       <button id="online-share" hidden>Share</button>
     </div>
     <div id="online-actions"><button id="online-cancel" hidden>Stop searching</button><button id="online-close">Back</button></div>
+  </dialog>
+  <dialog id="alerts-dialog" aria-labelledby="alerts-title">
+    <h2 id="alerts-title" tabindex="-1">Turn alerts</h2>
+    <p>Get a notification when an opponent joins or it’s your turn, so you can close the game meanwhile.</p>
+    <div id="alerts-actions"><button id="alerts-later">Not now</button><button id="alerts-enable">Notify me</button></div>
   </dialog>
   <dialog id="campaign" aria-labelledby="campaign-title">
     <p id="campaign-kicker"></p>

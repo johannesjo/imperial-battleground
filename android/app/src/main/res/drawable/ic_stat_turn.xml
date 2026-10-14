@@ -1,0 +1,6 @@
+<!-- Status bar icon for turn alerts: the launcher's shield and tower, in white on transparent as Android requires. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M4,4L12,2L20,4V12Q20,18 12,22Q4,18 4,12Z M8,7.2H10V9.1H11V6.2H13V9.1H14V7.2H16V11.4H14.3V15.9H15.7V17.5H8.3V15.9H9.7V11.4H8Z" />
+</vector>

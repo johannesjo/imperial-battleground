@@ -53,7 +53,14 @@ beforeAll(async () => {
     grant usage on schema auth,public to authenticated,anon,service_role;
     create publication supabase_realtime;
     -- Like Supabase: new functions are executable by API roles unless a migration revokes them.
-    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+    -- Stand-ins for Supabase's Vault and pg_net (0013): requests are recorded instead of sent.
+    create schema vault;
+    create table vault.decrypted_secrets (name text primary key, decrypted_secret text);
+    create schema net;
+    create table net.calls (id bigserial primary key, url text, body jsonb, headers jsonb);
+    create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 5000)
+      returns bigint language sql as $$ insert into net.calls(url, body, headers) values (url, body, headers) returning id $$;`);
   for (const migration of ['0001_online_matches', '0002_ranked_matches']) await sql(await Bun.file(`supabase/migrations/${migration}.sql`).text());
   await sql(`insert into public.ib_ranked_profiles(player,pgs_player_id,display_name,rating,games,wins,losses) values('${veteran}','pgs-veteran','Veteran',1176,3,1,2),
       ('${underdog}','pgs-underdog','Underdog',1184,1,0,1);
@@ -62,7 +69,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join', '0012_player_identity', '0013_horde_daily_retries']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join', '0012_player_identity', '0013_turn_alerts', '0014_horde_daily_retries']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -494,7 +501,7 @@ test.skipIf(!enabled)('daily horde: first finished run counts, names are generat
   expect(await sql(`set role anon; set request.jwt.claim.sub=''; select string_agg(place || '|' || mine, ',') from public.ib_horde_daily_board(${today}, null);`)).toBe('1|false,2|false');
   expect(await sql(`set role anon; select count(*) from public.ib_horde_daily_board(${today}, -5);`)).toBe('1');
   // The latest migration can run again without losing rows.
-  await sql(`begin; ${await Bun.file('supabase/migrations/0013_horde_daily_retries.sql').text()} commit;`);
+  await sql(`begin; ${await Bun.file('supabase/migrations/0014_horde_daily_retries.sql').text()} commit;`);
   expect(await sql(`select count(*) from public.ib_horde_daily;`)).toBe('3');
 });
 
@@ -538,4 +545,153 @@ test.skipIf(!enabled)('daily horde: retries are recorded and rank before losses'
   await sql(`update public.ib_ranked_profiles set avatar_url='${picture}' where player='${guest}';`);
   expect(await sql(service(`select public.ib_ranked_card(p,'${host}')->>'avatar_url' from public.ib_ranked_profiles p where player='${guest}';`))).toBe(picture);
   expect(await sql(`update public.ib_ranked_profiles set avatar_url='http://lh3.googleusercontent.com/a' where player='${guest}';`, true)).toContain('avatar_check');
+});
+
+test.skipIf(!enabled)('turn alerts: every wait on a player reaches ib-notify once, from casual and ranked battles alike', async () => {
+  const a = 'aaaaaaaa-0000-0000-0000-00000000000a', b = 'bbbbbbbb-0000-0000-0000-00000000000b';
+  const rhea = '66666666-0000-0000-0000-000000000006', sol = '77777777-0000-0000-0000-000000000007';
+  const names: Record<string, string> = { [a]: 'A', [b]: 'B', [rhea]: 'Rhea', [sol]: 'Sol' };
+  const as = (uid: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${uid}'; ${q}`;
+  const token = (name: string) => `${name}:${'x'.repeat(40)}`;
+  // Each alert sent since the last call, as "player:kind", oldest first.
+  const alerts = async () => {
+    const rows = await sql(`select body->>'player', body->>'kind' from net.calls order by id; delete from net.calls;`);
+    return rows ? rows.split('\n').map(row => { const [player, kind] = row.split('|'); return `${names[player!] ?? player}:${kind}`; }) : [];
+  };
+  const turn = (uid: string, id: string, index: number) =>
+    sql(as(uid, `insert into public.ib_turns(match_id,turn_index,seat,player,commands,fingerprint) values('${id}',${index},${index % 2 + 1},'${uid}','[{"type":"endTurn"}]','12345678');`));
+  const commit = (uid: string, id: string, seat: number) =>
+    sql(as(uid, `insert into public.ib_deployments(match_id,seat,player,commit_hash) values('${id}',${seat},'${uid}',repeat('a',64));`));
+  const reveal = (uid: string, id: string) =>
+    sql(as(uid, `update public.ib_deployments set formation='[{"id":"unit","col":0}]', salt='1234567890123456' where match_id='${id}' and player='${uid}';`));
+
+  // Registering: signed-in players only, well-formed tokens, five devices each, invisible to clients.
+  expect(await sql(as(a, `select public.ib_push_register('not a token');`), true)).toContain('violates check');
+  expect(await sql(`set role anon; set request.jwt.claim.sub=''; select public.ib_push_register('${token('anon')}');`, true)).toMatch(/permission denied|sign-in required/);
+  for (const device of ['a0', 'a1', 'a2', 'a3', 'a4', 'a5']) await sql(as(a, `select public.ib_push_register('${token(device)}');`));
+  await sql(as(b, `select public.ib_push_register('${token('b')}'); select public.ib_push_register('${token('b')}');`));
+  expect(await sql(`select string_agg(token, ',' order by token) from public.ib_push_devices where player='${a}';`))
+    .toBe(['a1', 'a2', 'a3', 'a4', 'a5'].map(token).join(','));
+  expect(await sql(`select count(*) from public.ib_push_devices where player='${b}';`)).toBe('1');
+  expect(await sql(as(a, `select count(*) from public.ib_push_devices;`))).toBe('0');
+  expect(await sql(as(a, `select ib_private.ib_turn_alert(null::public.ib_matches, 1::smallint, 'turn');`), true)).toContain('permission denied');
+  expect(await sql(as(a, `select public.ib_prune_push_devices();`), true)).toContain('permission denied');
+
+  // Without the Vault entries nothing is sent, and play goes on.
+  await sql(as(a, `insert into public.ib_matches(id,host_player,scenario,initial_state) values('alertz','${a}',1,'{}');`));
+  await sql(as(b, `select from public.ib_join_match('alertz');`));
+  expect(await alerts()).toEqual([]);
+  await sql(`insert into vault.decrypted_secrets values ('ib_notify_url','https://example.test/functions/v1/ib-notify'), ('ib_notify_secret','test-secret');`);
+
+  // A casual battle: joining, sealing in either order, revealing, then alternating turns.
+  await sql(as(a, `insert into public.ib_matches(id,host_player,scenario,initial_state) values('alerta','${a}',1,'{}');`));
+  expect(await alerts()).toEqual([]);
+  await sql(as(b, `select from public.ib_join_match('alerta');`));
+  expect(JSON.parse(await sql(`select json_build_object('url', url, 'body', body, 'auth', headers->>'Authorization') from net.calls;`))).toEqual({
+    url: 'https://example.test/functions/v1/ib-notify', auth: 'Bearer test-secret',
+    body: { player: a, match: 'alerta', kind: 'joined', ranked: false, scenario: 1, opponent: null },
+  });
+  expect(await alerts()).toEqual(['A:joined']);
+  await commit(b, 'alerta', 2);
+  expect(await alerts()).toEqual(['A:deploy']);
+  await commit(a, 'alerta', 1);
+  expect(await alerts()).toEqual(['B:reveal']);
+  await reveal(a, 'alerta'); // B sealed first and was told above
+  expect(await alerts()).toEqual([]);
+  await reveal(b, 'alerta');
+  expect(await alerts()).toEqual(['A:start']);
+  await turn(a, 'alerta', 0);
+  expect(await alerts()).toEqual(['B:turn']);
+  await turn(b, 'alerta', 1);
+  expect(await alerts()).toEqual(['A:turn']);
+  // Alerts leave at commit, never from a transaction that may still roll back.
+  expect(await sql(`begin; insert into public.ib_turns(match_id,turn_index,seat,player,commands,fingerprint) values('alerta',2,1,'${a}','[{"type":"endTurn"}]','12345678');
+    select count(*) from net.calls; commit;`)).toBe('0');
+  expect(await alerts()).toEqual(['B:turn']);
+  await sql(`begin; insert into public.ib_turns(match_id,turn_index,seat,player,commands,fingerprint) values('alerta',3,2,'${b}','[{"type":"endTurn"}]','12345678'); rollback;`);
+  expect(await alerts()).toEqual([]);
+
+  // The opponent who sealed second and never revealed hears about it when the other side reveals.
+  await sql(as(a, `insert into public.ib_matches(id,host_player,scenario,initial_state) values('alertb','${a}',0,'{}');`));
+  await sql(as(b, `select from public.ib_join_match('alertb');`));
+  await commit(a, 'alertb', 1);
+  await commit(b, 'alertb', 2);
+  expect(await alerts()).toEqual(['A:joined', 'B:deploy', 'A:reveal']);
+  await reveal(a, 'alertb');
+  expect(await alerts()).toEqual(['B:reveal']);
+  await reveal(b, 'alertb');
+  expect(await alerts()).toEqual(['A:start']);
+
+  // A host may seal while the invite is open (0011): the guest joining then asks nothing of them, and the
+  // guest's seal asks for the reveal. Alerts name casual opponents who chose a name (0012).
+  await sql(as(a, `insert into public.ib_matches(id,host_player,scenario,initial_state,host_name) values('alertc','${a}',2,'{}','Ada');`));
+  await commit(a, 'alertc', 1);
+  await sql(as(b, `select from public.ib_join_match('alertc'); update public.ib_matches set guest_name='Bo' where id='alertc';`));
+  expect(await alerts()).toEqual([]);
+  await commit(b, 'alertc', 2);
+  expect(await sql(`select body->>'opponent' from net.calls;`)).toBe('Bo');
+  expect(await alerts()).toEqual(['A:reveal']);
+  await reveal(a, 'alertc');
+  expect(await sql(`select body->>'opponent' from net.calls;`)).toBe('Ada');
+  expect(await alerts()).toEqual(['B:reveal']);
+
+  // A failing pg_net or a missing secret never blocks a move.
+  await sql(`alter function net.http_post(text,jsonb,jsonb,jsonb,integer) rename to http_post_off;`);
+  await turn(a, 'alertb', 0);
+  await sql(`alter function net.http_post_off(text,jsonb,jsonb,jsonb,integer) rename to http_post;`);
+  await sql(`delete from vault.decrypted_secrets where name='ib_notify_secret';`);
+  await turn(b, 'alertb', 1);
+  expect(await sql(`select turn_count from public.ib_matches where id='alertb';`)).toBe('2');
+  expect(await alerts()).toEqual([]);
+  await sql(`insert into vault.decrypted_secrets values ('ib_notify_secret','test-secret');`);
+  // Nor does an error in the triggers themselves, which would otherwise undo the move at commit.
+  await sql(`alter function ib_private.ib_turn_alert(public.ib_matches, smallint, text) rename to ib_turn_alert_off;`);
+  await turn(a, 'alertb', 2);
+  await sql(`alter function ib_private.ib_turn_alert_off(public.ib_matches, smallint, text) rename to ib_turn_alert;`);
+  expect(await sql(`select turn_count from public.ib_matches where id='alertb';`)).toBe('3');
+  expect(await alerts()).toEqual([]);
+  await turn(b, 'alertb', 3);
+  expect(await alerts()).toEqual(['A:turn']);
+  // Turning alerts off stops them; a resignation tells nobody.
+  await sql(as(b, `select public.ib_push_unregister('${token('b')}');`));
+  await turn(a, 'alertb', 4);
+  expect(await alerts()).toEqual([]);
+  await sql(as(b, `update public.ib_matches set status='host_won' where id='alertb';`));
+  expect(await alerts()).toEqual([]);
+
+  // Ranked: matchmaking pairs Sol into Rhea's battle, and alerts name the opponent. Rules 99 keeps
+  // earlier tests' waiting battles out of this pairing.
+  await sql(`select public.ib_ranked_profile('${rhea}','pgs-rhea','Rhea'); select public.ib_ranked_profile('${sol}','pgs-sol','Sol');`);
+  for (const [uid, name] of [[rhea, 'rhea'], [sol, 'sol']]) await sql(as(uid!, `select public.ib_push_register('${token(name!)}');`));
+  const search = (uid: string, id: string) => sql(service(`select (public.ib_ranked_matchmake('${uid}','${id}','{"rules":99,"scenario":2,"initial":{"rules":99}}'::jsonb)).id;`));
+  expect(await search(rhea, 'rkaaaa')).toBe('rkaaaa');
+  expect(await search(sol, 'rkbbbb')).toBe('rkaaaa');
+  expect(await sql(`select body->>'opponent' || ',' || (body->>'ranked') || ',' || (body->>'scenario') from net.calls;`)).toBe('Sol,true,2');
+  expect(await alerts()).toEqual(['Rhea:joined']);
+  await sql(service(mutate('commit', rhea, 'rkaaaa', `{"seat":1,"commitHash":"${'a'.repeat(64)}"}`)));
+  await sql(service(mutate('commit', sol, 'rkaaaa', `{"seat":2,"commitHash":"${'a'.repeat(64)}"}`)));
+  await sql(service(mutate('reveal', rhea, 'rkaaaa', '{"formation":[{"id":"unit","col":0}],"salt":"1234567890123456"}')));
+  await sql(service(mutate('reveal', sol, 'rkaaaa', '{"formation":[{"id":"unit","col":0}],"salt":"1234567890123456"}')));
+  expect(await alerts()).toEqual(['Sol:deploy', 'Rhea:reveal', 'Sol:reveal', 'Rhea:start']);
+  await sql(service(mutate('turn', rhea, 'rkaaaa', '{"index":0,"commands":[{"type":"endTurn"}],"fingerprint":"12345678","winner":null}')));
+  expect(await sql(`select body->>'opponent' from net.calls;`)).toBe('Rhea');
+  expect(await alerts()).toEqual(['Sol:turn']);
+  // A turn that wins the battle finishes it in the same transaction: nobody is told to move.
+  await sql(service(mutate('turn', sol, 'rkaaaa', '{"index":1,"commands":[{"type":"endTurn"}],"fingerprint":"12345678","winner":2}')));
+  expect(await sql(`select status from public.ib_matches where id='rkaaaa';`)).toBe('guest_won');
+  expect(await alerts()).toEqual([]);
+  // An AI commander taking a waiting battle counts as an opponent found.
+  expect(await search(rhea, 'rkcccc')).toBe('rkcccc');
+  await sql(service(`select public.ib_ranked_assign_bots(interval '0');`));
+  expect(await sql(`select body->>'opponent' like '%(AI)' from net.calls where body->>'match'='rkcccc';`)).toBe('t');
+  expect((await alerts()).filter(alert => alert.startsWith('Rhea'))).toEqual(['Rhea:joined']);
+  // Deleting a ranked profile forgets its devices; idle devices are pruned after 60 days.
+  await sql(service(`select public.ib_ranked_delete_profile('${rhea}');`));
+  expect(await sql(`select count(*) from public.ib_push_devices where player='${rhea}';`)).toBe('0');
+  await sql(`update public.ib_push_devices set updated_at = now() - interval '61 days' where player='${sol}';`);
+  expect(await sql(service('select public.ib_prune_push_devices();'))).toBe('1');
+  expect(await sql(`select count(*) from public.ib_push_devices where player in ('${a}','${sol}');`)).toBe('5');
+  // The migration can run again without losing devices.
+  await sql(`begin; ${await Bun.file('supabase/migrations/0013_turn_alerts.sql').text()} commit;`);
+  expect(await sql(`select count(*) from public.ib_push_devices where player='${a}';`)).toBe('5');
 });
