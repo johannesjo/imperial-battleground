@@ -1,8 +1,10 @@
 // "Your battles": the casual online battles this player can return to, and whose move each one waits on.
 // Pure, so the list reads the same in tests; the queries are in online-match.ts.
 import type { Player } from './types';
+import { seatIdentity, type PlayerIdentity } from './player-identity';
 
-export interface MatchListRow { id: string; host_player: string; guest_player: string | null; scenario: number; status: string; turn_count: number; last_move_at: string }
+export interface MatchListRow { id: string; host_player: string; guest_player: string | null; scenario: number; status: string; turn_count: number; last_move_at: string;
+  host_name?: string | null; host_avatar?: string | null; guest_name?: string | null; guest_avatar?: string | null }
 export interface DeploymentListRow { match_id: string; seat: Player; revealed_at: string | null }
 
 export type MyBattleState = 'invite' | 'your_turn' | 'their_turn';
@@ -17,13 +19,16 @@ export interface MyBattle {
   sealed: boolean;
   turnCount: number;
   lastMoveAt: string;
+  /** Who holds the other seat, as far as they chose to say. */
+  opponent: PlayerIdentity;
 }
 
 /** One battle from `uid`'s side, or null when it is over or not theirs. */
 export function myBattle(row: MatchListRow, deployments: DeploymentListRow[], uid: string): MyBattle | null {
   const seat: Player | null = row.host_player === uid ? 1 : row.guest_player === uid ? 2 : null;
   if (!seat || (row.status !== 'open' && row.status !== 'active')) return null;
-  const base = { id: row.id, scenario: row.scenario, seat, turnCount: row.turn_count, lastMoveAt: row.last_move_at };
+  const opponent = seat === 1 ? seatIdentity(row.guest_name, row.guest_avatar) : seatIdentity(row.host_name, row.host_avatar);
+  const base = { id: row.id, scenario: row.scenario, seat, turnCount: row.turn_count, lastMoveAt: row.last_move_at, opponent };
   if (!row.guest_player) return { ...base, state: 'invite', deploying: true, sealed: deployments.some(d => d.match_id === row.id && d.seat === seat) };
   const mine = deployments.find(d => d.match_id === row.id && d.seat === seat);
   const theirs = deployments.find(d => d.match_id === row.id && d.seat !== seat);
@@ -55,4 +60,9 @@ export function battlesBadge(states: readonly (string | undefined)[], inviteText
   if (states.includes('their_turn')) return { text: 'Opponent’s turn', yourTurn: false };
   if (states.includes('invite')) return { text: inviteText, yourTurn: false };
   return null;
+}
+
+/** The line above the board in a casual battle, once the opponent has given a name. */
+export function casualBattleNote(opponent: PlayerIdentity): string | null {
+  return opponent.name ? `Multiplayer · vs ${opponent.name}` : null;
 }

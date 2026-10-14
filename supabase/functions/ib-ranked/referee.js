@@ -1419,6 +1419,11 @@ class BattleRecording {
     this.commands.push(envelope);
     this.fingerprints.push(stateFingerprint(after));
   }
+  restore(replay, frames) {
+    this.initial = replay.commands.length ? structuredClone(frames[0]) : null;
+    this.commands = structuredClone(replay.commands);
+    this.fingerprints = this.initial ? frames.map(stateFingerprint) : [];
+  }
   export() {
     if (!this.initial)
       return null;

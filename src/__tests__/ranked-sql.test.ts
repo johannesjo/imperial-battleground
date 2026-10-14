@@ -62,7 +62,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join', '0012_player_identity']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -496,4 +496,32 @@ test.skipIf(!enabled)('daily horde: first finished run counts, names are generat
   // The migration can run again without losing rows.
   await sql(`begin; ${await Bun.file('supabase/migrations/0006_horde_daily.sql').text()} commit;`);
   expect(await sql(`select count(*) from public.ib_horde_daily;`)).toBe('3');
+});
+
+(enabled ? test : test.skip)('casual players name only their own seat, with Google-hosted pictures only', async () => {
+  const as = (who: string, q: string) => `set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='${who}'; ${q}`;
+  const p1 = 'bbbbbbbb-0000-0000-0000-000000000001', p2 = 'bbbbbbbb-0000-0000-0000-000000000002';
+  const picture = 'https://lh3.googleusercontent.com/a/abc123=s96-c';
+  // The host names themselves on creation; the guest seat can't be pre-named.
+  await sql(as(p1, `insert into public.ib_matches(id,host_player,scenario,initial_state,host_name,host_avatar,guest_name)
+    values('namezz','${p1}',0,'{}','Ada','${picture}','Fake');`));
+  expect(await sql(`select host_name || ',' || host_avatar || ',' || coalesce(guest_name,'-') from public.ib_matches where id='namezz';`)).toBe(`Ada,${picture},-`);
+  await sql(as(p2, `select from public.ib_join_match('namezz');`));
+  await sql(as(p2, `update public.ib_matches set guest_name='Bo', guest_avatar=null where id='namezz';`));
+  expect(await sql(as(p2, `update public.ib_matches set host_name='Loser' where id='namezz';`), true)).toContain('only the host');
+  expect(await sql(as(p1, `update public.ib_matches set guest_name='Loser' where id='namezz';`), true)).toContain('only the guest');
+  expect(await sql(as(p2, `update public.ib_matches set guest_avatar='https://evil.example/x.png' where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_avatar='https://lh3.googleusercontent.com.evil.example/x' where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_name=' padded ' where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_name=repeat('x',41) where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_name=E'\\u202eBo' where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_avatar='https://1.2.3.4.bc.googleusercontent.com/t.png' where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p1, `select host_name || ',' || guest_name from public.ib_matches where id='namezz';`))).toBe('Ada,Bo');
+  // Names are final once the battle is over.
+  await sql(as(p2, `update public.ib_matches set status='host_won' where id='namezz';`));
+  expect(await sql(as(p2, `update public.ib_matches set guest_name='Later' where id='namezz';`), true)).toContain('final');
+  // Ranked cards carry the Play Games picture.
+  await sql(`update public.ib_ranked_profiles set avatar_url='${picture}' where player='${guest}';`);
+  expect(await sql(service(`select public.ib_ranked_card(p,'${host}')->>'avatar_url' from public.ib_ranked_profiles p where player='${guest}';`))).toBe(picture);
+  expect(await sql(`update public.ib_ranked_profiles set avatar_url='http://lh3.googleusercontent.com/a' where player='${guest}';`, true)).toContain('avatar_check');
 });
