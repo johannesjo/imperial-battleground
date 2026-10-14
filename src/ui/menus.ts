@@ -138,7 +138,7 @@ export function setupMenus() {
   };
   const syncCards = () => {
     cardsButton.setAttribute('aria-pressed', String(settings.commandCards));
-    document.getElementById('command-cards-note')!.textContent = settings.commandCards ? 'On · 3 cards a turn, play 1' : 'Off · classic battle';
+    document.getElementById('command-cards-note')!.textContent = settings.commandCards ? 'On · hold 3, play 1 a turn' : 'Off · classic battle';
   };
   cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncCards(); };
   syncCards();

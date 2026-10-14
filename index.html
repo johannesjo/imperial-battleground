@@ -41,19 +41,36 @@
     #command-cards-note::before { content: '· '; }
     #card-strip { display: flex; gap: 6px; flex-shrink: 0; }
     #card-strip.waiting { visibility: hidden; }
-    .command-card { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
-      padding: 4px 8px; text-align: left; border: 1px solid #c9b17a80; border-radius: 6px; background: linear-gradient(160deg, #3a3524, #1d241c); color: #f3e6c4; }
-    .command-card strong { font-family: Cinzel, serif; font-size: 12px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-    .command-card span { font-size: 11px; line-height: 13px; color: #d5cfb9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-    #card-strip .command-card[aria-disabled="true"] { opacity: .45; }
-    #card-strip .command-card[aria-pressed="true"] { border-color: #ffe1a0; background: #c9b17a; color: #18221b; box-shadow: 0 0 0 2px #ffd36e55; }
-    #card-strip .command-card[aria-pressed="true"] span { color: #2b2a1c; }
-    #card-strip .command-card.played { opacity: 1; border-color: #a9c68e; background: linear-gradient(160deg, #2f4a2f, #18241b); }
-    #card-strip .command-card.played span { color: #c8e2b2; }
+    /* Each card is a parchment face with its own colour and emblem, so a hand reads at a glance and never looks like a button. */
+    #card-strip .command-card { --card: #6e5330; position: relative; overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; flex-direction: column;
+      align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 8px 4px 9px; text-align: left; color: #2a2116;
+      border: 1px solid #7d6a43; border-left: 5px solid var(--card); border-radius: 6px;
+      background: linear-gradient(170deg, #f1e5c3, #d6c393);
+      box-shadow: inset 0 1px #fff8, 0 2px 0 #0008; transition: transform .15s, box-shadow .15s, filter .15s; }
+    #card-strip .command-card:hover:not(:disabled) { border-color: #b39350; border-left-color: var(--card); }
+    #card-strip .command-card[data-card="march"] { --card: #3f6b2f; }
+    #card-strip .command-card[data-card="rally"] { --card: #2f5590; }
+    #card-strip .command-card[data-card="volley"] { --card: #a2352a; }
+    #card-strip .command-card[data-card="dig-in"] { --card: #6e5330; }
+    #card-strip .command-card[data-card="feint"] { --card: #6a3f87; }
+    #card-strip .command-card[data-card="orders"] { --card: #9a7420; }
+    .command-card strong, .command-card span { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .command-card strong { font-family: Cinzel, serif; font-size: 12px; line-height: 15px; font-weight: 700; color: #241b10; }
+    .command-card span { font-size: 11px; line-height: 13px; color: #4b3d26; }
+    .command-card .card-icon { position: absolute; right: -7px; bottom: -9px; width: 38px; height: 38px; color: var(--card); opacity: .24;
+      fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .command-card .card-expiring { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: #8a2a1f;
+      fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    #card-strip .command-card[aria-disabled="true"] { filter: grayscale(.75) brightness(.62); box-shadow: inset 0 1px #fff3; }
+    #card-strip .command-card[aria-pressed="true"] { transform: translateY(-3px); border-color: #ffe1a0; border-left-color: var(--card);
+      box-shadow: 0 0 0 2px #ffd36e, 0 6px 10px #000a; }
+    #card-strip .command-card.played { filter: none; border-color: #6f9a55; border-left-color: var(--card); background: linear-gradient(170deg, #dcebc6, #aec48f); }
+    #card-strip .command-card.played span { color: #2f5a22; font-weight: bold; }
     /* In the side column (landscape phones, desktop) the hand stacks as rows, with room for each card's words. */
     #command-panel > #card-strip { flex-direction: column; gap: 4px; }
-    #command-panel > #card-strip .command-card { flex: 0 0 auto; min-height: 38px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+    #command-panel > #card-strip .command-card { flex: 0 0 auto; min-height: 40px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding-right: 40px; }
     #command-panel > #card-strip .command-card strong { flex-shrink: 0; }
+    #command-panel > #card-strip .command-card .card-icon { right: 4px; bottom: auto; top: 50%; width: 26px; height: 26px; margin-top: -13px; opacity: .55; }
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
@@ -858,9 +875,18 @@
     </div>
     <div id="tactical-tags"></div>
     <div id="card-strip" role="group" aria-label="Command cards: play one per turn" hidden>
-      <button class="command-card" data-slot="0"><strong></strong><span></span></button>
-      <button class="command-card" data-slot="1"><strong></strong><span></span></button>
-      <button class="command-card" data-slot="2"><strong></strong><span></span></button>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="card-icon-march" viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 20l7-7 7 7"/></symbol>
+        <symbol id="card-icon-rally" viewBox="0 0 24 24"><path d="M6 21V3M6 4h12l-3 4 3 4H6"/></symbol>
+        <symbol id="card-icon-volley" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></symbol>
+        <symbol id="card-icon-dig-in" viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></symbol>
+        <symbol id="card-icon-feint" viewBox="0 0 24 24"><path d="M7 21V10a5 5 0 0 1 10 0v7M13 13l4 4 4-4"/></symbol>
+        <symbol id="card-icon-orders" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="card-icon-expiring" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 6 10 5 10 9s-10 3-10 9M17 3c0 6-10 5-10 9s10 3 10 9"/></symbol>
+      </svg>
+      <button class="command-card" data-slot="0"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
+      <button class="command-card" data-slot="1"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
+      <button class="command-card" data-slot="2"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
     </div>
     <p id="attack-breakdown" hidden></p>
     <div id="regiment-list" aria-label="Your regiments"></div>
@@ -926,7 +952,7 @@
     </details>
     <details class="rules-section">
       <summary>Command Cards</summary>
-      <p><strong>Command Cards</strong> (Solo and Pass &amp; Play, never online or ranked): switch them on above the battle choices. Each turn you hold three cards from a shared shuffled deck and may play one, beside your two attack orders; cards you don't play are discarded when your turn ends, so every turn brings a fresh hand. Tap a card to play it, then tap a marked regiment or tile if it asks for one; tap it again to cancel. Combat stays exact: forecasts include the card. Auto end turn waits while a card can still be played.</p>
+      <p><strong>Command Cards</strong> (Solo and Pass &amp; Play, never online or ranked): switch them on above the battle choices. You hold up to three cards from a shared shuffled deck and may play one a turn, beside your two attack orders. Cards stay in your hand, so you can save one for the right moment; but you draw a card every turn, and a full hand drops its oldest (marked with an hourglass) unless you play a card. Tap a card to play it, then tap a marked regiment or tile if it asks for one; tap it again to cancel. Combat stays exact: forecasts include the card. Auto end turn waits while a card can still be played.</p>
       <p><strong>Forced March:</strong> one musketeer regiment may move two tiles (still without firing). <strong>Rally:</strong> your shaken regiments recover and may attack. <strong>Volley:</strong> your next attack deals +8 damage per figure. <strong>Dig In:</strong> one tile you hold gets woods cover (−6 per shot, no charge bonus against it) until your next turn. <strong>Feint:</strong> one regiment may still move after attacking. <strong>Extra Orders:</strong> +1 attack order this turn. The computer plays cards too.</p>
     </details>
     <details class="rules-section">

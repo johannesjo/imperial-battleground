@@ -190,7 +190,7 @@ test('command cards', async ({ page }) => {
   await tapBoardButton(page, 'quickFormation');
   await tapBoardButton(page, 'endTurn'); // Ready
   await settle(page, 8000);
-  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.cards?.drawn}`)).toBe('playing:1:0');
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.cards?.drawn}:${s.cards?.hands[1].length}`)).toBe('playing:1:5:3');
   const cards = page.locator('#card-strip .command-card');
   await expect(cards).toHaveCount(3);
   await expectScreen(page, 'command-cards');
