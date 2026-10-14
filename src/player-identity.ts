@@ -9,7 +9,7 @@ export const MAX_NAME_LENGTH = 40;
 const NAME_KEY = 'ib-player-name';
 const RANKED_KEY = 'ib-ranked-identity';
 
-/** Mirrors ib_valid_avatar (migration 0011): only Google-hosted profile pictures are ever loaded. */
+/** Mirrors ib_valid_avatar (migration 0012): only Google-hosted profile pictures are ever loaded. */
 const AVATAR = /^https:\/\/lh[0-9]+\.(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/;
 export function validAvatar(url: unknown): url is string {
   return typeof url === 'string' && url.length <= 600 && AVATAR.test(url);

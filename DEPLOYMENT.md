@@ -92,7 +92,7 @@ no function, cron job or setting. A web client deployed before the migration
 shows the board as out of reach and records nothing, then works once it runs.
 See `docs/online-play.md` ("Daily March leaderboard").
 
-**Opponent names and pictures** (`0011_player_identity.sql`) need the migration
+**Opponent names and pictures** (`0012_player_identity.sql`) need the migration
 before the `ib-ranked` deploy saves Play Games avatars (the workflow keeps that
 order). Clients and the function both carry on without names until it runs.
 

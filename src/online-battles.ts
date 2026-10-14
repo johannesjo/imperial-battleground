@@ -29,7 +29,7 @@ export function myBattle(row: MatchListRow, deployments: DeploymentListRow[], ui
   if (!seat || (row.status !== 'open' && row.status !== 'active')) return null;
   const opponent = seat === 1 ? seatIdentity(row.guest_name, row.guest_avatar) : seatIdentity(row.host_name, row.host_avatar);
   const base = { id: row.id, scenario: row.scenario, seat, turnCount: row.turn_count, lastMoveAt: row.last_move_at, opponent };
-  if (!row.guest_player) return { ...base, state: 'invite', deploying: true, sealed: false };
+  if (!row.guest_player) return { ...base, state: 'invite', deploying: true, sealed: deployments.some(d => d.match_id === row.id && d.seat === seat) };
   const mine = deployments.find(d => d.match_id === row.id && d.seat === seat);
   const theirs = deployments.find(d => d.match_id === row.id && d.seat !== seat);
   if (!mine?.revealed_at || !theirs?.revealed_at) {

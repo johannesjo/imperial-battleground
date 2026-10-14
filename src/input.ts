@@ -65,4 +65,24 @@ export function setupInput(
   }
 
   canvas.addEventListener('pointerdown', handlePointer);
+
+  // The canvas acts on pointerdown, so a tap can swap in another screen (menu, horde reward) while the finger
+  // is still down. The click the browser fires on release would then land on that new screen: swallow it.
+  // Tracked per pointer, so a second finger lifting elsewhere neither eats its own click nor disarms this one.
+  let armedId = -1;
+  let swallowClickUntil = 0;
+  // A fresh tap elsewhere is a real click; the canvas re-arms on its own pointerdown, which runs after this.
+  document.addEventListener('pointerdown', e => { if (e.isPrimary) { armedId = -1; swallowClickUntil = 0; } }, true);
+  // Capped rather than open-ended, in case the WebView loses the finger's pointerup.
+  canvas.addEventListener('pointerdown', e => { if (e.button === 0) { armedId = e.pointerId; swallowClickUntil = performance.now() + 10_000; } });
+  document.addEventListener('pointerup', e => { if (e.pointerId === armedId) { armedId = -1; swallowClickUntil = performance.now() + 500; } }, true);
+  // No click follows a cancelled touch (e.g. the system back gesture), so there is nothing to swallow.
+  document.addEventListener('pointercancel', e => { if (e.pointerId === armedId) { armedId = -1; swallowClickUntil = 0; } }, true);
+  document.addEventListener('click', event => {
+    // Programmatic clicks (the Android back button) never come from the tap. Not `detail`: the ghost click has 0 too.
+    if (!event.isTrusted || performance.now() > swallowClickUntil) return;
+    swallowClickUntil = 0;
+    if (event.target === canvas) return;
+    event.stopPropagation(); event.preventDefault();
+  }, true);
 }

@@ -57,7 +57,7 @@ until the loser's client confirms it; the device that saw it end hides it
 (`ib-ended-battles` in `localStorage`) until the server lists it as over. The list belongs to this device's anonymous session; another
 device or browser is another player.
 
-**Opponent names and pictures** (`0011_player_identity.sql`). Each side writes
+**Opponent names and pictures** (`0012_player_identity.sql`). Each side writes
 its own name, and a picture when it has one, onto its seat of the match
 (`host_name`/`host_avatar`, `guest_name`/`guest_avatar`); a trigger refuses
 writes to the other seat, and only the two players can read the row. The name

@@ -43,7 +43,7 @@ async function verifyProfile(code: unknown) {
   const player = await google('https://games.googleapis.com/games/v1/players/me', { headers });
   if (typeof verified.player_id !== 'string' || player.playerId !== verified.player_id
       || typeof player.displayName !== 'string' || !player.displayName.trim()) throw new Error('Play Games player verification failed');
-  // Only Google-hosted pictures (see ib_valid_avatar in migration 0011); anything else is left out.
+  // Only Google-hosted pictures (see ib_valid_avatar in migration 0012); anything else is left out.
   const avatar = typeof player.avatarImageUrl === 'string' && player.avatarImageUrl.length <= 600
     && /^https:\/\/lh[0-9]+\.(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/.test(player.avatarImageUrl) ? player.avatarImageUrl : null;
   return { id: verified.player_id, name: player.displayName.trim().slice(0, 100), avatar };
@@ -145,7 +145,7 @@ Deno.serve(async req => {
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
       let p: Record<string, unknown> | null = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
-      // The picture is a nicety: a database without migration 0011 still signs the player in.
+      // The picture is a nicety: a database without migration 0012 still signs the player in.
       try { p = await checked(db.from('ib_ranked_profiles').update({ avatar_url: pgs.avatar }).eq('player', uid).select().maybeSingle()) ?? p; }
       catch (error) { console.error('Saving the Play Games avatar failed', error); }
       return response({ profile: publicProfile(p) });

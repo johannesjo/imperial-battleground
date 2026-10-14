@@ -122,7 +122,7 @@ export async function finishMatch(id: string, status: MatchStatus, ranked = fals
 }
 
 /** Write this player's name and picture onto their seat of a casual battle, unless `shown` already matches.
- *  Best effort: offline, or on a database without migration 0011, the seat simply stays unnamed. */
+ *  Best effort: offline, or on a database without migration 0012, the seat simply stays unnamed. */
 export async function shareIdentity(id: string, seat: Player, shown?: PlayerIdentity): Promise<void> {
   const mine = onlineIdentity();
   if (shown && shown.name === mine.name && shown.avatar === mine.avatar) return;
@@ -150,7 +150,7 @@ export async function loadMyBattles(): Promise<MyBattle[] | null> {
     .eq('ranked', false).in('status', ['open', 'active']).order('last_move_at', { ascending: false }).limit(50)).catch(() => null);
   const base = 'id, host_player, guest_player, scenario, status, turn_count, last_move_at';
   let matches = await list(`${base}, host_name, host_avatar, guest_name, guest_avatar`);
-  // Undefined column: the database predates player names (migration 0011).
+  // Undefined column: the database predates player names (migration 0012).
   if (matches?.error?.code === '42703') matches = await list(base);
   if (!matches || matches.error || !matches.data) return null;
   const ended = endedBattles();

@@ -296,6 +296,7 @@ export function setupCommandPanel() {
   // A tap outside the open options menu only closes it: it must not also select, attack or end the turn.
   let swallowClickUntil = 0;
   document.addEventListener('pointerdown', event => {
+    if (event.isPrimary) swallowClickUntil = 0; // A fresh tap is a real click, even soon after a dragged close.
     const target = event.target as Node;
     if (!optionsOpen() || optionsToggle.contains(target) || document.getElementById('options-menu')!.contains(target)) return;
     closeOptions();

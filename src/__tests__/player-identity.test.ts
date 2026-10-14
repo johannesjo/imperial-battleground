@@ -48,7 +48,7 @@ describe('player identity', () => {
       last_move_at: '2026-10-01T10:00:00Z', host_name: 'Ada', host_avatar: picture, guest_name: 'Bo', guest_avatar: null };
     expect(myBattle(row, [], 'guest')!.opponent).toEqual({ name: 'Ada', avatar: picture });
     expect(myBattle(row, [], 'host')!.opponent).toEqual({ name: 'Bo', avatar: null });
-    // A database without names (before migration 0011) lists battles as before.
+    // A database without names (before migration 0012) lists battles as before.
     expect(myBattle({ ...row, host_name: undefined, host_avatar: undefined }, [], 'guest')!.opponent).toEqual({ name: null, avatar: null });
     expect(casualBattleNote({ name: 'Ada', avatar: null })).toBe('Multiplayer · vs Ada');
     expect(casualBattleNote({ name: null, avatar: picture })).toBeNull();
