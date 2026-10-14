@@ -630,9 +630,17 @@ test.skipIf(!enabled)('turn alerts: every wait on a player reaches ib-notify onc
   expect(await sql(`select turn_count from public.ib_matches where id='alertb';`)).toBe('2');
   expect(await alerts()).toEqual([]);
   await sql(`insert into vault.decrypted_secrets values ('ib_notify_secret','test-secret');`);
+  // Nor does an error in the triggers themselves, which would otherwise undo the move at commit.
+  await sql(`alter function ib_private.ib_turn_alert(public.ib_matches, smallint, text) rename to ib_turn_alert_off;`);
+  await turn(a, 'alertb', 2);
+  await sql(`alter function ib_private.ib_turn_alert_off(public.ib_matches, smallint, text) rename to ib_turn_alert;`);
+  expect(await sql(`select turn_count from public.ib_matches where id='alertb';`)).toBe('3');
+  expect(await alerts()).toEqual([]);
+  await turn(b, 'alertb', 3);
+  expect(await alerts()).toEqual(['A:turn']);
   // Turning alerts off stops them; a resignation tells nobody.
   await sql(as(b, `select public.ib_push_unregister('${token('b')}');`));
-  await turn(a, 'alertb', 2);
+  await turn(a, 'alertb', 4);
   expect(await alerts()).toEqual([]);
   await sql(as(b, `update public.ib_matches set status='host_won' where id='alertb';`));
   expect(await alerts()).toEqual([]);

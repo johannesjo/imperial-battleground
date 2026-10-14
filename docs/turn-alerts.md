@@ -4,7 +4,8 @@
 > Android build with `google-services.json` ships. Until then, every part is inert.
 
 A push notification when an online battle (casual or ranked) starts waiting on the player, so they can
-close the game between moves. Android app only, through Firebase Cloud Messaging (FCM).
+close the game between moves. Android app only, through Firebase Cloud Messaging (FCM), so it needs
+Google Play services; on phones without them the game hides alerts.
 
 ## What the player sees
 
@@ -12,11 +13,13 @@ close the game between moves. Android app only, through Firebase Cloud Messaging
   yet, a sealed formation, or the opponent's turn), the game offers alerts once: **Notify me** or
   **Not now**. Notify me shows Android 13's notification prompt (older Android needs no prompt). Either
   answer is remembered on the device. The options menu has a **Turn alerts on/off** toggle; it reads
-  "on" only while alerts will really arrive. If notifications are blocked in Android settings, the
+  "on" while alerts are turned on and allowed by Android. If notifications are blocked in Android settings, the
   toggle offers to open them, and alerts start once the player allows them there and comes back.
 - **The alerts.** A newer alert for the same battle replaces the older one. Tapping an alert opens
-  its battle, after asking first if another battle (not online) is in progress. While the game is
-  open, Android shows nothing: the battle updates live anyway.
+  its battle once (reopening the app from recents, or after Android ended it, doesn't reopen it). It
+  asks first when leaving another battle would cost something, as that battle's own way out would,
+  and waits for a running animation or computer turn. While the game is open, alerts still show,
+  except for the battle on screen, which updates live; the menu's battle counts refresh too.
 
 | Moment | Who | Title · body |
 | --- | --- | --- |
@@ -29,7 +32,9 @@ close the game between moves. Android app only, through Firebase Cloud Messaging
 *Opponent* is the ranked opponent's Play Games name or the name a casual opponent chose, otherwise "Your opponent". Results (resignation,
 timeout, a winning move) send nothing. A casual winning move does send "Your turn": the loser's game
 must replay it to record the result (see `docs/online-play.md`, "End"). A ranked winning move
-finishes the battle in the same transaction, so nobody is told to move.
+finishes the battle in the same transaction, so nobody is told to move. Rarely, "start the battle"
+reaches the player who sealed second although their game revealed a moment later: both reveals
+raced, and the next alert replaces it. The reminder exists for when that game closed before revealing.
 
 ## How it works
 
@@ -39,24 +44,30 @@ finishes the battle in the same transaction, so nobody is told to move.
    casual guest and, when signed in, the ranked Google account. It never signs in just for this. The
    registration is refreshed on every start and every sign-in; a replaced token is withdrawn. Turning
    alerts off withdraws the device for both sessions (`ib_push_unregister`) and deletes the token in
-   Firebase. Ranked sign-out withdraws the ranked registration first.
+   Firebase. Ranked sign-out and profile deletion withdraw the ranked registration first; offline,
+   sign-out can't, and the device keeps the account's alerts until it is pruned or the profile deleted.
 2. **Triggers** (`supabase/migrations/0013_turn_alerts.sql`). Deferred constraint triggers on
    `ib_matches` (seat taken, turn logged) and `ib_deployments` (sealed, revealed) run at commit, read
    the battle as the transaction left it, and pick who must act. Casual writes from clients, the ranked
    referee, AI commanders and the bot-seating job all pass through them. For a player with a
    registered device, `ib_private.ib_turn_alert` posts `{player, match, kind, ranked, scenario,
    opponent}` to `ib-notify` with `pg_net`, which sends after commit. It reads the URL and a shared
-   secret from the Vault. Any failure (no `pg_net`, no Vault entry, anything else) only logs a warning:
-   an alert can never cost a move.
+   secret from the Vault. Any failure (no `pg_net`, no Vault entry, an error in the triggers
+   themselves) only logs a warning: an alert can never cost a move.
 3. **Sending** (`supabase/functions/ib-notify`). Checks the shared secret (`verify_jwt = false`:
    players never call it), loads the player's tokens with the service role, signs a service-account
    JWT (RS256, WebCrypto) for an hour-long Google access token, and sends one FCM v1 message per
    device: a notification (wording in `messages.ts`) plus `data: {ib_match, ib_ranked}`, Android tag
    and collapse key `ib-<match>`, channel `turns`, TTL 14 days. Tokens FCM reports as `UNREGISTERED`
-   or `SENDER_ID_MISMATCH` are deleted for every player.
-4. **Tapping** an alert starts or resumes the app with the data as intent extras;
+   or `SENDER_ID_MISMATCH` are deleted for every player (a bare 404 deletes nothing).
+4. **Receiving.** In the background Android shows the alert itself. While the game is open,
+   `TurnAlertsService` passes it to `TurnAlertsPlugin`, which tells the page (`alertReceived`, so the
+   menu's battle counts refresh) and shows it the same way, unless the page reported that battle as
+   on screen (`setOpenBattle`).
+5. **Tapping** an alert starts or resumes the app with the data as intent extras;
    `TurnAlertsPlugin` emits `alertOpened` (kept until the page listens, for cold starts) and
-   `src/ui/online-play.ts` opens the battle.
+   `src/ui/online-play.ts` opens the battle. The last ten opened alert ids are remembered, since
+   Android hands an old tap back as the task's first intent after it ended the process.
 
 **Data and retention.** `ib_push_devices(player, token, updated_at)` is reachable only through the two
 functions and the service role. A player keeps their five most recent devices. Devices unused for 60

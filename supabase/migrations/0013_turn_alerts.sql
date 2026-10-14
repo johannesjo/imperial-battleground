@@ -93,7 +93,8 @@ begin
     body := jsonb_build_object('player', recipient, 'match', m.id, 'kind', kind, 'ranked', m.ranked,
       'scenario', m.scenario, 'opponent', opponent),
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || secret),
-    timeout_milliseconds := 5000);
+    -- A cold start, a Google token and the FCM sends can take a while; nothing here waits on it.
+    timeout_milliseconds := 15000);
 exception when others then
   raise warning 'turn alert for match % skipped: %', m.id, sqlerrm;
 end $$;
@@ -118,6 +119,10 @@ begin
     perform ib_private.ib_turn_alert(m, (case when m.turn_count % 2 = 0 then 1 else 2 end)::smallint, 'turn');
   end if;
   return null;
+exception when others then
+  -- At commit, an error here would undo the move itself.
+  raise warning 'turn alert for match % skipped: %', new.id, sqlerrm;
+  return null;
 end $$;
 
 -- A formation was sealed or revealed. Sealing asks the opponent to deploy, or to reveal once both
@@ -127,13 +132,11 @@ create or replace function ib_private.ib_deployments_turn_alert()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
   m public.ib_matches;
-  mine public.ib_deployments;
   theirs public.ib_deployments;
   other smallint := 3 - new.seat;
 begin
   select * into m from public.ib_matches where id = new.match_id;
   if not found or m.status <> 'active' then return null; end if;
-  select * into mine from public.ib_deployments where match_id = new.match_id and seat = new.seat;
   select * into theirs from public.ib_deployments where match_id = new.match_id and seat = other;
   if not found then
     if tg_op = 'INSERT' then perform ib_private.ib_turn_alert(m, other, 'deploy'); end if;
@@ -141,9 +144,13 @@ begin
     if theirs.formation is null then perform ib_private.ib_turn_alert(m, other, 'reveal'); end if;
   elsif theirs.formation is not null then
     if new.seat = 2 and m.turn_count = 0 then perform ib_private.ib_turn_alert(m, 1::smallint, 'start'); end if;
-  elsif theirs.committed_at > mine.committed_at then
+  elsif theirs.committed_at > new.committed_at then
     perform ib_private.ib_turn_alert(m, other, 'reveal');
   end if;
+  return null;
+exception when others then
+  -- At commit, an error here would undo the seal or reveal itself.
+  raise warning 'turn alert for match % skipped: %', new.match_id, sqlerrm;
   return null;
 end $$;
 

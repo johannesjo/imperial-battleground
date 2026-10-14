@@ -2,11 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../online';
 import { getRankedClient } from '../ranked';
-import { alertState, bridge, disableTurnAlerts, enableTurnAlerts, forgetRankedDevice, loadPreference, shouldOffer, syncTurnAlerts, turnAlertsOffer, turnAlertsOn, turnAlertsState, type AlertPermission } from '../turn-alerts';
+import { alertState, bridge, disableTurnAlerts, enableTurnAlerts, forgetRankedDevice, loadPreference, shouldOffer, showingBattle, syncTurnAlerts, turnAlertsOffer, turnAlertsOn, turnAlertsState, type AlertPermission } from '../turn-alerts';
 
 const store = new Map<string, string>();
 const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-const native = { permission: 'prompt' as AlertPermission, answer: 'granted' as AlertPermission, token: 'device-token-1', unregistered: 0, requests: 0 };
+const native = { permission: 'prompt' as AlertPermission, answer: 'granted' as AlertPermission, token: 'device-token-1', unregistered: 0, requests: 0, open: [] as Array<string | null> };
 const restoreBridge = { ...bridge };
 beforeAll(() => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
@@ -21,6 +21,7 @@ beforeAll(() => {
     register: async () => ({ token: native.token }),
     unregister: async () => { native.unregistered++; },
     openSettings: async () => {},
+    setOpenBattle: async ({ match }) => { native.open.push(match); },
     addListener: async () => ({ remove: async () => {} }),
   };
 });
@@ -43,7 +44,7 @@ function session(client: SupabaseClient, label: string, user: string | null) {
 let users = 0;
 beforeEach(() => {
   store.clear(); rpcs = [];
-  Object.assign(native, { permission: 'prompt', answer: 'granted', token: 'device-token-1', unregistered: 0, requests: 0 });
+  Object.assign(native, { permission: 'prompt', answer: 'granted', token: 'device-token-1', unregistered: 0, requests: 0, open: [] });
   // Fresh users each test: registrations are remembered per user and token for the page's life.
   users++;
   session(getSupabaseClient(), 'casual', `casual-${users}`);
@@ -129,4 +130,31 @@ test('signing out of ranked withdraws only the ranked session', async () => {
   rpcs = [];
   await forgetRankedDevice();
   expect(rpcs).toEqual(['ranked:unregister:device-token-1']);
+});
+
+test('syncs overlapping a sync run once more, not once each', async () => {
+  await enableTurnAlerts();
+  for (const mock of mocks.splice(0)) mock.mockRestore();
+  session(getSupabaseClient(), 'casual', `casual-again-${users}`);
+  session(getRankedClient(), 'ranked', `ranked-again-${users}`);
+  rpcs = [];
+  await Promise.all([syncTurnAlerts(), syncTurnAlerts(), syncTurnAlerts()]);
+  expect(rpcs.sort()).toEqual(['casual:register:device-token-1', 'ranked:register:device-token-1']);
+});
+
+test('the battle on screen is passed to Android, which keeps its alerts quiet', async () => {
+  showingBattle('abcdef');
+  showingBattle(null);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(native.open).toEqual(['abcdef', null]);
+});
+
+test('with storage blocked, the choice still holds while the page is open', async () => {
+  const working = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('storage blocked'); } });
+  try {
+    expect(await enableTurnAlerts()).toBe('on');
+    expect(await turnAlertsState()).toBe('on');
+    expect(rpcs.sort()).toEqual(['casual:register:device-token-1', 'ranked:register:device-token-1']);
+  } finally { Object.defineProperty(globalThis, 'localStorage', working); }
 });

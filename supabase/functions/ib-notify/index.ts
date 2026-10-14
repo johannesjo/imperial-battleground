@@ -84,9 +84,10 @@ async function sendOne(account: ServiceAccount, alert: Alert, token: string, ret
   // An access token revoked before its expiry: fetch a fresh one once.
   if (res.status === 401 && !retried) { cachedToken = null; return sendOne(account, alert, token, true); }
   const error = (await res.json().catch(() => null))?.error;
-  const code = error?.details?.find((d: { errorCode?: string }) => d?.errorCode)?.errorCode ?? error?.status;
-  if (res.status === 404 || GONE.has(code)) return 'gone';
-  console.error('FCM send failed', res.status, code ?? '', error?.message ?? '');
+  // Only FCM's own verdict on the token: a 404 from a wrong project or URL must not wipe every device.
+  const code = error?.details?.find((d: { errorCode?: string }) => d?.errorCode)?.errorCode;
+  if (GONE.has(code)) return 'gone';
+  console.error('FCM send failed', res.status, code ?? error?.status ?? '', error?.message ?? '');
   return 'failed';
 }
 
@@ -113,6 +114,7 @@ Deno.serve(async req => {
     if (gone.length) {
       const { error: removal } = await db.from('ib_push_devices').delete().in('token', gone);
       if (removal) console.error('Could not forget devices', removal.message);
+      else console.log(`Forgot ${gone.length} device(s) that FCM reports as gone`);
     }
     const count = (outcome: Outcome) => outcomes.filter(o => o === outcome).length;
     return reply({ sent: count('sent'), gone: count('gone'), failed: count('failed') });

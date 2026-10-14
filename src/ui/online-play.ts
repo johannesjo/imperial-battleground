@@ -17,12 +17,12 @@ import { setupMyBattles } from './my-battles';
 import { casualBattleNote } from '../online-battles';
 import { validAvatar } from '../player-identity';
 import { offerTurnAlerts, setupTurnAlertControls } from './turn-alerts';
-import { turnAlertsOn, type OpenedAlert } from '../turn-alerts';
+import { showingBattle, turnAlertsOn, type OpenedAlert } from '../turn-alerts';
 import { rankedBattleNote, RankedError, rankedRequest } from '../ranked';
 import type { RankedBattleView } from '../ranked';
 import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from '../ranked-view';
 import type { RankedViewState } from '../ranked-view';
-import { activeAnimation, animationEnd, beginAnimation, clearOrders, clearSelection, computeSquarePreviews, handOverTurn, recording, recordingFailed, returnToMenu, setOpeningState, setState, startBattle, state } from '../battle-controller';
+import { activeAnimation, animationEnd, battleResumable, beginAnimation, clearOrders, clearSelection, computerRunning, computeSquarePreviews, handOverTurn, recording, recordingFailed, returnToMenu, setOpeningState, setState, startBattle, state } from '../battle-controller';
 import { backLabel, battleSound, setPlayMode } from './menus';
 import { setFeedback } from './command-panel';
 import { clearHordeRun, closeCamp } from './horde-camp';
@@ -85,7 +85,8 @@ export function setupOnline() {
   myBattles = setupMyBattles(id => joinOnline(id));
   // Signing out of Ranked takes the Play Games name and picture off casual battles too.
   rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked, () => myBattles.reshare());
-  setupTurnAlertControls(openAlertedBattle);
+  // An alert that arrives while the game is open: the menu's battle counts are out of date.
+  setupTurnAlertControls(openAlertedBattle, () => { if (!online) { void rankedMenu.check(); void myBattles.check(); } });
   inviteButton.onclick = showInvite;
   leaveButton.onclick = leaveOnlineBattle;
   // Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
@@ -141,15 +142,17 @@ export function syncOnlineButtons() {
   if (online && (['waiting', 'committed'].includes(online.phase) || waitingOnOpponent())) offerTurnAlerts();
 }
 
-/** A tapped turn alert: open its battle, unless it is already on screen. Leaving another battle for it asks first. */
-function openAlertedBattle({ match, ranked }: OpenedAlert) {
-  if (online?.id === match) return;
-  const question = online ? (online.pending ? 'Your last orders have not reached the server yet. Leave anyway?' : null)
-    : state.phase !== 'scenario-select' ? 'An online battle is waiting on you. Leave this battle for it?' : null;
+/** A tapped turn alert: open its battle, unless it is already on screen. Leaving another battle for it
+ *  asks first, as that battle's own way out would. An animation or computer turn finishes first. */
+function openAlertedBattle(alert: OpenedAlert) {
+  if (online?.id === alert.match) return;
+  if (activeAnimation || computerRunning || online?.busy) { setTimeout(() => openAlertedBattle(alert), 300); return; }
+  const question = online ? leaveQuestion() : state.phase === 'scenario-select' ? null
+    : battleResumable() ? 'Leave this battle for your online one? You can resume it from the menu.' : 'Leave this battle for your online one? It will be lost.';
   if (question && !window.confirm(question)) return;
   // The menus' own dialogs would stay open over the battle; the camp and the campaign map close as the battle opens.
   for (const open of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) if (!['horde-camp', 'campaign'].includes(open.id)) open.close();
-  void joinOnline(match, ranked);
+  void joinOnline(alert.match, alert.ranked);
 }
 
 /** Our orders are in and the opponent holds the turn. Not while their turn is being replayed: leaving then would
@@ -242,11 +245,17 @@ function exitOnline() {
 /** Leaves the online battle on screen for the menu once the player confirms. The battle itself stays open to return to. */
 export function leaveOnlineBattle() {
   if (!online) return;
-  // Waiting on the opponent is safe to leave unasked, unless our orders are still being sent.
-  if (waitingOnOpponent() && !online.pending) { exitOnline(); return; }
-  const question = online.pending ? 'Your last orders have not reached the server yet. Leave anyway?'
-    : online.match.ranked ? 'Leave this battle? It stays open: return to it from Ranked.' : 'Leave this battle? It stays open: return to it from Multiplayer.';
-  if (window.confirm(question)) exitOnline();
+  const question = leaveQuestion();
+  if (!question || window.confirm(question)) exitOnline();
+}
+
+/** What leaving the online battle on screen needs to ask, or null. Waiting on the opponent, or a battle
+ *  that is over, is safe to leave unasked, unless our orders are still being sent. */
+function leaveQuestion(): string | null {
+  if (!online) return null;
+  if (online.pending) return 'Your last orders have not reached the server yet. Leave anyway?';
+  if (waitingOnOpponent() || online.phase === 'over') return null;
+  return online.match.ranked ? 'Leave this battle? It stays open: return to it from Ranked.' : 'Leave this battle? It stays open: return to it from Multiplayer.';
 }
 
 export function onlineWaitFeedback(): Feedback | null {
@@ -320,6 +329,7 @@ function enterOnline(match: MatchRecord, seat: Player) {
   closeCamp(); closeCampaignMap();
   clearHordeRun(); dropCampaign(); setPlayMode(match.ranked ? 'ranked' : 'online');
   setMatchInUrl(match.id, match.ranked);
+  showingBattle(match.id);
   online = { id: match.id, seat, match, phase: 'connecting', applied: 0, turnStart: 0, pending: null, busy: false, sealing: false, revealing: false, latest: null, error: null, stop: () => {},
     ranked: emptyRankedView(), idle: { key: '', since: 0 } };
   startBattle({ ...match.initialState, currentPlayer: seat });
@@ -344,6 +354,7 @@ export function leaveOnline() {
   }
   online = null;
   setMatchInUrl(null);
+  showingBattle(null);
   inviteButton.hidden = true;
   leaveButton.hidden = true;
 }

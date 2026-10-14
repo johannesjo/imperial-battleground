@@ -20,7 +20,9 @@ interface TurnAlertsPlugin {
   register(): Promise<{ token: string }>;
   unregister(): Promise<void>;
   openSettings(): Promise<void>;
-  addListener(event: 'alertOpened', listener: (alert: OpenedAlert) => void): Promise<PluginListenerHandle>;
+  setOpenBattle(options: { match: string | null }): Promise<void>;
+  /** alertOpened: an alert was tapped. alertReceived: one arrived while the game is open. */
+  addListener(event: 'alertOpened' | 'alertReceived', listener: (alert: OpenedAlert) => void): Promise<PluginListenerHandle>;
 }
 /** The native side: the plugin, and whether this app has it. Tests swap in their own. */
 export const bridge = {
@@ -32,12 +34,17 @@ const PREFERENCE_KEY = 'ib-turn-alerts';
 /** The token last registered, so it can still be withdrawn after Android stops handing it out. */
 const TOKEN_KEY = 'ib-turn-alerts-token';
 
-// Storage may be unavailable (private mode); then the choice lasts for this session only.
+// Storage may be unavailable (private mode); the choice then lasts while the page is open.
+let remembered: AlertPreference = null;
 export function loadPreference(storage?: Pick<Storage, 'getItem'>): AlertPreference {
   try {
     const value = (storage ?? globalThis.localStorage)?.getItem(PREFERENCE_KEY);
     return value === 'on' || value === 'off' ? value : null;
-  } catch { return null; }
+  } catch { return remembered; }
+}
+function savePreference(value: 'on' | 'off') {
+  remembered = value;
+  save(PREFERENCE_KEY, value);
 }
 function save(key: string, value: string | null) {
   try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* this session only */ }
@@ -87,16 +94,18 @@ export async function turnAlertsOffer(): Promise<boolean> {
 }
 
 const clients = (): SupabaseClient[] => [getSupabaseClient(), getRankedClient()];
-/** `${user}|${token}` pairs registered by this page, so sign-in events don't repeat the request. */
-const registered = new Set<string>();
+/** When this page last registered each `${user}|${token}` pair. Resumes and sign-in events repeat
+ *  nothing within a day, yet a page left open for weeks still refreshes before the 60-day pruning. */
+const registered = new Map<string, number>();
+const REFRESH_MS = 24 * 60 * 60_000;
 
 async function registerWith(client: SupabaseClient, token: string) {
   const { data: { session } } = await client.auth.getSession();
   const key = session && `${session.user.id}|${token}`;
-  if (!key || registered.has(key)) return;
+  if (!key || Date.now() - (registered.get(key) ?? -Infinity) < REFRESH_MS) return;
   const { error } = await withRetry(() => client.rpc('ib_push_register', { p_token: token }));
   if (error) console.warn('Could not register for turn alerts', error.message);
-  else registered.add(key);
+  else registered.set(key, Date.now());
 }
 
 async function unregisterWith(client: SupabaseClient, token: string) {
@@ -107,10 +116,20 @@ async function unregisterWith(client: SupabaseClient, token: string) {
   registered.delete(`${session.user.id}|${token}`);
 }
 
+let syncing: Promise<void> | null = null;
+let syncAgain = false;
 /** Refreshes this device's registration for every signed-in session. Never signs in by itself: a
  *  player who has never gone online has nobody to register. The server forgets devices unused
- *  for 60 days, so this runs on every start. */
-export async function syncTurnAlerts(): Promise<void> {
+ *  for 60 days, so this runs on every start. One at a time: a call during a sync runs it once more. */
+export function syncTurnAlerts(): Promise<void> {
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = (async () => {
+    do { syncAgain = false; await syncOnce(); } while (syncAgain);
+  })().finally(() => { syncing = null; });
+  return syncing;
+}
+
+async function syncOnce(): Promise<void> {
   if (await turnAlertsState() !== 'on') return;
   let token: string;
   try { token = (await bridge.plugin.register()).token; } catch (error) { console.warn('Turn alerts unavailable', error); return; }
@@ -126,18 +145,18 @@ export async function syncTurnAlerts(): Promise<void> {
  *  then start by themselves once the player allows them there and returns. */
 export async function enableTurnAlerts(): Promise<AlertState> {
   if (await permission() === 'denied') {
-    save(PREFERENCE_KEY, 'on');
+    savePreference('on');
     lastState = 'blocked';
     return 'blocked';
   }
   let answer: AlertPermission;
   try { answer = (await bridge.plugin.requestPermissions()).notifications; } catch { answer = 'denied'; }
   if (answer !== 'granted') {
-    save(PREFERENCE_KEY, 'off');
+    savePreference('off');
     lastState = 'off';
     return 'off';
   }
-  save(PREFERENCE_KEY, 'on');
+  savePreference('on');
   lastState = 'on';
   await syncTurnAlerts();
   return 'on';
@@ -145,7 +164,7 @@ export async function enableTurnAlerts(): Promise<AlertState> {
 
 /** Stops alerts on this device: the server forgets it for every session, and Firebase deletes the token. */
 export async function disableTurnAlerts(): Promise<void> {
-  save(PREFERENCE_KEY, 'off');
+  savePreference('off');
   lastState = 'off';
   const token = storedToken();
   if (token) await Promise.all(clients().map(client => unregisterWith(client, token).catch(() => {})));
@@ -154,7 +173,7 @@ export async function disableTurnAlerts(): Promise<void> {
 }
 
 /** Remembers "Not now" from the offer, so it is never shown again. The options menu can still turn alerts on. */
-export function declineTurnAlerts() { save(PREFERENCE_KEY, 'off'); }
+export function declineTurnAlerts() { savePreference('off'); }
 
 export async function openTurnAlertSettings() {
   try { await bridge.plugin.openSettings(); } catch { /* nothing more to offer */ }
@@ -168,17 +187,28 @@ export async function forgetRankedDevice(): Promise<void> {
   await Promise.race([unregisterWith(getRankedClient(), token).catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))]);
 }
 
-/** Keeps registrations current and reports taps on alerts. Does nothing outside the Android app. */
-export async function setupTurnAlerts(onOpened: (alert: OpenedAlert) => void): Promise<void> {
+/** The online battle on screen, or null. Its alerts stay quiet while the game is open: it updates live. */
+export function showingBattle(match: string | null) {
+  void turnAlertsAvailable().then(ok => ok ? bridge.plugin.setOpenBattle({ match }) : undefined).catch(() => {});
+}
+
+const asAlert = (alert: OpenedAlert): OpenedAlert | null =>
+  typeof alert?.match === 'string' && /^[a-z2-9]{6}$/.test(alert.match) ? { match: alert.match, ranked: alert.ranked === true } : null;
+
+/** Keeps registrations current and reports alerts: `onOpened` when one is tapped, `onReceived` when
+ *  one arrives while the game is open. Does nothing outside the Android app. */
+export async function setupTurnAlerts(onOpened: (alert: OpenedAlert) => void, onReceived: (alert: OpenedAlert) => void): Promise<void> {
   if (!await turnAlertsAvailable()) return;
-  await bridge.plugin.addListener('alertOpened', alert => {
-    if (typeof alert?.match === 'string' && /^[a-z2-9]{6}$/.test(alert.match)) onOpened({ match: alert.match, ranked: alert.ranked === true });
-  });
-  // A new session (going online for the first time, or ranked sign-in) registers too. Supabase
-  // asks that its callback not call Supabase directly, so the work runs a tick later.
+  await bridge.plugin.addListener('alertOpened', alert => { const opened = asAlert(alert); if (opened) onOpened(opened); });
+  await bridge.plugin.addListener('alertReceived', alert => { const received = asAlert(alert); if (received) onReceived(received); });
+  // A new session (going online for the first time, or ranked sign-in) registers too. auth-js repeats
+  // SIGNED_IN whenever the page becomes visible, so only a new user counts. Supabase asks that its
+  // callback not call Supabase directly, so the work runs a tick later.
   for (const client of clients()) {
-    client.auth.onAuthStateChange(event => {
-      if (event === 'SIGNED_IN') setTimeout(() => { void syncTurnAlerts(); }, 0);
+    let user: string | undefined;
+    client.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session && session.user.id !== user) setTimeout(() => { void syncTurnAlerts(); }, 0);
+      user = session?.user.id;
     });
   }
   // Coming back from Android settings is when permission is most likely to have changed.

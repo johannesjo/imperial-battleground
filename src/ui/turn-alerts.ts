@@ -7,12 +7,12 @@ const dialog = document.getElementById('alerts-dialog') as HTMLDialogElement;
 const toggle = document.getElementById('turn-alerts') as HTMLButtonElement;
 const BLOCKED = 'Notifications are off for Imperial Battleground. Open Android settings to allow them?';
 
-export function setupTurnAlertControls(onOpened: (alert: OpenedAlert) => void) {
+export function setupTurnAlertControls(onOpened: (alert: OpenedAlert) => void, onReceived: (alert: OpenedAlert) => void) {
   toggle.onclick = async () => {
     toggle.disabled = true;
     try {
       if (await turnAlertsState() === 'on') await disableTurnAlerts();
-      else if (await enableTurnAlerts() === 'blocked' && window.confirm(BLOCKED)) await openTurnAlertSettings();
+      else await turnOn();
     } finally {
       toggle.disabled = false;
       await syncToggle();
@@ -20,12 +20,17 @@ export function setupTurnAlertControls(onOpened: (alert: OpenedAlert) => void) {
   };
   document.getElementById('alerts-enable')!.onclick = async () => {
     dialog.close();
-    if (await enableTurnAlerts() === 'blocked' && window.confirm(BLOCKED)) await openTurnAlertSettings();
+    await turnOn();
     await syncToggle();
   };
   document.getElementById('alerts-later')!.onclick = () => { declineTurnAlerts(); dialog.close(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void syncToggle(); });
-  void setupTurnAlerts(onOpened).then(syncToggle);
+  void setupTurnAlerts(onOpened, onReceived).then(syncToggle);
+}
+
+/** Asks Android; if the app's notifications are blocked there, offers its settings. */
+async function turnOn() {
+  if (await enableTurnAlerts() === 'blocked' && window.confirm(BLOCKED)) await openTurnAlertSettings();
 }
 
 /** "On" only while alerts will actually arrive: turned on and allowed by Android. */

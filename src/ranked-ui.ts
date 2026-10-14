@@ -201,6 +201,7 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
   remove.onclick = () => {
     if (busy || !window.confirm('Delete your ranked profile and ranked match data? Joined ranked battles count as losses. This cannot be undone. Your Google account and casual matches are not deleted.')) return;
     void run(async () => {
+      await forgetRankedDevice();
       await rankedRequest('deleteProfile');
       await getRankedClient().auth.signOut({ scope: 'local' });
       clear(); onSignedOut();

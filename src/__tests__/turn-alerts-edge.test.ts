@@ -49,6 +49,8 @@ async function googleAndFcm(input: string | URL | Request, init?: RequestInit): 
     return Response.json({ error: { code: 404, status: 'NOT_FOUND', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }, { status: 404 });
   }
   if (message.token === 'busy-device-token') return Response.json({ error: { code: 503, status: 'UNAVAILABLE' } }, { status: 503 });
+  // A wrong project or URL: not FCM's verdict on the token.
+  if (message.token === 'misrouted-device-token') return new Response('<html>Not Found</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
   return Response.json({ name: 'projects/ib-test/messages/1' });
 }
 
@@ -122,10 +124,10 @@ test('an alert reaches every device as a notification that opens its battle', as
   expect(sent[2]!.message.data).toEqual({ ib_match: 'abcdef', ib_ranked: '0' });
 });
 
-test('uninstalled apps are forgotten; a busy FCM keeps the device', async () => {
-  devices = ['phone-device-token', 'dead-device-token', 'busy-device-token'];
+test('uninstalled apps are forgotten; a busy FCM or a bare 404 keeps the device', async () => {
+  devices = ['phone-device-token', 'dead-device-token', 'busy-device-token', 'misrouted-device-token'];
   const res = await notify(alert);
-  expect(await res.json()).toEqual({ sent: 1, gone: 1, failed: 1 });
+  expect(await res.json()).toEqual({ sent: 1, gone: 1, failed: 2 });
   expect(removed).toEqual([['dead-device-token']]);
 });
 
