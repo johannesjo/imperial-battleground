@@ -1,5 +1,5 @@
 // src/cards.ts
-// Command Cards: an optional variant for Solo and Pass & Play, never online or ranked. Each turn the
+// Command Cards: an optional variant for Solo, Pass & Play and ordinary Horde runs, never online, ranked or the Daily March. Each turn the
 // side to move holds three cards dealt from a shared deck, whose order comes from a seed stored in the
 // battle, and may play one of them beside its usual orders. Unplayed cards are discarded at the end of
 // the turn, so every turn brings a fresh choice and no one can hoard a combination for later.

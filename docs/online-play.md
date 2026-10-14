@@ -162,7 +162,8 @@ adds its board, using the same anonymous session as casual play:
 waves the board run fought again, either a retry after defeat or a battle resumed
 after the armies had met (the checkpoint's `begun` flag). The client sends it as a
 fifth submit argument; the four-argument submit stays for older app versions and
-records none, and a client facing a backend without 0012 falls back to it.
+leaves retries null, ranked after counted runs with the same waves. A client facing
+a backend without 0012 falls back to it.
 
 Names come from `ib_private.ib_horde_name(uuid)`: the MD5 of the player id picks a
 rank, an adjective and an animal ("Captain Iron Hawk"). They are stable and free

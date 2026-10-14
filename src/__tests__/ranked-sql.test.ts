@@ -504,9 +504,10 @@ test.skipIf(!enabled)('daily horde: retries are recorded and rank before losses'
     sql(daily(uid, `select public.ib_horde_daily_submit(${day}, 'levy', ${waves}, ${lost}, ${retries});`));
   expect(await submit(host, 10, 9, 0)).toBe('t');
   expect(await submit(guest, 10, 1, 3)).toBe('t');
-  // An older client's four-argument call still records a run, with no retries.
-  expect(await sql(daily(veteran, `select public.ib_horde_daily_submit(${day}, 'guard', 8, 0);`))).toBe('t');
+  // An older client's four-argument call still records a run, with no retry count: it ranks after counted runs.
+  expect(await sql(daily(veteran, `select public.ib_horde_daily_submit(${day}, 'guard', 10, 0);`))).toBe('t');
+  expect(await sql(daily('33333333-3333-3333-3333-333333333333', `select public.ib_horde_daily_submit(${day}, 'levy', 8, 0, 0);`))).toBe('t');
   expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${day}, 'levy', 5, 0, -1);`), true)).toContain('violates check');
-  const board = await sql(daily(guest, `select place || '|' || waves || '|' || lost || '|' || retries || '|' || mine from public.ib_horde_daily_board(${day});`));
-  expect(board.split('\n')).toEqual(['1|10|9|0|false', '2|10|1|3|true', '3|8|0|0|false']);
+  const board = await sql(daily(guest, `select place || '|' || waves || '|' || lost || '|' || coalesce(retries::text, '-') || '|' || mine from public.ib_horde_daily_board(${day});`));
+  expect(board.split('\n')).toEqual(['1|10|9|0|false', '2|10|1|3|true', '3|10|0|-|false', '4|8|0|0|false']);
 });

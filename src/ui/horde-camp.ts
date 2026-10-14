@@ -78,7 +78,8 @@ function openHorde(daily: boolean) {
   if (save.stage === 'battle') {
     // A battle that had begun is fought again from its start: after a defeat, or after leaving it.
     if (save.begun) {
-      horde = { ...horde, retries: (horde.retries ?? 0) + 1 };
+      // Capped like the save check and the board, so a long run never writes a save it then rejects.
+      horde = { ...horde, retries: Math.min(1000, (horde.retries ?? 0) + 1) };
       if (boardRun && dailyDay) updateDailyRecord(dailyDay, horde.wave - 1, horde.lost ?? 0, horde.retries);
       checkpointHorde('battle');
     }
@@ -178,6 +179,7 @@ function syncHordeOptions() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-horde-level]')) {
     button.setAttribute('aria-checked', String(button.dataset.hordeLevel === level));
     button.onclick = () => {
+      if (hordeCamp.dataset.screen !== 'commander') return;
       settings.difficulty = button.dataset.hordeLevel as AIDifficulty;
       saveSettings(settings); setOpponent(settings.difficulty);
       syncHordeOptions(); renderCommanders(undefined);
@@ -191,7 +193,7 @@ function syncHordeOptions() {
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-checked', String(value === glory));
     button.textContent = value ? String(value) : 'Off';
-    button.onclick = () => { records = { ...records, glory: value }; saveHordeRecords(records); syncHordeOptions(); };
+    button.onclick = () => { if (hordeCamp.dataset.screen !== 'commander') return; records = { ...records, glory: value }; saveHordeRecords(records); syncHordeOptions(); };
     return button;
   }));
   note.textContent = glory ? `${HORDE_GLORY[glory - 1]!.description}${glory > 1 ? ` Plus Glory ${glory === 2 ? '1' : `1–${glory - 1}`}.` : ''}`
@@ -199,7 +201,7 @@ function syncHordeOptions() {
   const toggle = document.getElementById('horde-command-cards')!;
   toggle.setAttribute('aria-pressed', String(settings.commandCards));
   document.getElementById('horde-command-cards-note')!.textContent = settings.commandCards ? 'On · 3 a turn, play 1' : 'Off';
-  toggle.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncHordeOptions(); };
+  toggle.onclick = () => { if (hordeCamp.dataset.screen !== 'commander') return; settings.commandCards = !settings.commandCards; saveSettings(settings); syncHordeOptions(); };
 }
 function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
