@@ -102,7 +102,7 @@ export function resumeBattle(): boolean {
   if (!resumed) { writeBattleSave(null); return false; }
   const { save, frames } = resumed;
   setPlayMode(save.mode); setOpponent(save.difficulty);
-  resetWave(); setChoosingMap(false); dropTutorial(); clearHordeRun(); dropCampaign();
+  clearHordeRun(); dropCampaign(); resetWave(); setChoosingMap(false); dropTutorial();
   openBattle(frames.at(-1)!, true);
   recording.restore(save.replay, frames);
   strongestAssault = save.strongest; bestBlueAssault = save.bestBlue;
