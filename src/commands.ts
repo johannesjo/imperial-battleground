@@ -212,7 +212,7 @@ export class BattleRecording {
         from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
         .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
       const first = moved[0];
-      const formation = first?.from && moved.every(p => p.from && p.from.col === first.from!.col && p.from.row === first.from!.row)
+      const formation = moved.length > 1 && first?.from && moved.every(p => p.from && p.from.col === first.from!.col && p.from.row === first.from!.row)
         && stateFingerprint(moveUnits(before, moved.map(p => p.unit.id), first.from, first.to)) === stateFingerprint(after);
       if (moved.length > 1 && (moved.every(p => !p.from) || moved.some(p => p.unit.type === 'artillery') || !formation)) {
         // Several reinforcements deployed at once replay as one deploy command each. Formations with

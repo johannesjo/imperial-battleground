@@ -53,4 +53,15 @@ describe('moving a selection together', () => {
     expect(selectionMoves(crowded, [a.id, b.id], [{ col: 0, row: 0 }, { col: 2, row: 0 }])).toEqual([]);
     expect(moveSelection(crowded, [a.id, b.id], [{ col: 0, row: 0 }, { col: 2, row: 0 }], { col: 1, row: 0 })).toBe(crowded);
   });
+
+  test('a selection reaching the enemy flag stops at the winning step, so the order still records', () => {
+    const a = createUnit('infantry', 1, 3), b = createUnit('infantry', 1, 3);
+    const squares = [{ col: 0, row: 3 }, { col: 1, row: 2 }], flag = { col: 1, row: 3 };
+    const state = field([[0, 3, a], [1, 2, b], [2, 0, createUnit('infantry', 2, 3)]]);
+    expect(selectionMoves(state, [a.id, b.id], squares)).toContainEqual(flag);
+    const moved = moveSelection(state, [a.id, b.id], squares, flag);
+    expect(at(moved, flag)).toEqual([a.id]);
+    const recording = new BattleRecording();
+    expect(() => recording.capture(state, { ...moved, phase: 'game-over', winner: 1 })).not.toThrow();
+  });
 });

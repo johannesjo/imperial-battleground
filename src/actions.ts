@@ -161,6 +161,8 @@ export function moveSelection(state: GameState, selectedUnitIds: string[], selec
   for (const { unit, from } of units) {
     const moved = moveUnit(next, unit.id, from, to);
     if (moved === next) return state;
+    // Taking the flag ends the battle: the rest stay put, so the order records as one regiment's move.
+    if (checkWinCondition(moved)) return moved;
     next = moved;
   }
   return next;
