@@ -1,5 +1,5 @@
 // Turn alerts: a notification when an online battle waits on this player, sent by the server
-// (migration 0011, Edge Function ib-notify) through Firebase Cloud Messaging. Android app only: the
+// (migration 0013, Edge Function ib-notify) through Firebase Cloud Messaging. Android app only: the
 // TurnAlerts plugin supplies the device token and reports taps. The token is registered for each
 // Supabase user this device plays as: the casual guest and, when signed in, the ranked account.
 // See docs/turn-alerts.md.

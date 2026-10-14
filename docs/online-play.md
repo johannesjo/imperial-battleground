@@ -57,7 +57,22 @@ until the loser's client confirms it; the device that saw it end hides it
 (`ib-ended-battles` in `localStorage`) until the server lists it as over. The list belongs to this device's anonymous session; another
 device or browser is another player.
 
-`continue` (the pass-and-play handoff screen) is never logged: online
+**Opponent names and pictures** (`0012_player_identity.sql`). Each side writes
+its own name, and a picture when it has one, onto its seat of the match
+(`host_name`/`host_avatar`, `guest_name`/`guest_avatar`); a trigger refuses
+writes to the other seat, and only the two players can read the row. The name
+is the one typed under "Your name" (Multiplayer map menu or Your battles), or
+else the player's Play Games name once they have signed in to Ranked on this
+device; the picture is the Play Games avatar. Pictures must be Google-hosted
+(`ib_valid_avatar`), so a match can't make the opponent's device load an
+arbitrary address. A client writes its identity each time it opens a battle,
+and to every listed battle when the name changes. The opponent's name replaces
+"RED ARMY"/"BLUE ARMY" on their status bar (with the picture), and shows in the
+line above the orders and in Your battles. Ranked profiles keep the Play Games
+avatar too (`avatar_url`, on every public card). Without the migration,
+clients carry on without names.
+
+: online
 handoffs are confirmed automatically. The log is append-only, and a match can
 always be rebuilt with `reconstructBattle(initial, blue, red, turns)`.
 
@@ -125,7 +140,7 @@ so the game can share the 7 seconds Supabase project.
 | `ib_matches`     | `id`                      | seats, scenario, `initial_state`, status, turn count |
 | `ib_deployments` | `(match_id, seat)`        | formation commitment, then reveal                    |
 | `ib_turns`       | `(match_id, turn_index)`  | append-only turn log                                 |
-| `ib_push_devices`| `(player, token)`         | turn alert devices (0011, see `docs/turn-alerts.md`) |
+| `ib_push_devices`| `(player, token)`         | turn alert devices (0013, see `docs/turn-alerts.md`) |
 
 ## Code map
 

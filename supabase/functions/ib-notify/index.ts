@@ -1,4 +1,4 @@
-// Turn alerts: the turn-alert triggers (migration 0011) call this through pg_net whenever an online
+// Turn alerts: the turn-alert triggers (migration 0013) call this through pg_net whenever an online
 // battle starts waiting on a player. It sends the alert to each of that player's devices through
 // Firebase Cloud Messaging (HTTP v1) and forgets devices that Firebase reports as gone.
 // Players never call it: requests must carry IB_NOTIFY_SECRET, the secret the triggers read from

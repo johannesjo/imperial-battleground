@@ -125,13 +125,22 @@ test('Edge binds only the Google-verified application player and exposes public 
     urls.push(url);
     return Response.json(url.endsWith('/token') ? { access_token: 'google-access-token' }
       : url.endsWith('/verify') ? { player_id: 'verified-pgs-player' }
-      : { playerId: 'verified-pgs-player', displayName: 'Play Games Name' });
+      : { playerId: 'verified-pgs-player', displayName: 'Play Games Name', avatarImageUrl: 'https://lh3.googleusercontent.com/a/pic' });
   }) as unknown as typeof fetch;
   const res = await request({ action: 'profile', serverAuthCode: 'short-lived-code', playerId: 'forged-player', displayName: 'forged-name' });
   expect(res.status).toBe(200);
   expect(urls).toEqual(['https://oauth2.googleapis.com/token', 'https://games.googleapis.com/games/v1/applications/test-config/verify', 'https://games.googleapis.com/games/v1/players/me']);
   expect(calls[0]).toEqual({ actor: user.id, pgs_id: 'verified-pgs-player', pgs_name: 'Play Games Name' });
+  // The picture is saved separately; a database without its column (no row back) still answers with the profile.
+  expect(calls[1]).toEqual({ update: 'ib_ranked_profiles', values: { avatar_url: 'https://lh3.googleusercontent.com/a/pic' } });
   expect(await res.json()).toEqual({ profile: { display_name: 'Play Games Name', rating: 1200, games: 0, wins: 0, losses: 0 } });
+  calls.length = 0;
+  // Pictures hosted anywhere but Google are dropped.
+  globalThis.fetch = (async (url: string) => Response.json(url.endsWith('/token') ? { access_token: 'token' }
+    : url.endsWith('/verify') ? { player_id: 'verified' } : { playerId: 'verified', displayName: 'Name', avatarImageUrl: 'https://evil.example/pic' })) as unknown as typeof fetch;
+  fixtures.ib_ranked_profiles = { data: { display_name: 'Name', avatar_url: null, rating: 1200, games: 0, wins: 0, losses: 0, player: user.id }, error: null };
+  expect((await request({ action: 'profile', serverAuthCode: 'short-lived-code' })).status).toBe(200);
+  expect(calls[1]).toEqual({ update: 'ib_ranked_profiles', values: { avatar_url: null } });
   calls.length = 0;
   globalThis.fetch = (async (url: string) => Response.json(url.endsWith('/token') ? { access_token: 'token' }
     : url.endsWith('/verify') ? { player_id: 'verified' } : { playerId: 'mismatch', displayName: 'Name' })) as unknown as typeof fetch;

@@ -20,13 +20,13 @@ close the game between moves. Android app only, through Firebase Cloud Messaging
 
 | Moment | Who | Title · body |
 | --- | --- | --- |
-| Someone takes the free seat: a friend, a matchmaking opponent or an AI commander | host | Opponent joined (ranked: Opponent found) · *[name ·]* map · deploy your army |
+| Someone takes the free seat: a friend, a matchmaking opponent or an AI commander (not sent to a host who sealed while waiting) | host | Opponent joined (ranked: Opponent found) · *[name ·]* map · deploy your army |
 | The opponent seals their formation before the player has | player | Your move: deploy · *opponent* has deployed · map |
 | Both formations sealed; the player's still has to be revealed | player | Your move: start the battle · *opponent* is ready · map |
 | The guest's reveal starts the battle; the host moves first | host | Your turn · The battle has begun · map |
 | A turn is logged | the other side | Your turn · *opponent* has moved · map |
 
-*Opponent* is the ranked opponent's Play Games name, otherwise "Your opponent". Results (resignation,
+*Opponent* is the ranked opponent's Play Games name or the name a casual opponent chose, otherwise "Your opponent". Results (resignation,
 timeout, a winning move) send nothing. A casual winning move does send "Your turn": the loser's game
 must replay it to record the result (see `docs/online-play.md`, "End"). A ranked winning move
 finishes the battle in the same transaction, so nobody is told to move.
@@ -40,7 +40,7 @@ finishes the battle in the same transaction, so nobody is told to move.
    registration is refreshed on every start and every sign-in; a replaced token is withdrawn. Turning
    alerts off withdraws the device for both sessions (`ib_push_unregister`) and deletes the token in
    Firebase. Ranked sign-out withdraws the ranked registration first.
-2. **Triggers** (`supabase/migrations/0011_turn_alerts.sql`). Deferred constraint triggers on
+2. **Triggers** (`supabase/migrations/0013_turn_alerts.sql`). Deferred constraint triggers on
    `ib_matches` (seat taken, turn logged) and `ib_deployments` (sealed, revealed) run at commit, read
    the battle as the transaction left it, and pick who must act. Casual writes from clients, the ranked
    referee, AI commanders and the bot-seating job all pass through them. For a player with a
@@ -98,7 +98,7 @@ Nothing is sent until all of this is done; each step can be done in any order.
    ```
 
    To rotate it, set both again (`vault.update_secret` for the Vault entry).
-4. **Backend deploy.** Merging to `main` applies migration 0011 and deploys `ib-notify`
+4. **Backend deploy.** Merging to `main` applies migration 0013 and deploys `ib-notify`
    (`.github/workflows/supabase.yml`). `pg_net`, the Vault and pg_cron are already enabled on the live
    project (checked 14 October 2026).
 5. **Android build.** With `google-services.json` in place, bump `versionCode`, build

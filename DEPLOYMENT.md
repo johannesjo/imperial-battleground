@@ -62,7 +62,7 @@ the same checks as the Pages build in a job without secrets, then, only for
    their migrations succeeded. A re-run after a failed deploy skips the applied
    migrations and retries the deploy.
 
-**Turn alerts** (`0011_turn_alerts.sql`, `ib-notify`) stay inert until their one-time setup: a
+**Turn alerts** (`0013_turn_alerts.sql`, `ib-notify`) stay inert until their one-time setup: a
 Firebase project and `android/app/google-services.json`, the `FCM_SERVICE_ACCOUNT` and
 `IB_NOTIFY_SECRET` function secrets, two Vault entries, and an Android build that includes the
 `TurnAlerts` plugin. See `docs/turn-alerts.md` ("Owner setup").
@@ -96,6 +96,10 @@ versions").
 no function, cron job or setting. A web client deployed before the migration
 shows the board as out of reach and records nothing, then works once it runs.
 See `docs/online-play.md` ("Daily March leaderboard").
+
+**Opponent names and pictures** (`0012_player_identity.sql`) need the migration
+before the `ib-ranked` deploy saves Play Games avatars (the workflow keeps that
+order). Clients and the function both carry on without names until it runs.
 
 Each secret is given only to the step that uses it, and the deploy job installs
 no dependencies. The Pages workflow ships the web client independently, so

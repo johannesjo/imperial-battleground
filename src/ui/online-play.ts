@@ -10,10 +10,12 @@ import { SCENARIOS } from '../types';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from '../online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from '../online-core';
 import type { MatchStatus, TurnRecord } from '../online-core';
-import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattleEnded, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from '../online-match';
+import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattleEnded, openMatch, revealDeployment, shareIdentity, storedFormation, submitTurn, watchMatch } from '../online-match';
 import type { MatchRecord, MatchSnapshot } from '../online-match';
 import { setupRankedMenu } from '../ranked-ui';
 import { setupMyBattles } from './my-battles';
+import { casualBattleNote } from '../online-battles';
+import { validAvatar } from '../player-identity';
 import { offerTurnAlerts, setupTurnAlertControls } from './turn-alerts';
 import { turnAlertsOn, type OpenedAlert } from '../turn-alerts';
 import { rankedBattleNote, RankedError, rankedRequest } from '../ranked';
@@ -26,6 +28,7 @@ import { setFeedback } from './command-panel';
 import { clearHordeRun, closeCamp } from './horde-camp';
 import { closeCampaignMap, dropCampaign } from './campaign-map';
 import { draw } from './view';
+import { setArmyBadges } from '../renderer';
 
 // The durable log is the source of truth: deployment commitments, then one row per turn. This screen
 // plays its own seat; the opponent's turns are replayed through the command authority and animated
@@ -79,8 +82,9 @@ function requestCurrent(token: number): boolean {
 
 export function setupOnline() {
   // Created before any online code can run, since leaving a ranked battle refreshes its count.
-  rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
   myBattles = setupMyBattles(id => joinOnline(id));
+  // Signing out of Ranked takes the Play Games name and picture off casual battles too.
+  rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked, () => myBattles.reshare());
   setupTurnAlertControls(openAlertedBattle);
   inviteButton.onclick = showInvite;
   leaveButton.onclick = leaveOnlineBattle;
@@ -127,7 +131,8 @@ export function openSharedMatch(): boolean {
 
 /** Shows the invite and leave buttons only while they are the way forward. */
 export function syncOnlineButtons() {
-  inviteButton.hidden = online?.phase !== 'waiting';
+  // The host may seal before anyone joins, so the invite stays on offer until the guest arrives.
+  inviteButton.hidden = !online || !!online.match.guestPlayer || !['waiting', 'committed'].includes(online.phase);
   // While the opponent holds things up (not joined, or not revealed), there is no other way back to
   // the menu: reloading rejoins from the URL. In battle, Retreat concedes instead.
   // After our own turn the same wait can last hours: offer the way back to the menu there too.
@@ -154,17 +159,50 @@ function waitingOnOpponent(): boolean {
     && !online.busy && !activeAnimation;
 }
 
-/** Ranked battles name the opponent and the stakes above the board. */
+/** Online battles name the opponent above the board, with their picture when they have one; ranked ones add the stakes. */
 export function syncRankedNote() {
-  const rankedNote = document.getElementById('ranked-match-note')!;
-  rankedNote.hidden = !online?.match.ranked;
+  const note = document.getElementById('ranked-match-note')!;
+  const text = document.getElementById('match-note-text')!;
+  const avatar = document.getElementById('opponent-avatar') as HTMLImageElement;
+  let shown: { text: string; tone: 'win' | 'loss' | null; avatar: string | null } | null = null;
   if (online?.match.ranked) {
     const settled = rankedViewSettled(online.ranked, online.match);
-    const note = rankedBattleNote(online.ranked.view, online.match.status, !settled);
-    rankedNote.textContent = note.text;
-    rankedNote.title = note.text;
-    rankedNote.className = note.tone ? `ranked-${note.tone}` : '';
+    const opponent = online.ranked.view?.opponent;
+    shown = { ...rankedBattleNote(online.ranked.view, online.match.status, !settled), avatar: validAvatar(opponent?.avatar_url) ? opponent.avatar_url : null };
+  } else if (online) {
+    const opponent = online.match.players[online.seat === 1 ? 2 : 1];
+    const line = casualBattleNote(opponent);
+    if (line) shown = { text: line, tone: null, avatar: opponent.avatar };
   }
+  // The board's status bar names the opponent too: on phones the line above stays folded away.
+  const name = online?.match.ranked ? online.ranked.view?.opponent?.display_name : online?.match.players[online.seat === 1 ? 2 : 1].name;
+  setArmyBadges(online && name ? { [online.seat === 1 ? 2 : 1]: { name, picture: loadPicture(shown?.avatar ?? null) } } : {});
+  note.hidden = !shown;
+  if (!shown) return;
+  text.textContent = shown.text;
+  note.title = shown.text;
+  note.className = shown.tone ? `ranked-${shown.tone}` : '';
+  // Set only on change, so each redraw doesn't restart the download; a picture that fails to load stays hidden.
+  if (avatar.dataset.src !== (shown.avatar ?? '')) {
+    avatar.dataset.src = shown.avatar ?? '';
+    avatar.hidden = !shown.avatar;
+    if (shown.avatar) { avatar.onerror = () => { avatar.hidden = true; }; avatar.src = shown.avatar; }
+    else avatar.removeAttribute('src');
+  }
+}
+
+const pictures = new Map<string, HTMLImageElement>();
+/** A profile picture for the board, loaded once; the board redraws when it arrives. */
+function loadPicture(url: string | null): HTMLImageElement | null {
+  if (!url) return null;
+  let picture = pictures.get(url);
+  if (!picture) {
+    picture = Object.assign(new Image(), { referrerPolicy: 'no-referrer', decoding: 'async' });
+    picture.onload = () => draw();
+    picture.src = url;
+    pictures.set(url, picture);
+  }
+  return picture;
 }
 
 function showOnlineDialog(title: string, text: string, link?: string) {
@@ -195,7 +233,7 @@ function showInvite() {
     stopSearchButton.hidden = false;
     return;
   }
-  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
+  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Deploy and press Ready now if you like — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
 }
 function exitOnline() {
   leaveOnline();
@@ -219,10 +257,12 @@ export function onlineWaitFeedback(): Feedback | null {
   const menu = online.match.ranked ? 'Ranked' : 'Multiplayer';
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
-  const comeBack = turnAlertsOn() ? 'you’ll get an alert when it’s your move' : `return from ${menu} later`;
-  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game: ${comeBack}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  // With turn alerts on, the player can leave without having to remember to come back.
+  const alerted = turnAlertsOn() ? ': you’ll get an alert when it’s your move.' : null;
+  if (online.phase === 'committed' && !online.match.guestPlayer) return { title: 'Formation sealed', summary: `Waiting for your friend to join. Tap Invite link to resend it, or close the game${alerted ?? ` and return from ${menu}.`}`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game${alerted ?? ` and return from ${menu}.`}`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
-    return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu: ${comeBack}.`, reasons: [], tags: ['Online', 'Enemy turn'] };
+    return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu${alerted ?? ` and return from ${menu} later.`}`, reasons: [], tags: ['Online', 'Enemy turn'] };
   }
   return null;
 }
@@ -284,6 +324,8 @@ function enterOnline(match: MatchRecord, seat: Player) {
     ranked: emptyRankedView(), idle: { key: '', since: 0 } };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
+  // Tell the opponent who we are; the next snapshot carries it back to this screen too.
+  if (!match.ranked && ['open', 'active'].includes(match.status)) void shareIdentity(match.id, seat, match.players[seat]);
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
     if (online !== session) return;
     leaveOnline(); returnToMenu(); draw();
@@ -310,7 +352,18 @@ export function leaveOnline() {
 function onSnapshot(snapshot: MatchSnapshot) {
   const session = online!;
   session.latest = snapshot;
+  const arrived = !session.match.guestPlayer && !!snapshot.match.guestPlayer;
+  // A rename or a picture changes nothing else, so nothing below would redraw for it.
+  const other = session.seat === 1 ? 2 : 1, before = session.match.players[other], after = snapshot.match.players[other];
+  const renamed = before.name !== after.name || before.avatar !== after.avatar;
   session.match = snapshot.match;
+  if (arrived) {
+    battleSound.cue('turn');
+    if (onlineDialog.open) onlineDialog.close();
+    // A host who sealed early stays committed: only the waiting note and invite button change.
+    if (!activeAnimation) computeSquarePreviews();
+  }
+  if (arrived || renamed) draw();
   void loadRankedView(session);
   nudgeIdleBot(session, snapshot);
   if (session.busy) return; // playOnlineTurns re-checks the latest snapshot when it finishes
@@ -424,14 +477,10 @@ async function syncDeployment(snapshot: MatchSnapshot) {
   const mine = snapshot.deployments.find(d => d.seat === session.seat);
   const theirs = snapshot.deployments.find(d => d.seat !== session.seat);
   const previous = session.phase;
-  if (!snapshot.match.guestPlayer) session.phase = 'waiting';
-  else if (!mine) { if (!session.sealing) session.phase = 'deploying'; }
-  else session.phase = 'committed';
+  // A casual host can seal before the guest joins: then the battle is committed while it still waits.
+  if (mine) session.phase = 'committed';
+  else if (!session.sealing) session.phase = snapshot.match.guestPlayer ? 'deploying' : 'waiting';
   if (previous === 'connecting' && session.phase === 'committed') showSealedFormation(session);
-  if (previous === 'waiting' && session.phase !== 'waiting') {
-    battleSound.cue('turn');
-    if (onlineDialog.open) onlineDialog.close();
-  }
   if (mine && theirs && !mine.formation && !session.revealing) {
     session.revealing = true;
     let revealed = false;
@@ -472,10 +521,9 @@ async function syncDeployment(snapshot: MatchSnapshot) {
 
 export async function sealFormation() {
   const session = online!;
-  if (!session.match.guestPlayer) {
-    setFeedback({ title: 'Waiting for your opponent', summary: session.match.matchmaking
-      ? 'Nobody has been paired with you yet. Press Ready once your opponent arrives.'
-      : 'Nobody has joined yet. Send the invite link, then press Ready once they arrive.', reasons: [], tags: ['Online'] }, 'pin');
+  // Ranked commitments go through the referee, which takes them only once both seats are filled.
+  if (session.match.ranked && !session.match.guestPlayer) {
+    setFeedback({ title: 'Waiting for your opponent', summary: 'Nobody has been paired with you yet. Press Ready once your opponent arrives.', reasons: [], tags: ['Online'] }, 'pin');
     showInvite(); return;
   }
   battleSound.cue('ready');
@@ -483,12 +531,14 @@ export async function sealFormation() {
   session.phase = 'committed';
   session.sealing = true;
   computeSquarePreviews(); draw();
-  let sealed = false, problem = 'Check your connection and press Ready again.';
+  // A server not yet updated for early sealing refuses it until the guest joins: say so rather than blame the connection.
+  let sealed = false, problem = session.match.guestPlayer ? 'Check your connection and press Ready again.'
+    : 'Check your connection, or press Ready again once your friend joins.';
   try { sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat), session.match.ranked); }
   catch (error) { if (error instanceof RankedError) problem = error.message; }
   session.sealing = false;
   if (!sealed) {
-    session.phase = 'deploying';
+    session.phase = session.match.guestPlayer ? 'deploying' : 'waiting';
     computeSquarePreviews();
     setFeedback({ title: 'Could not seal your formation', summary: problem, reasons: [], tags: ['Online'] }, 'pin');
     draw();

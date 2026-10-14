@@ -11,12 +11,16 @@ export interface Settings {
   difficulty: AIDifficulty;
   /** Deal Command Cards in new Solo and Pass & Play battles. */
   commandCards: boolean;
+  /** Battle sounds; browsers still wait for the first tap to start them. */
+  sound: boolean;
+  /** Short vibrations on hits, your turn and the result. On unless turned off. */
+  haptics: boolean;
 }
 
 export const DIFFICULTIES: readonly AIDifficulty[] = ['recruit', 'veteran', 'marshal'];
 
 const KEY = 'imperial-battleground:settings';
-export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false };
+export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false, sound: false, haptics: true };
 
 /** Quick battles play assaults at this share of their full length. */
 export const QUICK_BATTLE_SCALE = 0.55;
@@ -32,6 +36,8 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): Settings {
       autoEndTurn: saved?.autoEndTurn === true,
       difficulty: DIFFICULTIES.find(level => level === saved?.difficulty) ?? DEFAULT_SETTINGS.difficulty,
       commandCards: saved?.commandCards === true,
+      sound: saved?.sound === true,
+      haptics: saved?.haptics !== false,
     };
   } catch { return { ...DEFAULT_SETTINGS }; }
 }

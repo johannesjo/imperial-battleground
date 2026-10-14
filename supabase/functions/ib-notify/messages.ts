@@ -13,7 +13,7 @@ export interface Alert {
   kind: AlertKind;
   ranked: boolean;
   scenario: number;
-  /** The ranked opponent's Play Games name; casual opponents are anonymous. */
+  /** The opponent's name: their Play Games name in ranked, the name they chose in casual battles, if any. */
   opponent: string | null;
 }
 

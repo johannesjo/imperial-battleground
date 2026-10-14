@@ -81,10 +81,12 @@ begin
   select decrypted_secret into url from vault.decrypted_secrets where name = 'ib_notify_url';
   select decrypted_secret into secret from vault.decrypted_secrets where name = 'ib_notify_secret';
   if url is null or secret is null then return; end if;
-  -- Ranked opponents have a verified Play Games name; casual opponents are anonymous.
+  -- Ranked opponents have a verified Play Games name; casual ones may have named themselves (0012).
   if m.ranked then
     select display_name into opponent from public.ib_ranked_profiles
      where player = case seat when 1 then m.guest_player else m.host_player end;
+  else
+    opponent := case seat when 1 then m.guest_name else m.host_name end;
   end if;
   perform net.http_post(
     url := url,
@@ -100,7 +102,8 @@ end $$;
 -- that won the battle has finished it by then, and nobody is told it is their turn.
 
 -- Someone took the free seat (a friend, a matchmaking opponent or an AI commander), so the host
--- deploys; or a turn was logged, so the other side moves.
+-- deploys, unless they sealed while waiting (0011) and now wait for the guest; or a turn was
+-- logged, so the other side moves.
 create or replace function ib_private.ib_matches_turn_alert()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare m public.ib_matches;
@@ -108,7 +111,9 @@ begin
   select * into m from public.ib_matches where id = new.id;
   if not found or m.status <> 'active' then return null; end if;
   if old.guest_player is null and new.guest_player is not null then
-    perform ib_private.ib_turn_alert(m, 1::smallint, 'joined');
+    if not exists (select 1 from public.ib_deployments where match_id = m.id and seat = 1) then
+      perform ib_private.ib_turn_alert(m, 1::smallint, 'joined');
+    end if;
   elsif new.turn_count > old.turn_count and m.turn_count = new.turn_count then
     perform ib_private.ib_turn_alert(m, (case when m.turn_count % 2 = 0 then 1 else 2 end)::smallint, 'turn');
   end if;
