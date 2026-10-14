@@ -205,7 +205,7 @@ export function onlineWaitFeedback(): Feedback | null {
   const menu = online.match.ranked ? 'Ranked' : 'Multiplayer';
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
-  if (online.phase === 'committed' && !online.match.guestPlayer) return { title: 'Formation sealed', summary: 'Waiting for your friend to join. Tap Invite link to send it again.', reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  if (online.phase === 'committed' && !online.match.guestPlayer) return { title: 'Formation sealed', summary: `Waiting for your friend to join. Tap Invite link to resend it, or close the game and return from ${menu}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from ${menu}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
     return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu and return from ${menu} later.`, reasons: [], tags: ['Online', 'Enemy turn'] };
@@ -472,7 +472,9 @@ export async function sealFormation() {
   session.phase = 'committed';
   session.sealing = true;
   computeSquarePreviews(); draw();
-  let sealed = false, problem = 'Check your connection and press Ready again.';
+  // A server not yet updated for early sealing refuses it until the guest joins: say so rather than blame the connection.
+  let sealed = false, problem = session.match.guestPlayer ? 'Check your connection and press Ready again.'
+    : 'Check your connection, or press Ready again once your friend joins.';
   try { sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat), session.match.ranked); }
   catch (error) { if (error instanceof RankedError) problem = error.message; }
   session.sealing = false;
