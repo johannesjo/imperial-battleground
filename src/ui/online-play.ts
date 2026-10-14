@@ -81,8 +81,10 @@ export function setupOnline() {
   myBattles = setupMyBattles(id => joinOnline(id));
   inviteButton.onclick = showInvite;
   leaveButton.onclick = () => {
-    if (!online || !window.confirm('Leave this battle? It stays open: return to it from Multiplayer.')) return;
-    exitOnline();
+    if (!online) return;
+    // Waiting on the opponent is safe to leave unasked, unless our orders are still being sent.
+    if (waitingOnOpponent() && !online.pending) { exitOnline(); return; }
+    leaveOnlineBattle();
   };
   // Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
   // never become a rated resignation; a battle joined meanwhile simply carries on.
@@ -130,7 +132,14 @@ export function syncOnlineButtons() {
   inviteButton.hidden = online?.phase !== 'waiting';
   // While the opponent holds things up (not joined, or not revealed), there is no other way back to
   // the menu: reloading rejoins from the URL. In battle, Retreat concedes instead.
-  leaveButton.hidden = !online || !['connecting', 'waiting', 'committed'].includes(online.phase);
+  // After our own turn the same wait can last hours: offer the way back to the menu there too.
+  leaveButton.hidden = !online || !(['connecting', 'waiting', 'committed'].includes(online.phase) || waitingOnOpponent());
+  leaveButton.textContent = waitingOnOpponent() ? 'Back to menu' : 'Leave battle';
+}
+
+/** Our orders are in and the opponent holds the turn. */
+function waitingOnOpponent(): boolean {
+  return !!online && online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat;
 }
 
 /** Ranked battles name the opponent and the stakes above the board. */
@@ -197,7 +206,7 @@ export function onlineWaitFeedback(): Feedback | null {
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
   if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from Multiplayer.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
-    return { title: `${enemy} · planning`, summary: 'Your opponent is planning their turn. You can close the game and return from Multiplayer.', reasons: [], tags: ['Online', 'Enemy turn'] };
+    return { title: `${enemy} · planning`, summary: `Your turn is done. Waiting for the ${enemy.toLowerCase()}. Tap Back to menu: the battle stays open under ${online.match.ranked ? 'Ranked' : 'Multiplayer'}.`, reasons: [], tags: ['Online', 'Enemy turn'] };
   }
   return null;
 }
