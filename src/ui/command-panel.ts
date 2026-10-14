@@ -15,7 +15,7 @@ import { armyTotals, flagExposed } from '../battle-summary';
 import { HORDE_ARMIES, hordeMarshal, hordeWaveName, troopPowerBonus, troopRank } from '../horde';
 import { CAMPAIGN_BATTLES, campaignComplete } from '../campaign';
 import { assaultVerb } from '../types';
-import { CARDS, cardUnavailable, feinting, hand } from '../cards';
+import { CARDS, cardExpiring, cardUnavailable, feinting, hand } from '../cards';
 import { activeAnimation, animationProgress, assaultCandidates, availableOrders, cancelOrders, cardSlot, chooseCard, clearSelection, computeSquarePreviews, cyclePlaybackSpeed, deployMode, handleAction, inputLocked, localArmy, maneuverHistory, modeDialogOpen, movePreview, orderFormSquare, planAssault, plannedMove, plannedTarget, quickFormation, recording, recordingFailed, regimentEntries, returnSelectedToReserve, scheduleAutoEnd, selectedSquares, selectedUnitIds, selectNextReady, skipAnimation, squareOrderAt, squarePreviews, state, undoManeuver } from '../battle-controller';
 import { backLabel } from './menus';
 import { horde, hordeSaved } from './horde-camp';
@@ -192,15 +192,25 @@ function syncCardStrip() {
   cardStrip.classList.toggle('waiting', state.phase !== 'playing' || (local !== null && state.currentPlayer !== local));
   const cards = hand(state), played = state.cards?.played?.slot;
   cardButtons.forEach((button, slot) => {
-    const card = cards[slot]!, info = CARDS[card];
+    const card = cards[slot];
+    // A hand is short only between turns; an empty slot keeps its room.
+    button.style.visibility = card ? '' : 'hidden';
+    if (!card) return;
+    const info = CARDS[card];
+    if (button.dataset.card !== card) {
+      button.dataset.card = card;
+      button.querySelector('.card-icon use')!.setAttribute('href', `#card-icon-${card}`);
+    }
     const [name, short] = [button.querySelector('strong')!, button.querySelector('span')!];
     if (name.textContent !== info.name) name.textContent = info.name;
     const note = played === slot ? '✓ Played' : info.short;
     if (short.textContent !== note) short.textContent = note;
+    const expiring = cardExpiring(state, slot);
+    (button.querySelector('.card-expiring') as SVGElement).toggleAttribute('hidden', !expiring);
     button.classList.toggle('played', played === slot);
     button.setAttribute('aria-pressed', String(cardSlot === slot));
     button.setAttribute('aria-disabled', String(played !== slot && !!cardUnavailable(state, card)));
-    button.setAttribute('aria-label', `${info.name}: ${info.text}${played === slot ? ' Played this turn.' : ''}`);
+    button.setAttribute('aria-label', `${info.name}: ${info.text}${played === slot ? ' Played this turn.' : expiring ? ' Oldest card: dropped at your next draw unless you play a card.' : ''}`);
     button.title = info.text;
     button.disabled = !!activeAnimation || inputLocked() || state.phase !== 'playing';
   });
@@ -296,6 +306,7 @@ export function setupCommandPanel() {
   // A tap outside the open options menu only closes it: it must not also select, attack or end the turn.
   let swallowClickUntil = 0;
   document.addEventListener('pointerdown', event => {
+    if (event.isPrimary) swallowClickUntil = 0; // A fresh tap is a real click, even soon after a dragged close.
     const target = event.target as Node;
     if (!optionsOpen() || optionsToggle.contains(target) || document.getElementById('options-menu')!.contains(target)) return;
     closeOptions();

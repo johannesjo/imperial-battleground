@@ -81,6 +81,23 @@ test('solo battle with a regiment selected', async ({ page }) => {
   await expectBoardTargetClear(page, { type: 'grid', col: guns![0], row: guns![1], unitIndex: guns![2] });
 });
 
+test('pinned regiment and the enemy line', async ({ page }) => {
+  await startSoloBattle(page);
+  // Blue musketeers at B2 face Red musketeers at B3 and riders at C3 across open ground: held on two sides, pinned.
+  await page.evaluate(() => {
+    const s = (window as unknown as { __ibScreens: { state: () => any } }).__ibScreens.state();
+    const all = s.grid.flat().flatMap((sq: any) => sq.units);
+    const pick = (owner: number, type: string) => all.find((u: any) => u.owner === owner && u.type === type);
+    for (const sq of s.grid.flat()) { sq.units = []; sq.terrain = 'open'; }
+    for (const [owner, type, col, row] of [[1, 'infantry', 1, 1], [1, 'cavalry', 0, 0], [2, 'infantry', 1, 2], [2, 'cavalry', 2, 2]] as const)
+      s.grid[row][col].units.push({ ...pick(owner, type), id: `${type}-${owner}-${col}${row}`, hasMoved: false, hasAttacked: false });
+  });
+  await tapTile(page, 1, 1, 0);
+  await expectScreen(page, 'pinned-regiment');
+  await expectBoardTargetClear(page, { type: 'grid', col: 1, row: 0, unitIndex: -1 }); // the withdrawal to B1
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+});
+
 test('attack forecast', async ({ page }) => {
   await startSoloBattle(page);
   const guns = await find(page, 1, 'artillery'), target = await find(page, 2, 'infantry');
@@ -210,7 +227,7 @@ test('command cards', async ({ page }) => {
   await tapBoardButton(page, 'quickFormation');
   await tapBoardButton(page, 'endTurn'); // Ready
   await settle(page, 8000);
-  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.cards?.drawn}`)).toBe('playing:1:0');
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.cards?.drawn}:${s.cards?.hands[1].length}`)).toBe('playing:1:5:3');
   const cards = page.locator('#card-strip .command-card');
   await expect(cards).toHaveCount(3);
   await expectScreen(page, 'command-cards');
@@ -238,4 +255,48 @@ test('command cards', async ({ page }) => {
   expect(await battle(page, s => s.cards.played?.slot)).toBe(targeted);
   await expect(cards.nth(targeted)).toContainText('Played');
   await expectScreen(page, 'command-card-played');
+});
+
+test('resume a saved battle', async ({ page }) => {
+  await startSoloBattle(page);
+  // Fire once, so the save holds an order, not just the opening position.
+  const guns = await find(page, 1, 'artillery'), target = await find(page, 2, 'infantry');
+  await tapTile(page, guns![0], guns![1], guns![2]);
+  await tapTile(page, target![0], target![1], target![2]);
+  await tapBoardButton(page, 'primary');
+  await settle(page, 6000);
+  const board = (s: { grid: { units: { id: string; level: number; wounds?: number; hasAttacked: boolean }[] }[][]; actionPoints: number }) =>
+    JSON.stringify([s.actionPoints, s.grid.flat().map(sq => sq.units.map(u => [u.id, u.level, u.wounds ?? 0, u.hasAttacked]))]);
+  const before = await battle(page, board);
+  // Android may close the app at any moment: a reload stands in for that.
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
+  const resume = page.locator('#resume-battle');
+  await expect(resume).toBeVisible();
+  await expect(resume).toContainText('Solo · Veteran · Turn 1');
+  await expectScreen(page, 'resume-menu');
+  await expectUnobstructed(resume);
+  await expectUnobstructed(page.locator('#start-horde'));
+  await resume.tap();
+  await settle(page, 1000);
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}`)).toBe('playing:1');
+  expect(await battle(page, board)).toBe(before);
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+});
+
+test('battle options', async ({ page }) => {
+  await startSoloBattle(page);
+  await page.locator('#toggle-options').tap();
+  await settle(page, 500);
+  await expectScreen(page, 'battle-options');
+  // Every setting, Vibration included, stays reachable on the smallest phone.
+  for (const id of ['#rules', '#sound', '#haptics', '#quick-battles', '#auto-end-turn']) {
+    const button = page.locator(id);
+    await button.scrollIntoViewIfNeeded();
+    await expectUnobstructed(button);
+  }
+  await page.locator('#haptics').tap();
+  await expect(page.locator('#haptics')).toHaveText('Vibration off');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('imperial-battleground:settings')!).haptics)).toBe(false);
 });

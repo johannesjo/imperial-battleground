@@ -73,7 +73,9 @@ export function setMatchInUrl(id: string | null, ranked = false): void {
 
 interface PgResult { error: { message?: string; code?: string } | null }
 // Deterministic failures (unique/RLS/guard/data errors) never succeed on retry.
-const PERMANENT = /^(23505|23503|23514|42501|P0001|22\d\d\d|PGRST1\d\d|PGRST202)$/;
+// 42703 / PGRST204: a column this database doesn't have yet (a migration not applied);
+// PGRST202: a function signature it doesn't have yet.
+const PERMANENT = /^(23505|23503|23514|42501|42703|P0001|22\d\d\d|PGRST1\d\d|PGRST202|PGRST204)$/;
 
 /** Retry transient Supabase failures (network blips, 5xx) with backoff. */
 /** Errors a retry can't fix: constraint, RLS or trigger rejections and malformed requests. */

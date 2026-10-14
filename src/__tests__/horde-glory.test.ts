@@ -61,7 +61,7 @@ describe('horde glory', () => {
     const run = startHorde(undefined, { commander: 'levy', seed: 4, cards: true });
     expect(run.cards).toBe(true);
     const first = createHordeBattle(run), again = createHordeBattle(run);
-    expect(first.cards).toEqual({ seed: again.cards!.seed, drawn: 0 });
+    expect(first.cards).toEqual(again.cards);
     expect(createHordeBattle({ ...run, wave: 2 }).cards!.seed).not.toBe(first.cards!.seed);
     expect(createHordeBattle(base).cards).toBeUndefined();
   });

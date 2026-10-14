@@ -57,7 +57,22 @@ until the loser's client confirms it; the device that saw it end hides it
 (`ib-ended-battles` in `localStorage`) until the server lists it as over. The list belongs to this device's anonymous session; another
 device or browser is another player.
 
-`continue` (the pass-and-play handoff screen) is never logged: online
+**Opponent names and pictures** (`0012_player_identity.sql`). Each side writes
+its own name, and a picture when it has one, onto its seat of the match
+(`host_name`/`host_avatar`, `guest_name`/`guest_avatar`); a trigger refuses
+writes to the other seat, and only the two players can read the row. The name
+is the one typed under "Your name" (Multiplayer map menu or Your battles), or
+else the player's Play Games name once they have signed in to Ranked on this
+device; the picture is the Play Games avatar. Pictures must be Google-hosted
+(`ib_valid_avatar`), so a match can't make the opponent's device load an
+arbitrary address. A client writes its identity each time it opens a battle,
+and to every listed battle when the name changes. The opponent's name replaces
+"RED ARMY"/"BLUE ARMY" on their status bar (with the picture), and shows in the
+line above the orders and in Your battles. Ranked profiles keep the Play Games
+avatar too (`avatar_url`, on every public card). Without the migration,
+clients carry on without names.
+
+: online
 handoffs are confirmed automatically. The log is append-only, and a match can
 always be rebuilt with `reconstructBattle(initial, blue, red, turns)`.
 
@@ -158,12 +173,12 @@ adds its board, using the same anonymous session as casual play:
   losses, then earliest, plus the caller's own row with its place. Rows carry a
   generated name and a `mine` flag, never the player id.
 
-`supabase/migrations/0012_horde_daily_retries.sql` adds `retries` (0–1000): the
+`supabase/migrations/0013_horde_daily_retries.sql` adds `retries` (0–1000): the
 waves the board run fought again, either a retry after defeat or a battle resumed
 after the armies had met (the checkpoint's `begun` flag). The client sends it as a
 fifth submit argument; the four-argument submit stays for older app versions and
 leaves retries null, ranked after counted runs with the same waves. A client facing
-a backend without 0012 falls back to it.
+a backend without 0013 falls back to it.
 
 Names come from `ib_private.ib_horde_name(uuid)`: the MD5 of the player id picks a
 rank, an adjective and an animal ("Captain Iron Hawk"). They are stable and free

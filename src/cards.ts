@@ -1,19 +1,20 @@
 // src/cards.ts
-// Command Cards: an optional variant for Solo, Pass & Play and ordinary Horde runs, never online, ranked or the Daily March. Each turn the
-// side to move holds three cards dealt from a shared deck, whose order comes from a seed stored in the
-// battle, and may play one of them beside its usual orders. Unplayed cards are discarded at the end of
-// the turn, so every turn brings a fresh choice and no one can hoard a combination for later.
-import type { CardState, GameState, GridRow, Player, Position, Unit } from './types';
+// Command Cards: an optional variant for Solo, Pass & Play and ordinary Horde runs, never online, ranked or the Daily March. Each army keeps a
+// hand of up to three cards drawn from a shared deck, whose order comes from a seed stored in the battle,
+// and may play one per turn beside its usual orders. Cards stay in hand between turns, so a Volley can be
+// saved for the big attack; but each turn the army draws one, and a full hand drops its oldest card, so
+// a hand left unplayed turns over in three turns.
+import type { CardId, CardState, GameState, GridRow, Player, Position, Unit } from './types';
 import { getSquare } from './game-state';
 import { getValidMoves } from './rules';
 import { TERRAIN_COVER, WOODS_COVER } from './types';
 import { seeded } from './random';
 
-export type CardId = 'march' | 'rally' | 'volley' | 'dig-in' | 'feint' | 'orders';
+export type { CardId } from './types';
 
 /** Extra damage per figure on the next attack after a Volley. */
 export const VOLLEY_POWER = 8;
-/** Cards in a hand, and copies of each card in one pass through the deck. */
+/** Most cards in a hand, and copies of each card in one pass through the deck. */
 export const HAND_SIZE = 3;
 export const DECK_COPIES = 3;
 
@@ -40,9 +41,12 @@ export const CARDS: Record<CardId, CardInfo> = {
 export const CARD_IDS = Object.keys(CARDS) as CardId[];
 const DECK_SIZE = CARD_IDS.length * DECK_COPIES;
 
-/** A fresh deck for a battle with Command Cards. */
+/** A fresh deck for a battle with Command Cards. Blue, moving first, is dealt a full hand; Red is dealt one
+ *  card fewer and draws the last on its first turn, like every turn after. */
 export function withCards<T extends GameState>(state: T, seed: number): T {
-  return { ...state, cards: { seed: seed >>> 0, drawn: 0 } };
+  seed >>>= 0;
+  const deal = (from: number, count: number) => Array.from({ length: count }, (_, i) => deckCard(seed, from + i));
+  return { ...state, cards: { seed, drawn: 2 * HAND_SIZE - 1, hands: { 1: deal(0, HAND_SIZE), 2: deal(HAND_SIZE, HAND_SIZE - 1) } } };
 }
 
 /** The deck is reshuffled from the seed on every pass, so the card at any position is fixed by the seed alone. */
@@ -57,10 +61,15 @@ export function deckCard(seed: number, index: number): CardId {
   return deck[index % DECK_SIZE]!;
 }
 
-/** The side to move's hand: the next three cards in the deck. */
-export function hand(state: GameState): CardId[] {
-  const cards = state.cards;
-  return cards ? Array.from({ length: HAND_SIZE }, (_, i) => deckCard(cards.seed, cards.drawn + i)) : [];
+/** An army's hand, oldest card first; by default the side to move's. */
+export function hand(state: GameState, player: Player = state.currentPlayer): readonly CardId[] {
+  return state.cards?.hands[player] ?? [];
+}
+
+/** Whether the card in `slot` is dropped at the start of its army's next turn if the army plays no card
+ *  this turn: the oldest card of a full hand. */
+export function cardExpiring(state: GameState, slot: number): boolean {
+  return slot === 0 && hand(state).length >= HAND_SIZE && !state.cards?.played;
 }
 
 /** The card played this turn, if any. */
@@ -69,10 +78,15 @@ export function playedCard(state: GameState): CardId | null {
   return played ? hand(state)[played.slot] ?? null : null;
 }
 
-/** Turn over: the hand is discarded and the next side draws three. Dig In lasts until its army's next turn. */
+/** Turn over: the card played leaves its hand, and the next side draws one, dropping its oldest card if
+ *  its hand is full. Dig In lasts until its army's next turn. */
 export function nextTurnCards(cards: CardState | undefined, next: Player): CardState | undefined {
   if (!cards) return undefined;
-  return { seed: cards.seed, drawn: cards.drawn + HAND_SIZE, ...cards.dugIn && cards.dugIn.player !== next ? { dugIn: cards.dugIn } : {} };
+  const ended: Player = next === 1 ? 2 : 1;
+  const kept = cards.hands[ended].filter((_, slot) => slot !== cards.played?.slot);
+  const drawn = [...cards.hands[next], deckCard(cards.seed, cards.drawn)].slice(-HAND_SIZE);
+  return { seed: cards.seed, drawn: cards.drawn + 1, hands: { ...cards.hands, [ended]: kept, [next]: drawn } as CardState['hands'],
+    ...cards.dugIn && cards.dugIn.player !== next ? { dugIn: cards.dugIn } : {} };
 }
 
 /** The Volley is spent by the attack it strengthened. */
@@ -136,9 +150,9 @@ export function cardUnavailable(state: GameState, card: CardId): string | null {
 
 /** Play the card in `slot` of the hand. Returns the same state if the play is illegal. */
 export function playCard(state: GameState, slot: number, target: { id?: string; at?: Position } = {}): GameState {
-  const card = hand(state)[slot];
+  const card = Number.isInteger(slot) ? hand(state)[slot] : undefined;
   const cards = state.cards;
-  if (!card || !cards || !Number.isInteger(slot)) return state;
+  if (!card || !cards) return state;
   const legal = cardTargets(state, card).some(t => t.id === target.id
     && (t.at === undefined ? target.at === undefined : target.at?.col === t.at.col && target.at.row === t.at.row));
   if (!legal) return state;
@@ -161,7 +175,7 @@ export function playCard(state: GameState, slot: number, target: { id?: string; 
 /** The card state's part of the battle fingerprint. */
 export function cardsFingerprint(cards: CardState): unknown[] {
   const p = cards.played;
-  return ['cards', cards.seed, cards.drawn, p ? [p.slot, p.id ?? '', p.at ? [p.at.col, p.at.row] : []] : [],
+  return ['cards', cards.seed, cards.drawn, cards.hands[1].join(','), cards.hands[2].join(','), p ? [p.slot, p.id ?? '', p.at ? [p.at.col, p.at.row] : []] : [],
     cards.march ?? '', cards.feint ?? '', cards.volley ?? 0, cards.dugIn ? [cards.dugIn.player, cards.dugIn.at.col, cards.dugIn.at.row] : []];
 }
 
@@ -169,10 +183,13 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 const int = (value: unknown, min: number, max: number) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
 const pos = (value: unknown) => isObject(value) && int(value.col, 0, 2) && int(value.row, 0, 3);
 const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 100;
+const cardHand = (value: unknown) => Array.isArray(value) && value.length <= HAND_SIZE && value.every(card => CARD_IDS.includes(card));
 
 /** Shape check for a replay's starting card state. */
 export function validCards(value: unknown): value is CardState {
   if (!isObject(value) || !int(value.seed, 0, 0xffffffff) || !int(value.drawn, 0, 1_000_000)) return false;
+  const hands = value.hands;
+  if (!isObject(hands) || Object.keys(hands).some(key => key !== '1' && key !== '2') || !cardHand(hands[1]) || !cardHand(hands[2])) return false;
   const p = value.played;
   if (p !== undefined && !(isObject(p) && int(p.slot, 0, HAND_SIZE - 1) && (p.id === undefined || id(p.id)) && (p.at === undefined || pos(p.at)))) return false;
   if (value.march !== undefined && !id(value.march)) return false;

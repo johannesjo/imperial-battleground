@@ -4,10 +4,12 @@
 import { Capacitor } from '@capacitor/core';
 import type { AIDifficulty } from '../ai';
 import { BattleSound } from '../sound';
+import { BattleHaptics } from '../haptics';
 import { loadSettings, saveSettings } from '../settings';
 import { screenToScenario } from '../renderer';
 import { SCENARIOS } from '../types';
-import { state } from '../battle-controller';
+import { resumeBattle, state } from '../battle-controller';
+import { battleSaveSummary } from '../battle-save';
 import { canvas, draw, rc } from './view';
 
 /** Who commands the armies: the computer, two players at one screen, or an online opponent. */
@@ -22,12 +24,17 @@ export const settings = loadSettings();
  *  level, or Recruit for the battle that follows the tutorial. The Daily March ignores it. */
 export let opponent: AIDifficulty = settings.difficulty;
 export const battleSound = new BattleSound();
-let sound = false;
+export const battleHaptics = new BattleHaptics();
+battleHaptics.enabled = settings.haptics;
+/** The sound setting; a saved "on" starts the audio at the first tap, as browsers require. */
+let sound = settings.sound;
 
 const playMenu = document.getElementById('play-menu')!;
 const soundButton = document.getElementById('sound') as HTMLButtonElement;
 const cardsButton = document.getElementById('command-cards') as HTMLButtonElement;
 const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
+const resumeButton = document.getElementById('resume-battle') as HTMLButtonElement;
+const LEVEL_NAMES: Record<AIDifficulty, string> = { recruit: 'Recruit', veteran: 'Veteran', marshal: 'Marshal' };
 
 export function setPlayMode(mode: PlayMode) {
   solo = mode === 'solo';
@@ -54,6 +61,7 @@ export function syncMenus(): boolean {
   const choosingMode = state.phase === 'scenario-select' && !choosingMap;
   document.body.classList.toggle('choosing-modes', choosingMode);
   playMenu.hidden = !choosingMode;
+  if (choosingMode) syncResume();
   document.getElementById('map-menu')!.hidden = state.phase !== 'scenario-select' || !choosingMap;
   document.getElementById('map-menu')!.dataset.mode = rankedMode ? 'ranked' : onlineMode ? 'online' : solo ? 'solo' : 'local';
   const hint = onlineMode ? 'Multiplayer · Choose a battle, then invite a friend' : solo ? 'Solo · Choose a battle' : 'Pass & Play · Choose a battle';
@@ -64,6 +72,16 @@ export function syncMenus(): boolean {
   cardsButton.hidden = onlineMode;
   syncDifficulty();
   return choosingMode;
+}
+
+/** The Resume card shows while a Solo or Pass & Play battle is saved on this device. */
+function syncResume() {
+  const saved = battleSaveSummary();
+  resumeButton.hidden = !saved;
+  if (!saved) return;
+  const note = `${saved.mode === 'solo' ? `Solo · ${LEVEL_NAMES[saved.difficulty]}` : 'Pass & Play'} · Turn ${saved.turn}`;
+  const element = document.getElementById('resume-battle-note')!;
+  if (element.textContent !== note) element.textContent = note;
 }
 
 function chooseDifficulty(level: AIDifficulty) {
@@ -99,6 +117,10 @@ export function setupMenus() {
     canvas.style.cursor = 'default';
     if (state.phase === 'scenario-select') draw();
   });
+  resumeButton.onclick = () => {
+    if (!resumeBattle()) window.alert('This battle could not be resumed. It was saved by another version of the game or is damaged.');
+    draw();
+  };
   playMenu.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(button => {
     button.onclick = () => chooseMap(button.dataset.mode as PlayMode);
   });
@@ -127,18 +149,39 @@ export function setupMenus() {
     privacy.showModal();
   };
   document.getElementById('close-privacy')!.onclick = () => privacy.close();
-  soundButton.setAttribute('aria-pressed', 'false');
+  const syncSound = () => {
+    soundButton.textContent = sound ? 'Sound on' : 'Sound off';
+    soundButton.setAttribute('aria-pressed', String(sound));
+  };
+  syncSound();
   soundButton.onclick = async () => {
     soundButton.disabled = true;
     sound = await battleSound.setEnabled(!sound);
-    soundButton.textContent = sound ? 'Sound on' : 'Sound off';
-    soundButton.setAttribute('aria-pressed', String(sound));
+    settings.sound = sound; saveSettings(settings);
+    syncSound();
     soundButton.disabled = false;
     if (sound) battleSound.cue('ready');
   };
+  if (sound) {
+    // Audio may only start from a tap; the first one anywhere turns the saved sound back on.
+    // A touch only counts as a user gesture once the finger lifts, hence pointerup.
+    const start = async () => { if (sound) { sound = await battleSound.setEnabled(true); syncSound(); } };
+    document.addEventListener('pointerup', start, { once: true, capture: true });
+  }
+  const hapticsButton = document.getElementById('haptics') as HTMLButtonElement;
+  const syncHaptics = () => {
+    hapticsButton.textContent = `Vibration ${settings.haptics ? 'on' : 'off'}`;
+    hapticsButton.setAttribute('aria-pressed', String(settings.haptics));
+  };
+  hapticsButton.onclick = () => {
+    settings.haptics = battleHaptics.enabled = !settings.haptics;
+    saveSettings(settings); syncHaptics();
+    battleHaptics.buzz('hit');
+  };
+  syncHaptics();
   const syncCards = () => {
     cardsButton.setAttribute('aria-pressed', String(settings.commandCards));
-    document.getElementById('command-cards-note')!.textContent = settings.commandCards ? 'On · 3 cards a turn, play 1' : 'Off · classic battle';
+    document.getElementById('command-cards-note')!.textContent = settings.commandCards ? 'On · hold 3, play 1 a turn' : 'Off · classic battle';
   };
   cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncCards(); };
   syncCards();

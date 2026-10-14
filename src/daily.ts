@@ -36,7 +36,7 @@ export function settleWithin<T>(promise: PromiseLike<T>, ms: number, fallback: T
   });
 }
 
-/** Keeps a reported result inside the table's checks in 0006 and 0012 (waves 0–10, losses 0–500, retries 0–1000, whole numbers). */
+/** Keeps a reported result inside the table's checks in 0006 and 0013 (waves 0–10, losses 0–500, retries 0–1000, whole numbers). */
 export function dailyResult(waves: number, lost: number, retries = 0): { waves: number; lost: number; retries: number } {
   const clamp = (value: number, max: number) => Math.min(max, Math.max(0, Math.floor(Number.isFinite(value) ? value : 0)));
   return { waves: clamp(waves, 10), lost: clamp(lost, 500), retries: clamp(retries, 1000) };
@@ -63,7 +63,7 @@ export async function submitDaily(day: string, commander: HordeCommanderId, wave
       .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))), REQUEST_TIMEOUT_MS * 3 + 2000, null);
     // The client waits for its session before sending, which the abort signal doesn't cover.
     let result = await send({ p_day: day, p_commander: commander, p_waves: w, p_lost: l, p_retries: r });
-    // A backend from before 0012 has no retries argument (PostgREST: no such function); it still takes the run.
+    // A backend from before 0013 has no retries argument (PostgREST: no such function); it still takes the run.
     if (result?.error?.code === 'PGRST202') result = await send({ p_day: day, p_commander: commander, p_waves: w, p_lost: l });
     if (!result || result.error) { console.warn('Daily run not recorded', result?.error); return 'offline'; }
     try { localStorage.setItem(SUBMITTED_KEY, day); } catch { /* the server still keeps the first run */ }

@@ -41,19 +41,36 @@
     #command-cards-note::before { content: '· '; }
     #card-strip { display: flex; gap: 6px; flex-shrink: 0; }
     #card-strip.waiting { visibility: hidden; }
-    .command-card { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
-      padding: 4px 8px; text-align: left; border: 1px solid #c9b17a80; border-radius: 6px; background: linear-gradient(160deg, #3a3524, #1d241c); color: #f3e6c4; }
-    .command-card strong { font-family: Cinzel, serif; font-size: 12px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-    .command-card span { font-size: 11px; line-height: 13px; color: #d5cfb9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-    #card-strip .command-card[aria-disabled="true"] { opacity: .45; }
-    #card-strip .command-card[aria-pressed="true"] { border-color: #ffe1a0; background: #c9b17a; color: #18221b; box-shadow: 0 0 0 2px #ffd36e55; }
-    #card-strip .command-card[aria-pressed="true"] span { color: #2b2a1c; }
-    #card-strip .command-card.played { opacity: 1; border-color: #a9c68e; background: linear-gradient(160deg, #2f4a2f, #18241b); }
-    #card-strip .command-card.played span { color: #c8e2b2; }
+    /* Each card is a parchment face with its own colour and emblem, so a hand reads at a glance and never looks like a button. */
+    #card-strip .command-card { --card: #6e5330; position: relative; overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; flex-direction: column;
+      align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 8px 4px 9px; text-align: left; color: #2a2116;
+      border: 1px solid #7d6a43; border-left: 5px solid var(--card); border-radius: 6px;
+      background: linear-gradient(170deg, #f1e5c3, #d6c393);
+      box-shadow: inset 0 1px #fff8, 0 2px 0 #0008; transition: transform .15s, box-shadow .15s, filter .15s; }
+    @media (hover: hover) { #card-strip .command-card:hover:not(:disabled):not([aria-pressed="true"]):not(.played) { border-color: #b39350; border-left-color: var(--card); } }
+    #card-strip .command-card[data-card="march"] { --card: #3f6b2f; }
+    #card-strip .command-card[data-card="rally"] { --card: #2f5590; }
+    #card-strip .command-card[data-card="volley"] { --card: #a2352a; }
+    #card-strip .command-card[data-card="dig-in"] { --card: #6e5330; }
+    #card-strip .command-card[data-card="feint"] { --card: #6a3f87; }
+    #card-strip .command-card[data-card="orders"] { --card: #9a7420; }
+    .command-card strong, .command-card span { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .command-card strong { font-family: Cinzel, serif; font-size: 12px; line-height: 15px; font-weight: 700; color: #241b10; }
+    .command-card span { font-size: 11px; line-height: 13px; color: #4b3d26; }
+    .command-card .card-icon { position: absolute; right: -7px; bottom: -9px; width: 38px; height: 38px; color: var(--card); opacity: .24;
+      fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .command-card .card-expiring { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: #8a2a1f;
+      fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    #card-strip .command-card[aria-disabled="true"] { filter: grayscale(.75) brightness(.62); box-shadow: inset 0 1px #fff3; }
+    #card-strip .command-card[aria-pressed="true"] { transform: translateY(-3px); border-color: #ffe1a0; border-left-color: var(--card);
+      box-shadow: 0 0 0 2px #ffd36e, 0 6px 10px #000a; }
+    #card-strip .command-card.played { filter: none; border-color: #6f9a55; border-left-color: var(--card); background: linear-gradient(170deg, #dcebc6, #aec48f); }
+    #card-strip .command-card.played span { color: #2f5a22; font-weight: bold; }
     /* In the side column (landscape phones, desktop) the hand stacks as rows, with room for each card's words. */
     #command-panel > #card-strip { flex-direction: column; gap: 4px; }
-    #command-panel > #card-strip .command-card { flex: 0 0 auto; min-height: 38px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+    #command-panel > #card-strip .command-card { flex: 0 0 auto; min-height: 40px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding-right: 40px; }
     #command-panel > #card-strip .command-card strong { flex-shrink: 0; }
+    #command-panel > #card-strip .command-card .card-icon { right: 4px; bottom: auto; top: 50%; width: 26px; height: 26px; margin-top: -13px; opacity: .55; }
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
@@ -494,6 +511,14 @@
     #back-to-modes, #my-battles-open { min-height: 40px; }
     #map-menu:not([data-mode="online"]) #my-battles-open { display: none; }
     #mode-hint { font-size: 12px; color: #cbd0be; }
+    #map-menu:not([data-mode="online"]) #online-name { display: none; }
+    .player-name { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #aeb7a6; }
+    .player-name input { min-width: 0; width: min(210px, 56vw); min-height: 40px; padding: 0 10px; font: inherit; font-size: 15px; color: #f3e8c8;
+      background: #0b1311; border: 1px solid #c9b17a66; border-radius: 6px; }
+    .player-name input::placeholder { color: #8e9786; }
+    .player-name input:focus-visible { outline: 2px solid #f0d79d; outline-offset: 1px; }
+    #battles-dialog .player-name { margin: 2px 0 12px; }
+    #battles-dialog .player-name input { flex: 1; width: auto; }
     body.choosing { overflow-y: auto; }
     body.choosing #stage { min-height: 440px; }
     @media (min-width: 900px) and (min-height: 600px) {
@@ -629,6 +654,7 @@
     .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .ranked-main small { color: #aeb7a6; font-size: 12px; }
     .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .player-avatar { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid #c9b17a80; background: #0c1412; }
     .ranked-empty { color: #aeb7a6; font-size: 13px; padding: 12px; text-align: center; border: 1px dashed #b7bd9130; border-radius: 6px; }
     :is(#ranked-dialog, #battles-dialog) button.ranked-row { width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; }
     :is(#ranked-dialog, #battles-dialog) button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
@@ -673,8 +699,11 @@
       .ranked-medal b { font-size: 18px; }
     }
     @media (prefers-reduced-motion: reduce) { #ranked-rules summary::before { transition: none; } }
-    #ranked-match-note { font-size: 12px; color: #eed6a1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-    @media (min-width: 900px) and (min-height: 600px) { #ranked-match-note { white-space: normal; overflow-wrap: anywhere; } }
+    #ranked-match-note { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #eed6a1; min-width: 0; }
+    #ranked-match-note[hidden], #opponent-avatar[hidden] { display: none; }
+    #match-note-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    #opponent-avatar { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; border: 1px solid #c9b17a80; background: #0c1412; }
+    @media (min-width: 900px) and (min-height: 600px) { #match-note-text { white-space: normal; overflow-wrap: anywhere; } #opponent-avatar { width: 28px; height: 28px; } }
     #ranked-match-note.ranked-win { color: #b9e3a0; font-weight: bold; }
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
     #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; overflow: hidden;
@@ -804,6 +833,7 @@
     <div id="options-menu">
     <button id="rules">How to play</button>
     <button id="sound">Sound off</button>
+    <button id="haptics" title="Short vibrations on hits, your turn and the result">Vibration on</button>
     <button id="export-replay" disabled>Save replay</button>
     <button id="speed" hidden>Speed 1×</button>
     <button id="quick-battles" title="Shorter assault animations; tap or press Space to skip one">Quick battles off</button>
@@ -817,6 +847,10 @@
     <p class="menu-kicker">A battle of wits &amp; will</p>
     <h1 id="menu-title" class="menu-logo"><span>Imperial</span> <span>Battleground</span></h1>
     <div class="menu-rule" aria-hidden="true"></div>
+    <button id="resume-battle" class="mode-card daily" hidden>
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+      <span class="mode-text"><strong>Resume battle</strong><span id="resume-battle-note"></span></span>
+    </button>
     <button id="start-horde" class="mode-card featured">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 3.5L16 11H5"/></svg>
       <span class="mode-text"><strong>Play Horde</strong><span>Survive 10 waves · upgrade after every win</span></span>
@@ -868,6 +902,7 @@
     <button id="back-to-modes">← Game modes</button>
     <button id="my-battles-open" hidden>Your battles</button>
     <p id="mode-hint" role="status"></p>
+    <label id="online-name" class="player-name"><span>Your name</span><input type="text" maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done" spellcheck="false"></label>
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
       <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button>
     </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
@@ -875,7 +910,7 @@
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
-    <p id="ranked-match-note" hidden>Ranked · Wins and losses affect Elo</p>
+    <p id="ranked-match-note" hidden><img id="opponent-avatar" alt="" referrerpolicy="no-referrer" decoding="async" hidden><span id="match-note-text">Ranked · Wins and losses affect Elo</span></p>
     <p id="army-overview"></p>
     <div id="battle-note">
       <strong id="command-title">Choose a battle</strong>
@@ -883,9 +918,18 @@
     </div>
     <div id="tactical-tags"></div>
     <div id="card-strip" role="group" aria-label="Command cards: play one per turn" hidden>
-      <button class="command-card" data-slot="0"><strong></strong><span></span></button>
-      <button class="command-card" data-slot="1"><strong></strong><span></span></button>
-      <button class="command-card" data-slot="2"><strong></strong><span></span></button>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="card-icon-march" viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 20l7-7 7 7"/></symbol>
+        <symbol id="card-icon-rally" viewBox="0 0 24 24"><path d="M6 21V3M6 4h12l-3 4 3 4H6"/></symbol>
+        <symbol id="card-icon-volley" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></symbol>
+        <symbol id="card-icon-dig-in" viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></symbol>
+        <symbol id="card-icon-feint" viewBox="0 0 24 24"><path d="M7 21V10a5 5 0 0 1 10 0v7M13 13l4 4 4-4"/></symbol>
+        <symbol id="card-icon-orders" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="card-icon-expiring" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 6 10 5 10 9s-10 3-10 9M17 3c0 6-10 5-10 9s10 3 10 9"/></symbol>
+      </svg>
+      <button class="command-card" data-slot="0"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
+      <button class="command-card" data-slot="1"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
+      <button class="command-card" data-slot="2"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
     </div>
     <p id="attack-breakdown" hidden></p>
     <div id="regiment-list" aria-label="Your regiments"></div>
@@ -938,7 +982,7 @@
       <p><strong>Figures and morale:</strong> each visible musketeer, rider, or cannon with its crew is one figure, and each figure fires one shot. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two figures (one under bombardment) breaks: it falls back one tile and is shaken, unable to attack during its army's next turn (it may still move). A broken regiment with no room behind it (board edge, a full tile, the enemy, or a farmhouse its type cannot enter) is cornered: it loses one more figure instead and is shaken where it stands. Elites and musketeers garrisoning a farmhouse never break. Breaking also ends a square formation.</p>
       <p><strong>Advance:</strong> when an assault empties the target tile, the attacking musketeers and cavalry next to it may still advance into it that turn, even after attacking (only musketeers into a farmhouse); the advance lapses at the end of your turn.</p>
       <p><strong>Screen your guns:</strong> unescorted guns take +4 damage per attacking musketeer or cavalry figure.</p>
-      <p><strong>Engagement:</strong> enemy musketeers and cavalry control the tiles beside them (not diagonally); guns control nothing. With a regiment selected, this ground is hatched red. A regiment starting on it may only withdraw to unhatched ground (native troops excepted). Two-tile moves (cavalry, warriors, a Forced March) stop when they enter it, so they pass an enemy only via an unhatched tile. They may cross friendly tiles, even full ones, but no one passes through enemies.</p>
+      <p><strong>Engagement:</strong> enemy troops other than guns (musketeers, cavalry, warriors) control the tiles beside them (not diagonally); guns control nothing. With a regiment selected, white chevrons on a tile's edge point in from the enemy holding it. A regiment starting on held ground is pinned (tagged while selected): it may only withdraw to ground the enemy does not hold (native troops excepted). Two-tile moves (cavalry, warriors, a Forced March) stop when they enter held ground, shown by a bar across the green arrow, so they pass an enemy only via a tile it does not hold. They may cross friendly tiles, even full ones, but no one passes through enemies.</p>
       <p><strong>Ranks</strong> (Horde and Campaign): Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
       <p><strong>Defence order:</strong> musketeers take damage first, then native warriors, then cavalry, then guns. Within a type, arrival order on the tile breaks ties. Damage spills into the next regiment only when the front regiment is destroyed. The picker marks the front regiment. Wounds persist between attacks and turns; the small wounded-figure label shows that figure's remaining health (out of 40; Veterans 45, Elites 60).</p>
       <p><strong>Terrain:</strong> woods subtract 6 damage from each incoming shot (minimum 2). Hills add 8 damage per gun. Rare farmhouses subtract 8 from each incoming shot, but only musketeers may enter them; cavalry cannot charge into or ride through a farmhouse, and musketeers garrisoning one never break. Farmhouses appear only in the two middle rows. Woods and hills do not change movement. Solo and Pass &amp; Play battles are fought on new ground each time, mirrored so both sides are equal; about 3 in 10 are open fields, and most others have one or two features per side. Campaign battles have fixed ground, and online battles use the classic field (two woods, two hills). Hills only appear on home rows, where field guns can use them; Quick formation places guns on them.</p>
@@ -946,12 +990,12 @@
     <details class="rules-section">
       <summary>Reading the board</summary>
       <p><strong>Previews:</strong> gold firing lines start at participating regiments; their badges show shots × damage per shot. NO SHOT marks selected regiments unable to attack that target. Faded surviving troops mark fallback positions. Target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and their fallback tiles.</p>
-      <p><strong>Markers:</strong> cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement; red hatching shows ground the enemy controls. Dim regiments with a checkmark are done for this turn. Troops face nearby enemies, aim toward planned targets, and turn along movement routes.</p>
+      <p><strong>Markers:</strong> cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement; white chevrons mark the enemy line, a barred arrow ends a ride there, and a Pinned tag means the selected regiment can only move away. Dim regiments with a checkmark are done for this turn. Troops face nearby enemies, aim toward planned targets, and turn along movement routes.</p>
       <p><strong>Sound:</strong> optional battle sounds follow footsteps, hoofbeats, gun carriages, volleys, impacts and signals. Turn them on with Sound in the options menu; muting also stops queued effects. The battle log keeps the last 40 actions.</p>
     </details>
     <details class="rules-section">
       <summary>Command Cards</summary>
-      <p><strong>Command Cards</strong> (Solo, Pass &amp; Play and ordinary Horde runs, never online, ranked or the Daily March): switch them on above the battle choices, or on the Horde commander screen. Each turn you hold three cards from a shared shuffled deck and may play one, beside your two attack orders; cards you don't play are discarded when your turn ends, so every turn brings a fresh hand. Tap a card to play it, then tap a marked regiment or tile if it asks for one; tap it again to cancel. Combat stays exact: forecasts include the card. Auto end turn waits while a card can still be played.</p>
+      <p><strong>Command Cards</strong> (Solo, Pass &amp; Play and ordinary Horde runs, never online, ranked or the Daily March): switch them on above the battle choices, or on the Horde commander screen. You hold up to three cards from a shared shuffled deck and may play one a turn, beside your two attack orders. Cards stay in your hand, so you can save one for the right moment; but you draw a card every turn, and a full hand drops its oldest (marked with an hourglass) unless you play a card. Tap a card to play it, then tap a marked regiment or tile if it asks for one; tap it again to cancel. Combat stays exact: forecasts include the card. Auto end turn waits while a card can still be played.</p>
       <p><strong>Forced March:</strong> one musketeer regiment may move two tiles (still without firing). <strong>Rally:</strong> your shaken regiments recover and may attack. <strong>Volley:</strong> your next attack deals +8 damage per figure. <strong>Dig In:</strong> one tile you hold gets woods cover (−6 per shot, no charge bonus against it) until your next turn. <strong>Feint:</strong> one regiment may still move after attacking. <strong>Extra Orders:</strong> +1 attack order this turn. The computer plays cards too.</p>
     </details>
     <details class="rules-section">
@@ -1064,6 +1108,7 @@
     <div class="ranked-body">
       <p id="battles-status" role="status"></p>
       <ul id="my-battles" aria-label="Battles in progress"></ul>
+      <label class="player-name"><span>Your name</span><input type="text" maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done" spellcheck="false"></label>
       <button id="battles-new" class="ranked-primary">New battle · invite a friend</button>
       <p class="ranked-note">Saved for this device. A battle left idle for 14 days ends without a winner.</p>
     </div>

@@ -72,13 +72,17 @@ export interface GameState {
   readonly cards?: CardState;
 }
 
-/** The Command Cards deck and this turn's card effects; see cards.ts. */
+export type CardId = 'march' | 'rally' | 'volley' | 'dig-in' | 'feint' | 'orders';
+
+/** The Command Cards deck, both hands and this turn's card effects; see cards.ts. */
 export interface CardState {
   /** Fixes the deck order, so a battle replays exactly. */
   readonly seed: number;
-  /** Deck position of the first card in the side to move's hand. */
+  /** Deck position of the next card to draw. */
   readonly drawn: number;
-  /** The card played this turn: its hand slot and target. */
+  /** Each army's hand, oldest card first. */
+  readonly hands: { readonly 1: readonly CardId[]; readonly 2: readonly CardId[] };
+  /** The card played this turn: its hand slot and target. It leaves the hand when the turn ends. */
   readonly played?: { readonly slot: number; readonly id?: string; readonly at?: Position };
   /** Musketeers on a Forced March this turn. */
   readonly march?: string;
