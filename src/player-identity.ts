@@ -10,15 +10,15 @@ const NAME_KEY = 'ib-player-name';
 const RANKED_KEY = 'ib-ranked-identity';
 
 /** Mirrors ib_valid_avatar (migration 0011): only Google-hosted profile pictures are ever loaded. */
-const AVATAR = /^https:\/\/([a-z0-9-]+\.)*(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/;
+const AVATAR = /^https:\/\/lh[0-9]+\.(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/;
 export function validAvatar(url: unknown): url is string {
   return typeof url === 'string' && url.length <= 600 && AVATAR.test(url);
 }
 
-/** Trimmed, single-spaced, without control characters and at most 40 characters; null when nothing is left. */
+/** Trimmed, single-spaced, without control or text-direction characters (which would reverse a name on the board) and at most 40 characters; null when nothing is left. */
 export function cleanName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  const name = [...raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, MAX_NAME_LENGTH).join('').trim();
+  const name = [...raw.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, MAX_NAME_LENGTH).join('').trim();
   return name || null;
 }
 

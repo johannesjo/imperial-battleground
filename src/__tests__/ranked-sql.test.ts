@@ -502,7 +502,12 @@ test.skipIf(!enabled)('daily horde: first finished run counts, names are generat
   expect(await sql(as(p2, `update public.ib_matches set guest_avatar='https://lh3.googleusercontent.com.evil.example/x' where id='namezz';`), true)).toContain('identity_check');
   expect(await sql(as(p2, `update public.ib_matches set guest_name=' padded ' where id='namezz';`), true)).toContain('identity_check');
   expect(await sql(as(p2, `update public.ib_matches set guest_name=repeat('x',41) where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_name=E'\\u202eBo' where id='namezz';`), true)).toContain('identity_check');
+  expect(await sql(as(p2, `update public.ib_matches set guest_avatar='https://1.2.3.4.bc.googleusercontent.com/t.png' where id='namezz';`), true)).toContain('identity_check');
   expect(await sql(as(p1, `select host_name || ',' || guest_name from public.ib_matches where id='namezz';`))).toBe('Ada,Bo');
+  // Names are final once the battle is over.
+  await sql(as(p2, `update public.ib_matches set status='host_won' where id='namezz';`));
+  expect(await sql(as(p2, `update public.ib_matches set guest_name='Later' where id='namezz';`), true)).toContain('final');
   // Ranked cards carry the Play Games picture.
   await sql(`update public.ib_ranked_profiles set avatar_url='${picture}' where player='${guest}';`);
   expect(await sql(service(`select public.ib_ranked_card(p,'${host}')->>'avatar_url' from public.ib_ranked_profiles p where player='${guest}';`))).toBe(picture);

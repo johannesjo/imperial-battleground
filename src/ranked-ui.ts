@@ -81,7 +81,7 @@ export function accountCard(profile: RankedProfile): Child[] {
 }
 
 /** Ranked account controls only appear in the mode menu, never during an active battle. */
-export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchmake: () => Promise<void>) {
+export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchmake: () => Promise<void>, onSignedOut: () => void = () => {}) {
   const button = document.getElementById('play-ranked') as HTMLButtonElement;
   const dialog = document.getElementById('ranked-dialog') as HTMLDialogElement;
   const status = document.getElementById('ranked-status')!;
@@ -193,14 +193,14 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
   signOut.onclick = () => { void run(async () => {
     const { error } = await getRankedClient().auth.signOut({ scope: 'local' });
     if (error) throw new Error('Could not sign out. Try again.');
-    clear();
+    clear(); onSignedOut();
   }); };
   remove.onclick = () => {
     if (busy || !window.confirm('Delete your ranked profile and ranked match data? Joined ranked battles count as losses. This cannot be undone. Your Google account and casual matches are not deleted.')) return;
     void run(async () => {
       await rankedRequest('deleteProfile');
       await getRankedClient().auth.signOut({ scope: 'local' });
-      clear();
+      clear(); onSignedOut();
     });
   };
   /** Quietly refresh the menu badge, e.g. when returning to the menu. Never prompts sign-in. */

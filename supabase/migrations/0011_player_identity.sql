@@ -4,16 +4,17 @@
 -- onto the match. Players stay anonymous otherwise, and only their opponent can read the match row.
 -- Ranked: the Play Games avatar is kept on the profile and shown on its public card.
 
--- Pictures are only ever Google-hosted profile images, so a match can't make the opponent's
--- device load an arbitrary address.
+-- Pictures are only ever Google profile-image hosts (lh3.googleusercontent.com and the like), so a
+-- match can't make the opponent's device load an arbitrary address. Names carry no control or
+-- text-direction characters, which would reverse them on the opponent's board.
 create or replace function public.ib_valid_avatar(url text)
 returns boolean language sql immutable set search_path = public as $$
   select url is null or (char_length(url) <= 600
-    and url ~ '^https://([a-z0-9-]+\.)*(googleusercontent|ggpht)\.com/[^[:space:][:cntrl:]"''<>\\]+$')
+    and url ~ '^https://lh[0-9]+\.(googleusercontent|ggpht)\.com/[^[:space:][:cntrl:]"''<>\\]+$')
 $$;
 create or replace function public.ib_valid_player_name(name text)
 returns boolean language sql immutable set search_path = public as $$
-  select name is null or (char_length(name) between 1 and 40 and name = btrim(name) and name !~ '[[:cntrl:]]')
+  select name is null or (char_length(name) between 1 and 40 and name ~ '^[^[:space:]].*[^[:space:]]$|^[^[:space:]]$' and name !~ '[[:cntrl:]\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 $$;
 
 alter table public.ib_matches
@@ -32,6 +33,10 @@ begin
   if tg_op = 'INSERT' then
     new.guest_name = null; new.guest_avatar = null;
     return new;
+  end if;
+  if (new.host_name, new.host_avatar, new.guest_name, new.guest_avatar) is distinct from (old.host_name, old.host_avatar, old.guest_name, old.guest_avatar)
+     and old.status not in ('open', 'active') then
+    raise exception 'names are final once the battle is over';
   end if;
   if (new.host_name is distinct from old.host_name or new.host_avatar is distinct from old.host_avatar)
      and auth.uid() is distinct from old.host_player then

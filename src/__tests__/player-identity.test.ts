@@ -15,6 +15,7 @@ describe('player identity', () => {
     expect(cleanName(42)).toBeNull();
     expect([...cleanName('🎖'.repeat(50))!].length).toBe(40);
     expect(cleanName(`${'a'.repeat(39)} b`)).toBe('a'.repeat(39));
+    expect(cleanName('\u202eAda\u2066')).toBe('Ada');
   });
 
   test('only Google-hosted pictures are accepted', () => {
@@ -22,6 +23,8 @@ describe('player identity', () => {
     expect(validAvatar('https://lh5.ggpht.com/x')).toBe(true);
     expect(validAvatar('http://lh3.googleusercontent.com/a')).toBe(false);
     expect(validAvatar('https://lh3.googleusercontent.com.evil.example/a')).toBe(false);
+    // Other googleusercontent hosts can serve anyone's content (e.g. Compute Engine machines).
+    expect(validAvatar('https://1.2.3.4.bc.googleusercontent.com/t.png')).toBe(false);
     expect(validAvatar('https://evil.example/googleusercontent.com/a')).toBe(false);
     expect(validAvatar('javascript:alert(1)')).toBe(false);
     expect(seatIdentity(' Bo ', 'https://evil.example/a.png')).toEqual({ name: 'Bo', avatar: null });

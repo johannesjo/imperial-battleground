@@ -45,7 +45,7 @@ async function verifyProfile(code: unknown) {
       || typeof player.displayName !== 'string' || !player.displayName.trim()) throw new Error('Play Games player verification failed');
   // Only Google-hosted pictures (see ib_valid_avatar in migration 0011); anything else is left out.
   const avatar = typeof player.avatarImageUrl === 'string' && player.avatarImageUrl.length <= 600
-    && /^https:\/\/([a-z0-9-]+\.)*(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/.test(player.avatarImageUrl) ? player.avatarImageUrl : null;
+    && /^https:\/\/lh[0-9]+\.(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/.test(player.avatarImageUrl) ? player.avatarImageUrl : null;
   return { id: verified.player_id, name: player.displayName.trim().slice(0, 100), avatar };
 }
 // Matches keep the RULES_VERSION they were set up under in initial_state.rules (absent: 1). Clients

@@ -35,7 +35,7 @@ export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
       savePlayerName(input.value);
       syncNames();
       // Battles in progress show the new name too, not only the next ones.
-      for (const battle of battles) void shareIdentity(battle.id, battle.seat);
+      reshare();
     });
     input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
     input.addEventListener('focus', syncNames);
@@ -113,5 +113,9 @@ export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
   mapButton.onclick = () => { void open(); };
   document.getElementById('battles-new')!.onclick = () => { dialog.close(); chooseMap('online'); };
   document.getElementById('battles-close')!.onclick = () => dialog.close();
-  return { check, open };
+  function reshare() {
+    syncNames();
+    for (const battle of battles) void shareIdentity(battle.id, battle.seat);
+  }
+  return { check, open, reshare };
 }

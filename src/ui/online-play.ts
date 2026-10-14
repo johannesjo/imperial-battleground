@@ -80,8 +80,9 @@ function requestCurrent(token: number): boolean {
 
 export function setupOnline() {
   // Created before any online code can run, since leaving a ranked battle refreshes its count.
-  rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
   myBattles = setupMyBattles(id => joinOnline(id));
+  // Signing out of Ranked takes the Play Games name and picture off casual battles too.
+  rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked, () => myBattles.reshare());
   inviteButton.onclick = showInvite;
   leaveButton.onclick = leaveOnlineBattle;
   // Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
@@ -332,7 +333,11 @@ export function leaveOnline() {
 function onSnapshot(snapshot: MatchSnapshot) {
   const session = online!;
   session.latest = snapshot;
+  // A rename or a picture changes nothing else, so nothing below would redraw for it.
+  const other = session.seat === 1 ? 2 : 1, before = session.match.players[other], after = snapshot.match.players[other];
+  const renamed = before.name !== after.name || before.avatar !== after.avatar;
   session.match = snapshot.match;
+  if (renamed) draw();
   void loadRankedView(session);
   nudgeIdleBot(session, snapshot);
   if (session.busy) return; // playOnlineTurns re-checks the latest snapshot when it finishes
