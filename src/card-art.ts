@@ -1,6 +1,6 @@
 import { drawRegiment, type RegimentFlair } from './art';
 import { roundRect } from './theme';
-import { HORDE_ARMIES, HORDE_COMMANDERS, type HordeArmyId, type HordeCommanderId } from './horde';
+import { CARD_POWER, HORDE_ARMIES, HORDE_COMMANDERS, type HordeArmyId, type HordeCommanderId } from './horde';
 import { CANISTER_POWER, type Player, type UnitType } from './types';
 
 export interface CardPicture {
@@ -11,9 +11,9 @@ export interface CardPicture {
 }
 
 const PICTURES: Record<string, CardPicture> = {
-  'infantry-power': { regiments: [{ type: 'infantry' }], badge: '+3 ⚔' },
-  'cavalry-power': { regiments: [{ type: 'cavalry' }], badge: '+3 ⚔' },
-  'artillery-power': { regiments: [{ type: 'artillery' }], badge: '+3 ⚔' },
+  'infantry-power': { regiments: [{ type: 'infantry' }], badge: `+${CARD_POWER} ⚔` },
+  'cavalry-power': { regiments: [{ type: 'cavalry' }], badge: `+${CARD_POWER} ⚔` },
+  'artillery-power': { regiments: [{ type: 'artillery' }], badge: `+${CARD_POWER} ⚔` },
   figures: { regiments: [{ type: 'infantry', strength: 5 }], badge: '+1 ♟' },
   'infantry-reinforcements': { regiments: [{ type: 'infantry' }, { type: 'infantry' }], badge: '+2' },
   'combined-reinforcements': { regiments: [{ type: 'cavalry' }, { type: 'artillery' }], badge: '+2' },

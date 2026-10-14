@@ -53,7 +53,7 @@ export function tallyBattle(run: HordeRun, opening: GameState, final: GameState,
 export interface StatTile { readonly value: string; readonly label: string; readonly note?: string }
 
 /** The final screen's tiles, most telling first; tiles with nothing to say are left out. */
-export function statTiles(stats: HordeStats): StatTile[] {
+export function statTiles(stats: HordeStats, retries = 0): StatTile[] {
   const plural = (n: number, one: string, many = `${one}s`) => n === 1 ? one : many;
   const ratio = stats.bled ? stats.felled / stats.bled : 0;
   return [
@@ -65,5 +65,6 @@ export function statTiles(stats: HordeStats): StatTile[] {
     { value: String(stats.turns), label: `${plural(stats.turns, 'Turn')} fought`, note: `${stats.battles} ${plural(stats.battles, 'battle')}` },
     ...stats.flags ? [{ value: String(stats.flags), label: `${plural(stats.flags, 'Flag')} taken` }] : [],
     ...stats.marshals ? [{ value: String(stats.marshals), label: `${plural(stats.marshals, 'Marshal')} beaten` }] : [],
+    ...retries ? [{ value: String(retries), label: `${plural(retries, 'Retry', 'Retries')}` }] : [],
   ];
 }

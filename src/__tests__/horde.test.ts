@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, hordeEnemyRegiments, hordeSpoils, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, CARD_POWER, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, hordeEnemyRegiments, hordeSpoils, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow, Unit } from '../types';
 import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
@@ -104,11 +104,11 @@ describe('horde campaign', () => {
     run = applyHordeCard(run, 'infantry-reinforcements');
     expect(run.wave).toBe(4);
     expect(run.army).toHaveLength(5);
-    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === 3)).toBe(true);
+    expect(run.army.filter(unit => unit.type === 'infantry').every(unit => unit.powerBonus === CARD_POWER)).toBe(true);
     expect(run.army[0]!.maxLevel).toBe(3);
-    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: 3 });
+    expect(run.army.at(-1)).toMatchObject({ level: 3, maxLevel: 3, powerBonus: CARD_POWER });
     const recovered = completeHordeWave(run, victory(createHordeBattle(run)));
-    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: 3 });
+    expect(recovered.army.at(-1)).toMatchObject({ type: 'infantry', level: 3, maxLevel: 3, powerBonus: CARD_POWER });
     expect(original.buffs.power.infantry).toBe(0);
     expect(original.army[0]!.level).toBe(2);
     const twiceExpanded = applyHordeCard(run, 'figures');
@@ -124,7 +124,7 @@ describe('horde campaign', () => {
   test('specialist rewards use their own upgrades and army size never exceeds 24', () => {
     let run = applyHordeCard(startHorde(), 'cavalry-power');
     run = applyHordeCard(run, 'combined-reinforcements');
-    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: 3 });
+    expect(run.army.at(-2)).toMatchObject({ type: 'cavalry', powerBonus: CARD_POWER });
     expect(run.army.at(-1)).toMatchObject({ type: 'artillery', powerBonus: 0 });
     while (run.army.length < 24) run = applyHordeCard(run, 'infantry-reinforcements');
     expect(run.army).toHaveLength(24);
@@ -341,8 +341,11 @@ describe('horde battle plans', () => {
     expect(joined(won('cavalry'))).toEqual(['infantry', 'cavalry']);
     expect(joined(won('battery'))).toEqual(['infantry', 'artillery']);
     expect(joined(won('line'))).toEqual(['infantry']);
+    // The hardest armies are worth more experience; the Massed Columns no longer are.
+    const cavalry = won('cavalry');
+    expect(cavalry.next.army.find(unit => unit.id === cavalry.deployedId)?.experience).toBe(2);
     const columns = won('columns');
-    expect(columns.next.army.find(unit => unit.id === columns.deployedId)?.experience).toBe(2);
+    expect(columns.next.army.find(unit => unit.id === columns.deployedId)?.experience).toBe(1);
     const line = won('line');
     expect(line.next.army.find(unit => unit.id === line.deployedId)?.experience).toBe(1);
     for (const army of ['line', 'cavalry', 'battery', 'columns'] as const) expect(chooseHordeCards(won(army).next, () => 0)).toHaveLength(3);
@@ -353,9 +356,9 @@ describe('horde battle plans', () => {
     expect(hordeSpoils(run, { army: 'line', terrain })).toEqual(['+1 replacement (your first loss, else musketeers)', '+1 XP per deployed survivor']);
     expect(hordeSpoils(run, { army: 'battery', terrain, forced: true }))
       .toEqual(['+2 replacements (your first losses, else musketeers)', '+1 captured field gun', '+2 XP per deployed survivor']);
-    expect(hordeSpoils(run, { army: 'columns', terrain })).toEqual(['+1 replacement (your first loss, else musketeers)', '+2 XP per deployed survivor']);
+    expect(hordeSpoils(run, { army: 'raiders', terrain })).toEqual(['+1 replacement (your first loss, else musketeers)', '+1 captured cavalry regiment', '+2 XP per deployed survivor']);
     const full = { ...run, army: Array.from({ length: 24 }, () => run.army[0]!) };
-    expect(hordeSpoils(full, { army: 'cavalry', terrain })).toEqual(['New regiments only to refill losses (24-regiment limit)', '+1 XP per deployed survivor']);
+    expect(hordeSpoils(full, { army: 'line', terrain })).toEqual(['New regiments only to refill losses (24-regiment limit)', '+1 XP per deployed survivor']);
     const forced = { army: 'line', terrain, forced: true } as const;
     expect(createHordeBattle(chooseHordeRoute(run, forced)).p2Reserve).toHaveLength(hordeEnemyRegiments(run, forced));
   });

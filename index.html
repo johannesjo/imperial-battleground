@@ -195,6 +195,25 @@
     #horde-cards .route-visuals .card-art { flex: 1; min-width: 0; margin: -6px 0 0; }
     #horde-cards .route-visuals .route-map { flex: none; margin: 0; }
     #horde-report { color: #d8c68a; white-space: pre-line; }
+    #horde-army { display: grid; gap: 1px; padding: 6px 10px; border-left: 3px solid #5b8fd0; border-radius: 4px; background: #5b8fd014; line-height: 1.4; }
+    #horde-army[hidden] { display: none; }
+    #horde-army strong { color: #dfe9f6; font-weight: bold; }
+    #horde-army span { color: #c8d3c0; }
+    #horde-options { display: grid; gap: 6px; margin: 8px 0 4px; }
+    #horde-options[hidden], #horde-options [hidden] { display: none; }
+    .horde-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #c9b98e; }
+    .horde-option .difficulty-options button { min-width: 0; flex: 1; padding: 4px 8px; }
+    .horde-option .difficulty-options { flex: 0 1 260px; }
+    #horde-camp #horde-glory-note { margin: 0; font-size: 12px; color: #f0c2a8; }
+    #horde-command-cards { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; justify-self: start; }
+    #horde-command-cards .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
+    #horde-command-cards .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
+    #horde-command-cards[aria-pressed="true"] { border-color: #c9b17a; }
+    #horde-command-cards[aria-pressed="true"] .toggle-mark { background: #8a7440; }
+    #horde-command-cards[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
+    #horde-command-cards-note { color: #aeb7a6; font-size: 12px; }
+    #horde-command-cards-note::before { content: '· '; }
+    #horde-cards .record { display: block; grid-column: -2 / -1; margin-top: 4px; font-size: 12px; color: #c9b98e; }
     #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
     #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
     #online-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -256,6 +275,7 @@
     #campaign-march { background: #c9b17a; color: #18221b; font-weight: bold; font-size: 16px; }
     #campaign[data-screen="defeat"] #campaign-battles li:not(.current) { display: none; }
     #horde-cards .marshal { color: #f4b0a4; }
+    #horde-cards .hold { color: #a9cdef; }
     #horde-cards dd.marshal { font-weight: bold; }
     #horde-marshal { display: grid; gap: 2px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid #c25a4e80; border-left: 4px solid #d0645a; border-radius: 6px;
       background: linear-gradient(100deg, #5a1c1ccc, #2a1414aa 70%); box-shadow: 0 0 22px #c25a4e26; }
@@ -283,10 +303,27 @@
     #horde-board .score small { font-weight: normal; }
     #horde-camp[data-screen="commander"] #horde-result,
     #horde-camp[data-screen="commander"] #horde-report,
+    #horde-camp:not([data-screen="reward"], [data-screen="route"]) #horde-army,
     #horde-camp:not([data-screen="final"], [data-screen="defeat"]) #horde-retry { display: none; }
     #horde-camp:is([data-screen="commander"], [data-screen="final"]) #horde-camp-pause { display: none; }
     #horde-camp[data-screen="final"] #horde-result { padding-bottom: 8px; }
     @media (min-width: 561px) { #horde-cards button { display: flex; flex-direction: column; justify-content: flex-start; } }
+    /* Route cards on phones, portrait or landscape: the field map sits beside the title, so both routes compare with little scrolling. */
+    @media (max-width: 560px), (max-height: 520px) {
+      #horde-camp[data-screen="route"] #horde-cards button { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: start; }
+      #horde-camp[data-screen="route"] #horde-cards .route-visuals { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+      #horde-camp[data-screen="route"] #horde-cards .route-visuals .card-art { display: none; }
+      #horde-camp[data-screen="route"] #horde-cards .route-map { width: 64px; }
+      #horde-camp[data-screen="route"] #horde-cards strong, #horde-camp[data-screen="route"] #horde-cards button > span { grid-column: 1; }
+      #horde-camp[data-screen="route"] #horde-cards dl { grid-column: 1 / -1; }
+    }
+    /* With room to spare, the run options share one row. */
+    @media (min-width: 561px) {
+      #horde-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+      .horde-option { flex: 0 1 auto; }
+      .horde-option .difficulty-options { flex: 0 0 260px; }
+      #horde-camp #horde-glory-note { flex-basis: 100%; order: 3; }
+    }
     #horde-camp:is([data-screen="reward"], [data-screen="route"]) #horde-result,
     #horde-camp:is([data-screen="final"], [data-screen="defeat"]) :is(#horde-choice, #horde-cards) { display: none; }
     @media (max-width: 560px) {
@@ -1056,7 +1093,16 @@
     <h2 id="horde-title"></h2>
     <p id="horde-summary"></p>
     <p id="horde-report"></p>
+    <p id="horde-army" hidden></p>
     <p id="horde-choice"></p>
+    <div id="horde-options" hidden>
+      <div class="horde-option"><span id="horde-level-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="horde-level-title">
+        <button role="radio" data-horde-level="recruit" aria-checked="false">Recruit</button><button role="radio" data-horde-level="veteran" aria-checked="true">Veteran</button><button role="radio" data-horde-level="marshal" aria-checked="false">Marshal</button>
+      </div></div>
+      <div class="horde-option" id="horde-glory-row" hidden><span id="horde-glory-title">Glory</span><div id="horde-glory" class="difficulty-options" role="radiogroup" aria-labelledby="horde-glory-title"></div></div>
+      <p id="horde-glory-note" hidden></p>
+      <button id="horde-command-cards" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="horde-command-cards-note">Off</span></button>
+    </div>
     <p id="horde-marshal" role="note" hidden></p>
     <div id="horde-cards" aria-label="Choose one"></div>
     <div id="horde-result">

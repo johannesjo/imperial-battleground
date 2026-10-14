@@ -4,7 +4,7 @@ import { isElite, isGuard } from '../combat';
 import { BattleRecording, replayBattle } from '../commands';
 import { placeDeployment } from '../deployment';
 import {
-  applyHordeCard, chooseHordeCards, chooseHordeCommanders, chooseHordeRoutes, completeHordeWave, COLONEL_ELITES, COMMANDER_CHOICES,
+  applyHordeCard, CARD_POWER, chooseHordeCards, chooseHordeCommanders, chooseHordeRoutes, completeHordeWave, COLONEL_ELITES, COMMANDER_CHOICES,
   createHordeBattle, dailySeed, HORDE_COMMANDERS, hordeExperience, HORDE_FINAL_WAVE, HORDE_MARSHALS, hordeMarshal, hordeRandom, hordeSpoils,
   MARSHAL_POWER, MARSHAL_WAVES, startHorde, troopRank, type HordeCommanderId, type HordeMarshalId, type HordeRun,
 } from '../horde';
@@ -18,15 +18,15 @@ describe('horde commanders', () => {
   test('each commander starts with their own army and upgrades', () => {
     const army = (id: HordeCommanderId) => startHorde(undefined, { commander: id }).army.map(unit => unit.type).sort();
     expect(army('drillmaster')).toEqual(['artillery', 'cavalry', 'infantry']);
-    expect(army('cavalry')).toEqual(['cavalry', 'cavalry', 'infantry']);
+    expect(army('cavalry')).toEqual(['cavalry', 'cavalry', 'infantry', 'infantry']);
     expect(army('gunner')).toEqual(['artillery', 'artillery', 'infantry', 'infantry']);
     expect(army('levy')).toEqual(['artillery', ...Array(8).fill('infantry')]);
 
     const drill = startHorde(undefined, { commander: 'drillmaster' });
-    expect(drill.army.find(unit => unit.type === 'infantry')?.powerBonus).toBe(3);
-    expect(applyHordeCard(drill, 'infantry-reinforcements').army.at(-1)?.powerBonus).toBe(3);
+    expect(drill.army.find(unit => unit.type === 'infantry')?.powerBonus).toBe(CARD_POWER);
+    expect(applyHordeCard(drill, 'infantry-reinforcements').army.at(-1)?.powerBonus).toBe(CARD_POWER);
     const riders = startHorde(undefined, { commander: 'cavalry' }).army;
-    expect(riders.map(unit => unit.powerBonus)).toEqual(riders.map(unit => unit.type === 'cavalry' ? 3 : 0));
+    expect(riders.map(unit => unit.powerBonus)).toEqual(riders.map(unit => unit.type === 'cavalry' ? CARD_POWER : 0));
 
     const gunner = startHorde(undefined, { commander: 'gunner' });
     expect(createHordeBattle(gunner).canister).toEqual([1]);
@@ -36,9 +36,9 @@ describe('horde commanders', () => {
     expect(levy.army.filter(unit => unit.type === 'infantry').every(unit => unit.level === 1 && unit.maxLevel === 1)).toBe(true);
   });
 
-  test('the Old Guard starts with Guard and Veterans but never gets replacements', () => {
+  test('the Old Guard starts with Guard and a Veteran gun but never gets replacements', () => {
     const run = startHorde(undefined, { commander: 'guard' });
-    expect(run.army.map(troopRank)).toEqual(['Guard', 'Veteran', 'Veteran']);
+    expect(run.army.map(troopRank)).toEqual(['Guard', 'Recruit', 'Veteran']);
     expect(isGuard(run.army[0]!) && isElite(run.army[0]!)).toBe(true);
     expect(run.buffs.guard).toBe(true);
     expect(applyHordeCard({ ...run, wave: 6 }, 'guard-cavalry').army).toHaveLength(3);

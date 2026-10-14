@@ -44,8 +44,8 @@ test('battle select', async ({ page }) => {
   await settle(page, 1000);
   await expectScreen(page, 'battle-select');
   await expectUnobstructed(page.locator('#back-to-modes'));
-  await expect(page.locator('.difficulty-options button')).toHaveCount(3);
-  for (const option of await page.locator('.difficulty-options button').all()) await expectUnobstructed(option);
+  await expect(page.locator('#difficulty-label .difficulty-options button')).toHaveCount(3);
+  for (const option of await page.locator('#difficulty-label .difficulty-options button').all()) await expectUnobstructed(option);
   await expect(page.locator('#game')).toBeInViewport({ ratio: 0.9 });
   // Every map card is whole on the canvas, on screen and uncovered, so each one can be tapped.
   const problems = await page.evaluate(() => {
@@ -160,6 +160,26 @@ test('horde final stats', async ({ page }) => {
   await expect(page.locator('#horde-stats > div')).toHaveCount(7);
   await expectScreen(page, 'horde-final');
   for (const control of [page.locator('#horde-stats'), page.locator('#horde-retry')]) {
+    await control.scrollIntoViewIfNeeded();
+    await expectUnobstructed(control);
+  }
+});
+
+test('horde route', async ({ page }) => {
+  await openGame(page);
+  // A run at its wave 4 camp, its upgrade chosen: the army line, then two routes to compare.
+  const run = { ...startHorde(undefined, { commander: 'drillmaster', seed: 12345 }), wave: 4 };
+  await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'route',
+    dailyDay: null, boardRun: false, difficulty: 'veteran', report: ['Your army routed 4 regiments, lost 1.'], summary: 'Army healed · +1 XP for deployed survivors' }));
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
+  await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  await expect(page.locator('#horde-camp')).toHaveAttribute('data-screen', 'route');
+  await expectScreen(page, 'horde-route');
+  await expectUnobstructed(page.locator('#horde-army'));
+  for (const control of [page.locator('#horde-cards > button').first(), page.locator('#horde-cards > button').last()]) {
     await control.scrollIntoViewIfNeeded();
     await expectUnobstructed(control);
   }
