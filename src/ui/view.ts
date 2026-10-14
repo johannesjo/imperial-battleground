@@ -6,7 +6,7 @@ import { createRenderContext, render, renderHandoff, renderGameOver, renderScena
 import { victoryReason } from '../battle-summary';
 import { deploymentView } from '../deployment';
 import { SCENARIOS } from '../types';
-import { activeAnimation, animationProgress, announceResult, assaultCandidates, cardCandidates, chargeTargets, completeAnimation, computeSquarePreviews, endTurnSuggested, inputLocked, isFlipped, localArmy, movePreview, narrateAnimation, plannedTarget, selectedSquares, selectedUnitIds, squarePreviews, state, validAttacks, validMoves } from '../battle-controller';
+import { activeAnimation, animationProgress, announceResult, persistBattle, assaultCandidates, cardCandidates, chargeTargets, completeAnimation, computeSquarePreviews, endTurnSuggested, inputLocked, isFlipped, localArmy, movePreview, narrateAnimation, plannedTarget, selectedSquares, selectedUnitIds, squarePreviews, state, validAttacks, validMoves } from '../battle-controller';
 import { choosingMap, hoveredScenario, syncMenus } from './menus';
 import { syncCommandBar } from './command-panel';
 import { campAfterBattle, syncHordeControls } from './horde-camp';
@@ -89,6 +89,7 @@ function animTick(timestamp: number): void {
 
 export function draw(syncControls = true) {
   announceResult();
+  persistBattle();
   // Animation frames repaint canvas and phase feedback without rewriting the control panel.
   if (syncControls) {
     if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
