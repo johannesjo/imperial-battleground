@@ -8,6 +8,10 @@ const spriteBounds = new Map<string, { left: number; top: number; right: number;
 const types: UnitType[] = ['infantry', 'cavalry', 'artillery'];
 // Packed regions in the 1086×1448 marching atlas: blue/red stride, then blue/red passing.
 // Explicit bounds keep long barrels inside their sprite and preserve aspect ratio.
+// Region coordinates are in the original atlas pixels (art-source/*.png); the shipped sheets are
+// downscaled, so they are scaled by the loaded image's width over this (see regionScale).
+const REGION_ATLAS_WIDTH = 1086;
+const regionScale = (image: HTMLImageElement) => image.width / REGION_ATLAS_WIDTH;
 const MARCH_REGIONS = [
   [[59, 29, 197, 336], [337, 50, 332, 325], [678, 105, 394, 267]],
   [[63, 384, 184, 331], [338, 403, 330, 322], [679, 458, 394, 266]],
@@ -147,8 +151,8 @@ export async function loadArt(): Promise<void> {
           if (frame >= 2) {
             const [sx, sy, width, height] = MARCH_REGIONS[(frame - 2) * 2 + owner - 1]![column]!;
             const scale = 0.64; // Match body heights to the 256px idle/combat sprites.
-            const baseline = type === 'cavalry' ? 246 : 230;
-            ctx.drawImage(source, sx, sy, width, height, (256 - width * scale) / 2, baseline - height * scale, width * scale, height * scale);
+            const baseline = type === 'cavalry' ? 246 : 230, k = regionScale(source);
+            ctx.drawImage(source, sx * k, sy * k, width * k, height * k, (256 - width * scale) / 2, baseline - height * scale, width * scale, height * scale);
           } else {
             ctx.drawImage(source, column * source.width / 3, (owner - 1) * source.height / 2,
               source.width / 3, source.height / 2, 0, 0, 256, 256);
@@ -164,8 +168,8 @@ export async function loadArt(): Promise<void> {
       const sprite = document.createElement('canvas'); sprite.width = sprite.height = 256;
       const ctx = sprite.getContext('2d')!;
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      const scale = 0.64, baseline = column === 1 ? 246 : 230;
-      ctx.drawImage(image, sx, sy, width, height, (256 - width * scale) / 2, baseline - height * scale, width * scale, height * scale);
+      const scale = 0.64, baseline = column === 1 ? 246 : 230, k = regionScale(image);
+      ctx.drawImage(image, sx * k, sy * k, width * k, height * k, (256 - width * scale) / 2, baseline - height * scale, width * scale, height * scale);
       cacheSprite(`${index < 2 ? 1 : 2}-${types[column]}-${atlas === 0 ? 0 : atlas + 1}-${index % 2 ? 'south' : 'north'}`, sprite);
     }));
   });

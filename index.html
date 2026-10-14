@@ -795,6 +795,7 @@
     <div id="options-menu">
     <button id="rules">How to play</button>
     <button id="sound">Sound off</button>
+    <button id="haptics" title="Short vibrations on hits, your turn and the result">Vibration on</button>
     <button id="export-replay" disabled>Save replay</button>
     <button id="speed" hidden>Speed 1×</button>
     <button id="quick-battles" title="Shorter assault animations; tap or press Space to skip one">Quick battles off</button>
@@ -808,6 +809,10 @@
     <p class="menu-kicker">A battle of wits &amp; will</p>
     <h1 id="menu-title" class="menu-logo"><span>Imperial</span> <span>Battleground</span></h1>
     <div class="menu-rule" aria-hidden="true"></div>
+    <button id="resume-battle" class="mode-card daily" hidden>
+      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+      <span class="mode-text"><strong>Resume battle</strong><span id="resume-battle-note"></span></span>
+    </button>
     <button id="start-horde" class="mode-card featured">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 3.5L16 11H5"/></svg>
       <span class="mode-text"><strong>Play Horde</strong><span>Survive 10 waves · upgrade after every win</span></span>

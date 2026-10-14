@@ -144,6 +144,40 @@ export function moveUnits(
   return newState;
 }
 
+const same = (a: Position, b: Position) => a.col === b.col && a.row === b.row;
+
+/** Moves the whole selection to `to`, or returns `state` unchanged if any regiment cannot get there.
+ *  A formation on one tile marches together; otherwise each regiment makes its own move in turn,
+ *  so victors advancing from several tiles, or alongside fresh troops, can still move as one. */
+export function moveSelection(state: GameState, selectedUnitIds: string[], selectedSquares: Position[], to: Position): GameState {
+  const units = locateSelection(state, selectedUnitIds, selectedSquares);
+  if (!units) return state;
+  if (units.length === 1) return moveUnit(state, units[0]!.unit.id, units[0]!.from, to);
+  const from = units[0]!.from;
+  if (units.every(u => same(u.from, from)) && getValidGroupMoves(state, units.map(u => u.unit), from).some(p => same(p, to))) {
+    return moveUnits(state, selectedUnitIds, from, to);
+  }
+  let next = state;
+  for (const { unit, from } of units) {
+    const moved = moveUnit(next, unit.id, from, to);
+    if (moved === next) return state;
+    // Taking the flag ends the battle: the rest stay put, so the order records as one regiment's move.
+    if (checkWinCondition(moved)) return moved;
+    next = moved;
+  }
+  return next;
+}
+
+/** Each selected regiment with the tile it stands on, or null if one is missing. */
+export function locateSelection(state: GameState, selectedUnitIds: string[], selectedSquares: Position[]): Array<{ unit: Unit; from: Position }> | null {
+  const units = selectedUnitIds.map(id => {
+    const from = selectedSquares.find(p => getSquare(state, p)?.units.some(u => u.id === id));
+    const unit = from && getSquare(state, from)!.units.find(u => u.id === id);
+    return from && unit ? { unit, from } : null;
+  });
+  return units.every(u => u !== null) ? units as Array<{ unit: Unit; from: Position }> : null;
+}
+
 function resetPlayerUnits(state: GameState, player: Player): GameState {
   const grid = mapGrid(state, (sq) => ({
     ...sq,

@@ -5,7 +5,7 @@
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnits, moveUnit, moveUnits, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
+import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -24,9 +24,10 @@ import { hordeMarshal } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
 import { passEnemyTurn } from './tutorial';
+import { battleReplay, battleSaveSummary, loadBattleSave, writeBattleSave } from './battle-save';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
-import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, settings, solo } from './ui/menus';
+import { battleHaptics, battleSound, choosingMap, onlineMode, opponent, setChoosingMap, setOpponent, setPlayMode, settings, solo } from './ui/menus';
 import { closeCommands, closeOptions, setFeedback } from './ui/command-panel';
 import { campOpen, clearHordeRun, dailyDay, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
@@ -76,6 +77,54 @@ function recordedHandoff(before: GameState) {
 }
 export let squarePreviews = new Map<string, SquarePreview>();
 let announcedWinner: 1 | 2 | null = null;
+/** A Solo or Pass & Play battle started from the map menu, kept on the device as it is played. */
+let savedMode: 'solo' | 'local' | null = null;
+let savedState: GameState | null = null;
+
+/** Selecting regiments copies the state without changing the battle: nothing new to save. */
+function sameBattle(a: GameState, b: GameState | null): boolean {
+  return !!b && a.grid === b.grid && a.phase === b.phase && a.cards === b.cards && a.currentPlayer === b.currentPlayer && a.actionPoints === b.actionPoints;
+}
+
+/** Keeps the saved battle in step with the board: written after each order, dropped once the battle is decided. */
+export function persistBattle() {
+  if (!savedMode || sameBattle(state, savedState)) return;
+  savedState = state;
+  // A battle that can no longer be recorded cannot be resumed either: drop it rather than keep a stale position.
+  if (state.phase === 'game-over' || recordingFailed) { writeBattleSave(null); savedMode = null; return; }
+  const recorded = recording.export();
+  const replay = battleReplay(recorded, state);
+  if (!replay) return;
+  writeBattleSave({ version: 1, mode: savedMode, difficulty: opponent, turn: state.turnNumber, replay,
+    ...!recorded && state.phase === 'handoff' ? { handoff: true } : {}, strongest: strongestAssault, bestBlue: bestBlueAssault });
+}
+
+/** Whether leaving now keeps the battle to resume: a saved Solo or Pass & Play battle past deployment. */
+export function battleResumable(): boolean {
+  return savedMode !== null && sameBattle(state, savedState) && !['deployment', 'deployment-handoff'].includes(state.phase)
+    && battleSaveSummary() !== null;
+}
+
+/** Picks the saved Solo or Pass & Play battle back up where it was left; false if it can no longer be read. */
+export function resumeBattle(): boolean {
+  const resumed = loadBattleSave();
+  if (!resumed) { writeBattleSave(null); return false; }
+  const { save, frames } = resumed;
+  setPlayMode(save.mode); setOpponent(save.difficulty);
+  clearHordeRun(); dropCampaign(); resetWave(); setChoosingMap(false); dropTutorial();
+  openBattle(frames.at(-1)!, true);
+  recording.restore(save.replay, frames);
+  strongestAssault = save.strongest; bestBlueAssault = save.bestBlue;
+  savedMode = save.mode; savedState = state;
+  settleOpening();
+  // The casualty report counts from the line-up the battle opened with.
+  openingState = frames[0]!;
+  if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
+  return true;
+}
+
+/** An order that cannot be given: a dull click, and a light tap on phones. */
+function refuse() { battleSound.cue('invalid'); battleHaptics.buzz('invalid'); }
 
 /** Replaces the battle state outright, e.g. with an online result or a revealed formation. */
 export function setState(next: GameState) { state = next; }
@@ -176,7 +225,7 @@ export function computeSquarePreviews(): void {
     const plan = planAssault(target);
     if (plan) squarePreviews.set(`${target.col},${target.row}`, { type: 'attack', ...forecastAttack(plan.state, plan.squares, target, plan.ids) });
   }
-  movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares[0] ?? null, plannedMove) : null;
+  movePreview = plannedMove ? forecastMove(state, selectedUnitIds, deployMode ? null : selectedSquares, plannedMove) : null;
   if (movePreview && plannedMove) {
     const route = movePreview.route.map(coordinate).join(' → ');
     setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
@@ -270,7 +319,7 @@ export function chooseCard(slot: number) {
   if (cardSlot === slot) { clearSelection(); computeSquarePreviews(); draw(); return; }
   const reason = state.cards.played?.slot === slot ? 'Played this turn. One card per turn.' : cardUnavailable(state, card);
   if (reason) {
-    battleSound.cue('invalid');
+    refuse();
     setFeedback({ title: `${CARDS[card].name} · ${state.cards.played?.slot === slot ? 'played' : 'not now'}`, summary: reason, reasons: [CARDS[card].text, 'Cards stay in your hand between turns.'], tags: ['Command card'] }, 'pin');
     draw(); return;
   }
@@ -313,10 +362,13 @@ export function cyclePlaybackSpeed(): number {
 }
 
 // --- Starting and leaving battles ---
-export function startBattle(next: GameState) {
+/** `save`: a Solo or Pass & Play battle, kept on the device as it is played. Its first save replaces any older one;
+ *  until then (during deployment) the older battle can still be resumed. */
+export function startBattle(next: GameState, save = false) {
   resetWave();
   setChoosingMap(false); dropTutorial();
   openBattle(next, true);
+  if (save) savedMode = solo ? 'solo' : 'local';
   if (solo) {
     state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
     state = { ...state, phase: 'deployment' };
@@ -330,7 +382,7 @@ export function startDrill(next: GameState) {
 }
 function openBattle(next: GameState, record: boolean) {
   recording.reset(); recordingFailed = !record; strongestAssault = null; bestBlueAssault = null; queuedCharge = null;
-  announcedWinner = null;
+  announcedWinner = null; savedMode = null;
   battleSound.cue('ready');
   state = next;
 }
@@ -346,7 +398,8 @@ function settleOpening() {
 }
 /** Back to the main menu: the battle on screen is dropped. */
 export function returnToMenu() {
-  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null;
+  // The saved battle stays on the device, ready to resume from the menu.
+  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null; savedMode = null;
   clearSelection();
   closeCommands(); closeOptions();
 }
@@ -394,6 +447,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
   animationPhase = '';
   clearSelection();
   battleSound.battle(activeAnimation, isFlipped());
+  if (attack) battleHaptics.buzz(attack.unitDamage.some(u => u.destroyed) ? 'destroyed' : 'hit', activeAnimation.duration * IMPACT_TIME / 1000);
   finishAction();
   recordTransition(before, state, attack);
   if (online && !remote && state.phase === 'game-over') sendOnlineTurn();
@@ -403,6 +457,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
 export function handOverTurn() {
   state = recordedHandoff(recordedEndTurn(state));
   battleSound.cue('turn');
+  if (state.phase === 'playing') battleHaptics.buzz('turn');
 }
 async function runComputer() {
   computerRunning = true;
@@ -451,7 +506,7 @@ export function handleAction(action: GameAction) {
         clearHordeRun(); dropCampaign();
         // Local battles vary the ground; online battles keep the classic field both sides verify.
         const ground = withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true }));
-        startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground);
+        startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground, true);
       }
     }
     draw();
@@ -485,12 +540,12 @@ export function handleAction(action: GameAction) {
   if (state.phase === 'deployment') {
     if (action.type === 'endTurn') {
       if (!canReadyDeployment(state)) {
-        battleSound.cue('invalid');
+        refuse();
         setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] }, 'pin');
         draw(); return;
       }
       const hold = tutorialHold();
-      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold), 'pin'); draw(); return; }
+      if (hold) { refuse(); setFeedback(heldBack(hold), 'pin'); draw(); return; }
       if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
@@ -579,7 +634,7 @@ export function handleAction(action: GameAction) {
       // Tapping open ground (or the MOVE HERE label) in a valid destination previews the move.
       // Tapping a friendly regiment there selects it, so groups and assaults can still be built
       // across squares; once the move is previewed, a tap anywhere in that square confirms it.
-      if (selectedUnitIds.length >= 1 && selectedSquares.length === 1 && validMoves.some(m => samePos(m, pos))) {
+      if (selectedUnitIds.length >= 1 && validMoves.some(m => samePos(m, pos))) {
         const targetSq = getSquare(state, pos);
         const friendlyUnits = targetSq?.units.filter(u => u.owner === state.currentPlayer) ?? [];
         const tappedExistingUnit = friendlyUnits[action.unitIndex];
@@ -587,11 +642,7 @@ export function handleAction(action: GameAction) {
           if (!plannedMove || !samePos(plannedMove, pos)) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
-          if (selectedUnitIds.length === 1) {
-            state = moveUnit(state, selectedUnitIds[0]!, selectedSquares[0]!, pos);
-          } else {
-            state = moveUnits(state, selectedUnitIds, selectedSquares[0]!, pos);
-          }
+          state = moveSelection(state, selectedUnitIds, selectedSquares, pos);
           clearSelection();
           break;
         }
@@ -680,22 +731,15 @@ export function handleAction(action: GameAction) {
       } else if (enemy && state.actionPoints === 0) {
         feedbackOverride = { title: 'No attack orders left', summary: 'End your turn to refill your attack orders. Unused troops can still move.', reasons: ['Movement and reinforcement deployment do not consume attack orders.'], tags: [] };
       } else if (selectedUnitIds.length && selectedSquares.length) {
-        const units = selectedSquares.flatMap(p => getSquare(state, p)?.units.filter(u => selectedUnitIds.includes(u.id)) ?? []);
-        if (selectedSquares.length > 1) {
-          feedbackOverride = { title: 'Move one formation at a time', summary: 'Only regiments on the same tile can move together.', reasons: ['Deselect the other tiles, or cancel and select a single formation. Selecting several tiles is for coordinated assaults.'], tags: [] };
-        } else {
-          // Explain the regiment that actually holds the formation back, not just the first one picked.
-          const from = selectedSquares[0]!;
-          const blocker = units.find(u => !getValidMoves(state, u, from).some(m => samePos(m, pos)));
-          if (blocker) {
-            const blocked = blockedMoveFeedback(state, blocker, from, pos);
-            feedbackOverride = units.length > 1 ? { ...blocked, title: `Blocked: ${unitName(blocker)}` } : blocked;
-          } else if (units.length > 1) {
-            const reason = (getSquare(state, pos)?.units.length ?? 0) + units.length > 3 ? 'The formation will not fit: at most three regiments per tile.'
-              : units.some(u => u.advance) ? 'Regiments advancing into a cleared tile move on their own.'
-              : 'Mixed formations march one tile at a time. Only cavalry and warriors together move two.';
-            feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
-          }
+        // Explain the regiment that actually holds the selection back, not just the first one picked.
+        const units = selectedSquares.flatMap(from => getSquare(state, from)?.units.filter(u => selectedUnitIds.includes(u.id)).map(u => ({ u, from })) ?? []);
+        const blocker = units.find(({ u, from }) => !getValidMoves(state, u, from).some(m => samePos(m, pos)));
+        if (blocker) {
+          const blocked = blockedMoveFeedback(state, blocker.u, blocker.from, pos);
+          feedbackOverride = units.length > 1 ? { ...blocked, title: `Blocked: ${unitName(blocker.u)}` } : blocked;
+        } else if (units.length > 1) {
+          const reason = 'They will not all fit: at most three regiments per tile.';
+          feedbackOverride = { title: 'Formation cannot move there', summary: reason, reasons: [reason], tags: [] };
         }
       } else {
         clearSelection();
@@ -739,7 +783,7 @@ export function handleAction(action: GameAction) {
   if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack);
   else if (state.phase === 'playing') finishAction();
   if (!computerRunning && !activeAnimation) computeSquarePreviews();
-  if (feedbackOverride) { battleSound.cue('invalid'); setFeedback(feedbackOverride, 'pin'); }
+  if (feedbackOverride) { refuse(); setFeedback(feedbackOverride, 'pin'); }
   draw();
   if (needsAnimation()) startAnimLoop();
 }
@@ -788,6 +832,7 @@ export function skipAnimation(): boolean {
   if (!settings.quickBattles || !activeAnimation) return false;
   activeAnimation.startedAt = performance.now() - activeAnimation.duration;
   battleSound.stop();
+  battleHaptics.cancel();
   // Stopping the sound also cancels a pending victory or defeat cue; the next draw announces it again.
   announcedWinner = null;
   return true;
@@ -797,8 +842,11 @@ export function announceResult() {
   if (state.phase === 'game-over' && state.winner && !announcedWinner) {
     announcedWinner = state.winner;
     const local = localArmy();
-    battleSound.cue(local && state.winner !== local ? 'defeat' : 'victory',
-      activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0);
+    const delay = activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0;
+    const defeat = !!local && state.winner !== local;
+    battleSound.cue(defeat ? 'defeat' : 'victory', delay);
+    // Drills and puzzles end often and quickly: keep the phone still for those.
+    if (!tutorial) battleHaptics.buzz(defeat ? 'defeat' : 'victory', delay);
   }
 }
 /** Names each phase of a running attack or move in the command panel as it plays. */

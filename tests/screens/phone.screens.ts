@@ -219,3 +219,47 @@ test('command cards', async ({ page }) => {
   await expect(cards.nth(targeted)).toContainText('Played');
   await expectScreen(page, 'command-card-played');
 });
+
+test('resume a saved battle', async ({ page }) => {
+  await startSoloBattle(page);
+  // Fire once, so the save holds an order, not just the opening position.
+  const guns = await find(page, 1, 'artillery'), target = await find(page, 2, 'infantry');
+  await tapTile(page, guns![0], guns![1], guns![2]);
+  await tapTile(page, target![0], target![1], target![2]);
+  await tapBoardButton(page, 'primary');
+  await settle(page, 6000);
+  const board = (s: { grid: { units: { id: string; level: number; wounds?: number; hasAttacked: boolean }[] }[][]; actionPoints: number }) =>
+    JSON.stringify([s.actionPoints, s.grid.flat().map(sq => sq.units.map(u => [u.id, u.level, u.wounds ?? 0, u.hasAttacked]))]);
+  const before = await battle(page, board);
+  // Android may close the app at any moment: a reload stands in for that.
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
+  const resume = page.locator('#resume-battle');
+  await expect(resume).toBeVisible();
+  await expect(resume).toContainText('Solo · Veteran · Turn 1');
+  await expectScreen(page, 'resume-menu');
+  await expectUnobstructed(resume);
+  await expectUnobstructed(page.locator('#start-horde'));
+  await resume.tap();
+  await settle(page, 1000);
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}`)).toBe('playing:1');
+  expect(await battle(page, board)).toBe(before);
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+});
+
+test('battle options', async ({ page }) => {
+  await startSoloBattle(page);
+  await page.locator('#toggle-options').tap();
+  await settle(page, 500);
+  await expectScreen(page, 'battle-options');
+  // Every setting, Vibration included, stays reachable on the smallest phone.
+  for (const id of ['#rules', '#sound', '#haptics', '#quick-battles', '#auto-end-turn']) {
+    const button = page.locator(id);
+    await button.scrollIntoViewIfNeeded();
+    await expectUnobstructed(button);
+  }
+  await page.locator('#haptics').tap();
+  await expect(page.locator('#haptics')).toHaveText('Vibration off');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('imperial-battleground:settings')!).haptics)).toBe(false);
+});
