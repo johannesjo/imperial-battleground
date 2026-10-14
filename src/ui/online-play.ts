@@ -14,6 +14,8 @@ import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattle
 import type { MatchRecord, MatchSnapshot } from '../online-match';
 import { setupRankedMenu } from '../ranked-ui';
 import { setupMyBattles } from './my-battles';
+import { offerTurnAlerts, setupTurnAlertControls } from './turn-alerts';
+import { turnAlertsOn, type OpenedAlert } from '../turn-alerts';
 import { rankedBattleNote, RankedError, rankedRequest } from '../ranked';
 import type { RankedBattleView } from '../ranked';
 import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from '../ranked-view';
@@ -79,6 +81,7 @@ export function setupOnline() {
   // Created before any online code can run, since leaving a ranked battle refreshes its count.
   rankedMenu = setupRankedMenu(id => joinOnline(id, true), matchmakeRanked);
   myBattles = setupMyBattles(id => joinOnline(id));
+  setupTurnAlertControls(openAlertedBattle);
   inviteButton.onclick = showInvite;
   leaveButton.onclick = leaveOnlineBattle;
   // Withdraws a waiting matchmaking battle or a legacy ranked invite. The server refuses once someone has joined, so this can
@@ -130,6 +133,18 @@ export function syncOnlineButtons() {
   // After our own turn the same wait can last hours: offer the way back to the menu there too.
   leaveButton.hidden = !online || !(['connecting', 'waiting', 'committed'].includes(online.phase) || waitingOnOpponent());
   leaveButton.textContent = waitingOnOpponent() ? 'Back to menu' : 'Leave battle';
+  if (online && (['waiting', 'committed'].includes(online.phase) || waitingOnOpponent())) offerTurnAlerts();
+}
+
+/** A tapped turn alert: open its battle, unless it is already on screen. Leaving another battle for it asks first. */
+function openAlertedBattle({ match, ranked }: OpenedAlert) {
+  if (online?.id === match) return;
+  const question = online ? (online.pending ? 'Your last orders have not reached the server yet. Leave anyway?' : null)
+    : state.phase !== 'scenario-select' ? 'An online battle is waiting on you. Leave this battle for it?' : null;
+  if (question && !window.confirm(question)) return;
+  // The menus' own dialogs would stay open over the battle; the camp and the campaign map close as the battle opens.
+  for (const open of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) if (!['horde-camp', 'campaign'].includes(open.id)) open.close();
+  void joinOnline(match, ranked);
 }
 
 /** Our orders are in and the opponent holds the turn. Not while their turn is being replayed: leaving then would
@@ -204,9 +219,10 @@ export function onlineWaitFeedback(): Feedback | null {
   const menu = online.match.ranked ? 'Ranked' : 'Multiplayer';
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
-  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from ${menu}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
+  const comeBack = turnAlertsOn() ? 'you’ll get an alert when it’s your move' : `return from ${menu} later`;
+  if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game: ${comeBack}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
-    return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu and return from ${menu} later.`, reasons: [], tags: ['Online', 'Enemy turn'] };
+    return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu: ${comeBack}.`, reasons: [], tags: ['Online', 'Enemy turn'] };
   }
   return null;
 }

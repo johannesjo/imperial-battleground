@@ -3,6 +3,7 @@ import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRa
 import type { RankedAccount, RankedBattle, RankedLeaderboard, RankedProfile, RankedResult } from './ranked';
 import { SCENARIOS } from './types';
 import { battlesBadge } from './online-battles';
+import { forgetRankedDevice } from './turn-alerts';
 
 type Child = Node | string;
 function el(tag: string, className: string | null, ...children: Child[]): HTMLElement {
@@ -179,6 +180,8 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
   }); };
   matchmake.onclick = () => { void run(async () => { dialog.close(); await onMatchmake(); }); };
   signOut.onclick = () => { void run(async () => {
+    // While still signed in: this device stops hearing about the account's battles.
+    await forgetRankedDevice();
     const { error } = await getRankedClient().auth.signOut({ scope: 'local' });
     if (error) throw new Error('Could not sign out. Try again.');
     clear();

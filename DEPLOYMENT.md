@@ -58,9 +58,14 @@ the same checks as the Pages build in a job without secrets, then, only for
    fails the run with a checksum error, so add a new migration instead. Files
    may not contain psql meta-commands or their own `begin`/`commit`. A failing
    migration rolls back completely and stops the deployment.
-2. **Deploys `ib-ranked`** with the Supabase CLI (pinned version), only after
-   its migrations succeeded. A re-run after a failed deploy skips the applied
+2. **Deploys `ib-ranked` and `ib-notify`** with the Supabase CLI (pinned version), only after
+   their migrations succeeded. A re-run after a failed deploy skips the applied
    migrations and retries the deploy.
+
+**Turn alerts** (`0011_turn_alerts.sql`, `ib-notify`) stay inert until their one-time setup: a
+Firebase project and `android/app/google-services.json`, the `FCM_SERVICE_ACCOUNT` and
+`IB_NOTIFY_SECRET` function secrets, two Vault entries, and an Android build that includes the
+`TurnAlerts` plugin. See `docs/turn-alerts.md` ("Owner setup").
 
 **Rules versions.** A rule change that alters battle outcomes (the
 `rules-version` test flags it) ships as one change with:

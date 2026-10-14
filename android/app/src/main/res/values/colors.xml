@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The game's gold, tinting turn alerts. -->
+    <color name="turn_alert">#C9B17A</color>
+</resources>

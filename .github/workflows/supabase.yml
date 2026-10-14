@@ -1,6 +1,6 @@
 name: Deploy Supabase backend
 
-# Applies new SQL migrations, then deploys the ib-ranked Edge Function, whenever backend files
+# Applies new SQL migrations, then deploys the ib-ranked and ib-notify Edge Functions, whenever backend files
 # change on main. The function is deployed only after its migrations succeed, because its actions
 # call the read models they create. See DEPLOYMENT.md, "Supabase backend".
 on:
@@ -87,3 +87,9 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy ib-ranked --project-ref "$SUPABASE_PROJECT_REF" --use-api
+      # Turn alerts (migration 0011). Until its secrets are set it answers 503 and nothing is sent.
+      - name: Deploy ib-notify
+        if: ${{ !inputs.dry_run }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy ib-notify --project-ref "$SUPABASE_PROJECT_REF" --use-api
