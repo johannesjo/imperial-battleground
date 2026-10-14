@@ -4,6 +4,7 @@ import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
 import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
+import { withCards } from './cards';
 import type { HordeStats } from './horde-stats';
 
 export interface HordeRun {
@@ -22,6 +23,12 @@ export interface HordeRun {
   readonly lost?: number;
   /** Tallies of the battles won so far, for the final screen. */
   readonly stats?: HordeStats;
+  /** Glory level: harder modifiers unlocked by winning a run; see HORDE_GLORY. */
+  readonly glory?: number;
+  /** Deal Command Cards in this run's battles (ordinary runs only). */
+  readonly cards?: boolean;
+  /** Waves fought again: a retry after defeat, or a battle resumed after it had begun. */
+  readonly retries?: number;
 }
 
 export type HordeCommanderId = 'drillmaster' | 'cavalry' | 'gunner' | 'levy' | 'guard';
@@ -43,7 +50,7 @@ export interface HordeCommander {
 }
 
 /** Damage per figure from each power card. */
-const CARD_POWER = 3;
+export const CARD_POWER = 5;
 
 const regiments = (type: UnitType, level: number, count: number) => Array.from({ length: count }, () => ({ type, level }));
 
@@ -52,8 +59,8 @@ export const HORDE_COMMANDERS: Record<HordeCommanderId, HordeCommander> = {
     description: `Musketeers, cavalry and a field gun. Musketeers start drilled: +${CARD_POWER} damage per figure.`,
     army: SCENARIOS[0]!.army, power: { infantry: CARD_POWER } },
   cavalry: { id: 'cavalry', title: 'Cavalry General',
-    description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and a musketeer regiment, no guns. With no losses, replacements are cavalry.`,
-    army: [{ type: 'infantry', level: 2 }, ...regiments('cavalry', 2, 2)], power: { cavalry: CARD_POWER }, fallback: 'cavalry' },
+    description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and two musketeer regiments, no guns. With no losses, replacements are cavalry.`,
+    army: [...regiments('infantry', 2, 2), ...regiments('cavalry', 2, 2)], power: { cavalry: CARD_POWER }, fallback: 'cavalry' },
   gunner: { id: 'gunner', title: 'Master Gunner',
     description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns.`,
     army: [...regiments('infantry', 2, 2), ...regiments('artillery', 2, 2)], canister: true, fallback: 'artillery' },
@@ -61,8 +68,8 @@ export const HORDE_COMMANDERS: Record<HordeCommanderId, HordeCommander> = {
     description: 'Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.',
     army: [...regiments('infantry', 1, 8), { type: 'artillery', level: 2 }], conscripts: 1 },
   guard: { id: 'guard', title: 'Old Guard',
-    description: 'Elite Guard cuirassiers, Veteran musketeers and a Veteran field gun. No replacements: only captures and reinforcement cards add regiments.',
-    army: [{ type: 'cavalry', level: 3, xp: ELITE_XP, guard: true }, { type: 'infantry', level: 3, xp: VETERAN_XP }, { type: 'artillery', level: 2, xp: VETERAN_XP }],
+    description: 'Elite Guard cuirassiers, musketeers and a Veteran field gun. No replacements: only captures and reinforcement cards add regiments.',
+    army: [{ type: 'cavalry', level: 3, xp: ELITE_XP, guard: true }, { type: 'infantry', level: 2 }, { type: 'artillery', level: 2, xp: VETERAN_XP }],
     replacements: false },
 };
 
@@ -105,8 +112,20 @@ export function hordeMarshal(run: HordeRun): HordeMarshal | undefined {
   return id && HORDE_MARSHALS[id];
 }
 
+/** Harder levels after a win, each adding its modifier to those below it. Winning at a level unlocks the next. */
+export const HORDE_GLORY = [
+  { title: 'Seasoned foe', description: 'Enemy regiments deal +2 damage per figure.' },
+  { title: 'Lean camp', description: 'Two upgrades to choose from after a victory, not three.' },
+  { title: 'Hard marches', description: 'From wave 3, every battle is a forced march.' },
+  { title: 'Full ranks', description: 'Enemy regiments bring +1 figure (max 5).' },
+  { title: 'Old soldiers', description: 'Every enemy regiment is a Veteran.' },
+] as const;
+export const MAX_GLORY = HORDE_GLORY.length;
+export const GLORY_POWER = 2;
+const glory = (run: Pick<HordeRun, 'glory'>, level: number) => (run.glory ?? 0) >= level;
+
 /** Each wave and purpose draws its own stream, so one player's choices never shift another's offers. */
-export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'cards' | 'start'): () => number {
+export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'cards' | 'start' | 'deck'): () => number {
   if (run.seed === undefined) return Math.random;
   let hash = 2166136261;
   for (const char of `${run.seed}:${run.wave}:${purpose}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -159,20 +178,20 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of musketeers, cavalry and guns.',
     pattern: ['infantry', 'cavalry', 'artillery', 'infantry'] },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders that hunt exposed guns and flanks.',
-    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], captured: 'cavalry' },
+    pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], captured: 'cavalry', experience: 1 },
   battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin musketeer screen.',
     pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep musketeer columns, little support.',
-    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'], experience: 1 },
+    pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'] },
   // Short one-liners: route cards must fit a 360px-wide phone.
   siege: { id: 'siege', title: 'Siege Train', description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
-    pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', canister: true },
+    pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', experience: 1, canister: true },
   raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on turn one.`,
-    pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', openingOrders: OPENING_BARRAGE_ORDERS },
+    pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', experience: 1, openingOrders: OPENING_BARRAGE_ORDERS },
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
     pattern: ['infantry', 'infantry', 'artillery', 'infantry', 'cavalry'], experience: 1, dugIn: true },
   natives: { id: 'natives', title: 'Native War Party', description: 'Warbands ambush from woods, never pinned.',
-    pattern: ['warriors', 'warriors', 'cavalry', 'warriors'], captured: 'warriors', frontier: true, braves: true },
+    pattern: ['warriors', 'warriors', 'cavalry', 'warriors'], captured: 'warriors', experience: 1, frontier: true, braves: true },
 };
 
 /** A dug-in army fights from woods across its whole home row; the rest of the field is unchanged. */
@@ -199,8 +218,11 @@ const FORCED_MARCH_REGIMENTS = 2;
 const enemyRegiments = (wave: number, forced?: boolean) => Math.min(24, wave + 2 + (forced ? FORCED_MARCH_REGIMENTS : 0)
   + (wave >= HORDE_FINAL_WAVE ? FINAL_WAVE_REGIMENTS : 0));
 
+/** A held line draws one more enemy regiment: the enemy must come on, so it comes stronger. */
+export const HOLD_REGIMENTS = 1;
 /** Enemy regiments in the plan's battle. */
-export const hordeEnemyRegiments = (run: HordeRun, plan: HordePlan) => enemyRegiments(run.wave, plan.forced);
+export const hordeEnemyRegiments = (run: HordeRun, plan: HordePlan) =>
+  Math.min(24, enemyRegiments(run.wave, plan.forced) + (plan.objective === 'hold' ? HOLD_REGIMENTS : 0));
 
 export const hordeWaveName = (wave: number) => wave >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${wave}`;
 
@@ -247,9 +269,9 @@ export interface HordeCard {
 
 const CARDS: readonly HordeCard[] = [
 // Lead with the effect; recruits always arrive with the army's upgrades, up to 24 regiments.
-  { id: 'infantry-power', title: 'Drilled Musketeers', description: '+3 damage per figure for all musketeers, new recruits too.' },
-  { id: 'cavalry-power', title: 'Heavy Cavalry', description: '+3 damage per figure for all cavalry, new recruits too.' },
-  { id: 'artillery-power', title: 'Improved Guns', description: '+3 damage per figure for all guns, new recruits too.' },
+  { id: 'infantry-power', title: 'Drilled Musketeers', description: `+${CARD_POWER} damage per figure for all musketeers, new recruits too.` },
+  { id: 'cavalry-power', title: 'Heavy Cavalry', description: `+${CARD_POWER} damage per figure for all cavalry, new recruits too.` },
+  { id: 'artillery-power', title: 'Improved Guns', description: `+${CARD_POWER} damage per figure for all guns, new recruits too.` },
   { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5 figures.' },
   { id: 'infantry-reinforcements', title: 'Fresh Musketeers', description: '2 musketeer regiments join.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
@@ -277,11 +299,13 @@ export function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): 
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }
 
-export function startHorde(random?: () => number, options: { commander?: HordeCommanderId; seed?: number } = {}): HordeRun {
+export function startHorde(random?: () => number, options: { commander?: HordeCommanderId; seed?: number; glory?: number; cards?: boolean } = {}): HordeRun {
   const { commander, seed } = options;
+  const level = Math.max(0, Math.min(MAX_GLORY, Math.floor(options.glory ?? 0)));
   const draw = random ?? hordeRandom({ seed, wave: 1 }, 'start');
   const general = commander && HORDE_COMMANDERS[commander];
   const run: HordeRun = { wave: 1, army: [], ...commander ? { commander } : {}, ...seed !== undefined ? { seed } : {},
+    ...level ? { glory: level } : {}, ...options.cards ? { cards: true } : {},
     buffs: { power: { infantry: 0, cavalry: 0, artillery: 0, ...general?.power }, figures: 0,
       ...general?.canister ? { canister: true } : {}, ...general?.army.some(unit => unit.guard) ? { guard: true } : {} },
     // The opening battle is not chosen, so its ground is at least fair.
@@ -300,7 +324,9 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
   const armies = Object.keys(HORDE_ARMIES) as HordeArmyId[];
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
-  const march = (forced: boolean) => forced && forcedMarchRegiments(run.wave) ? { forced: true } : {};
+  // Wave 2 is never a forced march: the young army could not survive twice its numbers.
+  const hard = glory(run, 3) && run.wave >= 3;
+  const march = (forced: boolean) => (forced || hard) && run.wave > 2 && forcedMarchRegiments(run.wave) ? { forced: true } : {};
   // The ground is drawn the same way for every army, so a dug-in army never shifts later draws.
   const ground = (army: HordeArmyId) => {
     const terrain = randomTerrain({ symmetric: false }, random);
@@ -322,8 +348,8 @@ export function createHordeBattle(run: HordeRun): GameState {
   const plan = run.plan ?? { army: 'line', terrain: CLASSIC_TERRAIN };
   const enemy = HORDE_ARMIES[plan.army], types = enemy.pattern;
   // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
-  const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3));
-  const size = enemyRegiments(run.wave, plan.forced);
+  const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3) + (glory(run, 4) ? 1 : 0));
+  const size = hordeEnemyRegiments(run, plan);
   const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
     description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Capture the enemy flag or destroy its army.',
     army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }),
@@ -336,7 +362,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const redOpening = Math.min(OPENING_BARRAGE_ORDERS, Math.max(marshal === 'hammer' ? OPENING_BARRAGE_ORDERS : 0, enemy.openingOrders ?? 0));
   const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...redOpening ? { 2: redOpening } : {} };
   const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' || enemy.canister ? [2 as const] : []];
-  return { ...state, p1Reserve: run.army.map(rested),
+  const battle: GameState = { ...state, p1Reserve: run.army.map(rested),
     ...(plan.objective === 'hold' ? { holdTurns: HORDE_HOLD_TURNS } : {}),
     // Blue opens the battle, so its first turn already carries the extra orders.
     ...(Object.keys(extraOrders).length ? { extraOrders } : {}),
@@ -345,11 +371,14 @@ export function createHordeBattle(run: HordeRun): GameState {
     ...(first !== DEFAULT_AP ? { actionPoints: first, maxActionPoints: first } : {}),
     p2Reserve: state.p2Reserve.map((unit, i) => {
       const raider = marshal === 'raider' && unit.type === 'cavalry', level = raider ? Math.min(5, unit.level + 1) : unit.level;
-      const experience = marshal === 'colonel' && i < COLONEL_ELITES ? ELITE_XP : isFinalWave(run) ? VETERAN_XP : undefined;
+      const experience = marshal === 'colonel' && i < COLONEL_ELITES ? ELITE_XP : isFinalWave(run) || glory(run, 5) ? VETERAN_XP : undefined;
       return { ...unit, ...enemy.braves && unit.type === 'cavalry' ? { id: `${BRAVE_ID_PREFIX}${unit.id}` } : {}, level, maxLevel: level,
-        powerBonus: Math.floor((run.wave - 1) / 2) + (raider || (marshal === 'gunner' && unit.type === 'artillery') ? MARSHAL_POWER : 0),
+        powerBonus: Math.floor((run.wave - 1) / 2) + (raider || (marshal === 'gunner' && unit.type === 'artillery') ? MARSHAL_POWER : 0)
+          + (glory(run, 1) ? GLORY_POWER : 0),
         ...(experience ? { experience } : {}) };
     }) };
+  // The deck is drawn from the run's seed and wave, so a retried wave deals the same cards.
+  return run.cards ? withCards(battle, Math.floor(hordeRandom(run, 'deck')() * 0x100000000)) : battle;
 }
 
 /** Only a finished blue victory earns recovery, experience, and a replacement.
@@ -410,7 +439,7 @@ export function chooseHordeCards(run: HordeRun, random: () => number = Math.rand
     && (card.id !== 'orders' || (run.buffs.orders ?? 0) < MAX_EXTRA_ORDERS)
     && (!card.id.endsWith('reinforcements') || run.army.length < 24)
     && !taken(run, card.id)
-    && (card.id !== 'guard-cavalry' || (guardAvailable(run) && guardRoll))).slice(0, 3);
+    && (card.id !== 'guard-cavalry' || (guardAvailable(run) && guardRoll))).slice(0, glory(run, 2) ? 2 : 3);
 }
 
 /** The reward screen applies one chosen card before starting the next wave. */
@@ -450,5 +479,27 @@ export function applyHordeCard(run: HordeRun, id: string): HordeRun {
   return { ...run, wave: run.wave + 1, army, buffs };
 }
 
+const ROSTER_NAMES: Record<UnitType, readonly [string, string]> = { infantry: ['musketeer', 'musketeers'], cavalry: ['cavalry', 'cavalry'],
+  artillery: ['gun', 'guns'], warriors: ['warband', 'warbands'] };
+
+/** The army and its upgrades in two short lines for the camp, so an upgrade is chosen knowing what it reaches. */
+export function hordeArmySummary(run: HordeRun): { army: string; upgrades: string } {
+  const types = (['infantry', 'cavalry', 'artillery', 'warriors'] as const).map(type => [type, run.army.filter(unit => unit.type === type).length] as const)
+    .filter(([, count]) => count).map(([type, count]) => `${count} ${ROSTER_NAMES[type][count === 1 ? 0 : 1]}`);
+  const ranks = (['Guard', 'Elite', 'Veteran'] as const).map(rank => [rank, run.army.filter(unit => troopRank(unit) === rank).length] as const)
+    .filter(([, count]) => count).map(([rank, count]) => `${count} ${rank}${count === 1 || rank === 'Guard' ? '' : 's'}`);
+  const figures = run.army.reduce((sum, unit) => sum + (unit.maxLevel ?? unit.level), 0);
+  const { buffs } = run;
+  const upgrades = [
+    ...(['infantry', 'cavalry', 'artillery'] as const).filter(type => buffs.power[type]).map(type => `${ROSTER_NAMES[type][1][0]!.toUpperCase()}${ROSTER_NAMES[type][1].slice(1)} +${buffs.power[type]}`),
+    ...buffs.figures ? [`+${buffs.figures} figure${buffs.figures === 1 ? '' : 's'}`] : [],
+    ...buffs.orders ? [`+${buffs.orders} order${buffs.orders === 1 ? '' : 's'}`] : [],
+    ...buffs.barrage ? ['Barrage'] : [], ...buffs.canister ? ['Canister'] : [],
+    ...run.glory ? [`Glory ${run.glory}`] : [], ...run.cards ? ['Command Cards'] : [],
+  ];
+  return { army: `${run.army.length} regiments, ${figures} figures: ${[...types, ...ranks].join(' · ')}`, upgrades: upgrades.join(' · ') };
+}
+
 // Ranks live in their own module so the ranked referee bundle needs no Horde data.
+import { troopRank } from './ranks';
 export { troopPowerBonus, troopRank } from './ranks';

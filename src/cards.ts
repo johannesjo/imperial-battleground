@@ -1,5 +1,5 @@
 // src/cards.ts
-// Command Cards: an optional variant for Solo and Pass & Play, never online or ranked. Each army keeps a
+// Command Cards: an optional variant for Solo, Pass & Play and ordinary Horde runs, never online, ranked or the Daily March. Each army keeps a
 // hand of up to three cards drawn from a shared deck, whose order comes from a seed stored in the battle,
 // and may play one per turn beside its usual orders. Cards stay in hand between turns, so a Volley can be
 // saved for the big attack; but each turn the army draws one, and a full hand drops its oldest card, so

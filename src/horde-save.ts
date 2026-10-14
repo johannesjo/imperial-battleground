@@ -1,4 +1,4 @@
-import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, type HordeRun } from './horde';
+import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, MAX_GLORY, type HordeRun } from './horde';
 import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
 import { validStats } from './horde-stats';
@@ -11,6 +11,8 @@ export interface HordeSave {
   readonly dailyDay: string | null;
   readonly boardRun: boolean;
   readonly difficulty: AIDifficulty;
+  /** The battle checkpoint's armies have met, so resuming it is a retry. */
+  readonly begun?: boolean;
   readonly report: string[];
   readonly summary: string;
 }
@@ -26,11 +28,16 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
   if (!object(value) || value.version !== 1 || !['battle', 'reward', 'route'].includes(String(value.stage))
       || !['recruit', 'veteran', 'marshal'].includes(String(value.difficulty)) || typeof value.boardRun !== 'boolean'
       || (daily ? typeof value.dailyDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.dailyDay) : value.dailyDay !== null || value.boardRun)
+      || (value.begun !== undefined && value.begun !== true)
       || !Array.isArray(value.report) || !value.report.every(line => typeof line === 'string') || typeof value.summary !== 'string') return false;
   const run = value.run;
   if (!object(run) || !number(run.wave, 1, HORDE_FINAL_WAVE) || !member(run.commander, HORDE_COMMANDERS)
       || !number(run.seed, 0, 0xffffffff) || (run.lost !== undefined && !number(run.lost, 0, 500))
-      || !Array.isArray(run.marshals) || run.marshals.length !== 2 || !run.marshals.every(id => member(id, HORDE_MARSHALS))) return false;
+      || !Array.isArray(run.marshals) || run.marshals.length !== 2 || !run.marshals.every(id => member(id, HORDE_MARSHALS))
+      || (run.glory !== undefined && !number(run.glory, 0, MAX_GLORY)) || (run.cards !== undefined && typeof run.cards !== 'boolean')
+      || (run.retries !== undefined && !number(run.retries, 0, 1000))
+      // Daily runs are the same for everyone: no glory modifiers and no Command Cards.
+      || (daily && (!!run.glory || !!run.cards))) return false;
   const buffs = run.buffs, plan = run.plan;
   if (!object(buffs) || !object(buffs.power) || !['infantry', 'cavalry', 'artillery'].every(t => number((buffs.power as Record<string, unknown>)[t], 0, 100))
       || !number(buffs.figures, 0, 3) || (buffs.orders !== undefined && !number(buffs.orders, 0, 2))

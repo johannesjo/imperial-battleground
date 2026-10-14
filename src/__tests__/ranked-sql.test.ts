@@ -69,7 +69,7 @@ beforeAll(async () => {
       ('vetbbb',null,'${veteran}',1,20,'battle',now()-interval '2 days'),
       ('vetccc','${veteran}',null,2,-20,'timeout',now()-interval '1 day'),
       ('vetddd',null,'${underdog}',1,16,'battle',now()-interval '1 day');`);
-  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join', '0012_player_identity', '0013_turn_alerts']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
+  for (const migration of ['0003_ranked_ladder', '0004_harden_functions', '0005_drop_stale_seat_helper', '0006_horde_daily', '0008_ranked_matchmaking', '0009_ranked_bots', '0010_ranked_bot_ratings', '0011_seal_before_join', '0012_player_identity', '0013_turn_alerts', '0014_horde_daily_retries']) await sql(`begin; ${await Bun.file(`supabase/migrations/${migration}.sql`).text()} commit;`);
   await sql(`grant select,insert,update,delete on all tables in schema public to authenticated,service_role;
     revoke all on public.ib_ranked_profiles,public.ib_ranked_results from authenticated;
     select public.ib_ranked_profile('${host}','pgs-host','Host');
@@ -500,9 +500,23 @@ test.skipIf(!enabled)('daily horde: first finished run counts, names are generat
   // Signed out, the board still reads, with no row marked; the limit is clamped to 1..100.
   expect(await sql(`set role anon; set request.jwt.claim.sub=''; select string_agg(place || '|' || mine, ',') from public.ib_horde_daily_board(${today}, null);`)).toBe('1|false,2|false');
   expect(await sql(`set role anon; select count(*) from public.ib_horde_daily_board(${today}, -5);`)).toBe('1');
-  // The migration can run again without losing rows.
-  await sql(`begin; ${await Bun.file('supabase/migrations/0006_horde_daily.sql').text()} commit;`);
+  // The latest migration can run again without losing rows.
+  await sql(`begin; ${await Bun.file('supabase/migrations/0014_horde_daily_retries.sql').text()} commit;`);
   expect(await sql(`select count(*) from public.ib_horde_daily;`)).toBe('3');
+});
+
+test.skipIf(!enabled)('daily horde: retries are recorded and rank before losses', async () => {
+  const day = `${today} + 1`;
+  const submit = (uid: string, waves: number, lost: number, retries: number) =>
+    sql(daily(uid, `select public.ib_horde_daily_submit(${day}, 'levy', ${waves}, ${lost}, ${retries});`));
+  expect(await submit(host, 10, 9, 0)).toBe('t');
+  expect(await submit(guest, 10, 1, 3)).toBe('t');
+  // An older client's four-argument call still records a run, with no retry count: it ranks after counted runs.
+  expect(await sql(daily(veteran, `select public.ib_horde_daily_submit(${day}, 'guard', 10, 0);`))).toBe('t');
+  expect(await sql(daily('33333333-3333-3333-3333-333333333333', `select public.ib_horde_daily_submit(${day}, 'levy', 8, 0, 0);`))).toBe('t');
+  expect(await sql(daily(underdog, `select public.ib_horde_daily_submit(${day}, 'levy', 5, 0, -1);`), true)).toContain('violates check');
+  const board = await sql(daily(guest, `select place || '|' || waves || '|' || lost || '|' || coalesce(retries::text, '-') || '|' || mine from public.ib_horde_daily_board(${day});`));
+  expect(board.split('\n')).toEqual(['1|10|9|0|false', '2|10|1|3|true', '3|10|0|-|false', '4|8|0|0|false']);
 });
 
 (enabled ? test : test.skip)('casual players name only their own seat, with Google-hosted pictures only', async () => {
