@@ -24,7 +24,8 @@ export function setupMyBattles(onOpen: (id: string) => Promise<void>) {
   function show() {
     const waiting = battles.filter(battle => battle.state === 'your_turn').length;
     badge.hidden = !battles.length;
-    badge.textContent = waiting ? `${waiting} awaiting you` : battles.length ? `${battles.length} in progress` : '';
+    badge.textContent = waiting ? (waiting === 1 ? 'Your turn!' : `${waiting} your turn!`) : battles.length ? 'Opponent’s turn' : '';
+    badge.classList.toggle('your-turn', waiting > 0);
     mapButton.hidden = !battles.length;
     mapButton.textContent = waiting ? `Your battles (${waiting} waiting)` : `Your battles (${battles.length})`;
     list.replaceChildren(...battles.length ? battles.map(row)

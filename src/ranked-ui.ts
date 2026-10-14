@@ -122,7 +122,8 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
   /** The menu card counts battles where this player is expected to act. */
   function showWaiting(count: number) {
     waitingBadge.hidden = !count;
-    waitingBadge.textContent = count ? `${count} awaiting you` : '';
+    waitingBadge.textContent = count ? (count === 1 ? 'Your turn!' : `${count} your turn!`) : '';
+    waitingBadge.classList.toggle('your-turn', count > 0);
   }
   const empty = (text: string) => el('li', 'ranked-empty', text);
   async function run(work: () => Promise<void>) {
