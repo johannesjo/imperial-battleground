@@ -1,4 +1,4 @@
-import { previewAttack, attackSquare, moveUnit, moveUnits, deployUnits, checkWinCondition } from './actions';
+import { previewAttack, attackSquare, locateSelection, moveSelection, deployUnits, checkWinCondition } from './actions';
 import { getSquare, getReserve } from './game-state';
 import { movementRoute, getValidAttacks, isFast } from './rules';
 import { flagExposed } from './battle-summary';
@@ -23,16 +23,18 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
 }
 
 /** Simulate the actual order without mutating the battle, including group capacity. */
-export function forecastMove(state: GameState, ids: string[], from: Position | null, to: Position) {
+export function forecastMove(state: GameState, ids: string[], from: Position | Position[] | null, to: Position) {
   if (!ids.length) return null;
-  const units = (from ? getSquare(state, from)?.units ?? [] : getReserve(state, state.currentPlayer)).filter(u => ids.includes(u.id));
-  if (units.length !== ids.length) return null;
-  const after = !from ? deployUnits(state, ids, to) : ids.length === 1
-    ? moveUnit(state, ids[0]!, from, to) : moveUnits(state, ids, from, to);
+  // Regiments may set out from several tiles; each note and route uses the tile its regiment left.
+  const placed = from ? locateSelection(state, ids, Array.isArray(from) ? from : [from])
+    : getReserve(state, state.currentPlayer).filter(u => ids.includes(u.id)).map(unit => ({ unit, from: null }));
+  if (!placed || placed.length !== ids.length) return null;
+  const units = placed.map(p => p.unit);
+  const after = !from ? deployUnits(state, ids, to) : moveSelection(state, ids, Array.isArray(from) ? from : [from], to);
   if (after === state) return null;
-  const distance = from ? Math.abs(to.col - from.col) + Math.abs(to.row - from.row) : 0;
-  const notes = units.map(unit => {
+  const notes = placed.map(({ unit, from }) => {
     if (!from) return 'Reinforcements can act next turn.';
+    const distance = Math.abs(to.col - from.col) + Math.abs(to.row - from.row);
     if (unit.advance) return 'Advance into the cleared tile. It cannot attack again this turn.';
     if (!isFast(unit)) return `${unit.type === 'infantry' ? 'Musketeers' : 'Field guns'} cannot fire after moving.`;
     const warriors = unit.type === 'warriors';
@@ -53,6 +55,6 @@ export function forecastMove(state: GameState, ids: string[], from: Position | n
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);
   if (exposed) notes.unshift(exposesFlag ? 'This move exposes your flag to capture next turn!' : 'Your flag remains exposed to capture next turn.');
   if (wins) notes.unshift('This order wins the battle.');
-  return { route: from ? movementRoute(state, units[0]!, from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins };
+  return { route: placed[0]!.from ? movementRoute(state, units[0]!, placed[0]!.from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins };
 }
 export type MoveForecast = NonNullable<ReturnType<typeof forecastMove>>;
