@@ -9,6 +9,9 @@ import { COLORS, monoFont, roundRect } from '../theme';
 import { animTime, type RenderContext } from './context';
 import { gridCellScreen } from './layout';
 
+/** Board-space corner of a tile, as the player sees the board. */
+const cellXY = (pos: Position, flipped: boolean) => ({ x: flipped ? 2 - pos.col : pos.col, y: flipped ? pos.row : 3 - pos.row });
+
 function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number, angle = 0, halt = false): void {
   // Arrow, pointing up unless turned along a withdrawal
   const cx = x + cellSize / 2;
@@ -39,12 +42,14 @@ function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.restore();
 }
 
-/** Each held tile gets bayonet chevrons on its edges facing enemy musketeers or cavalry, pointing into it: you see who holds it. */
+/** Each held tile gets bayonet chevrons on its edges facing enemy troops other than guns, pointing into it: you see who holds it. */
 function renderEnemyLine(rc: RenderContext, state: GameState, control: Position[], flipped: boolean): void {
   const ctx = rc.ctx, owner = state.currentPlayer;
   const screen = (bx: number, by: number) => boardToScreen(rc, bx, by);
+  const chevrons = new Path2D();
+  ctx.save();
   for (const pos of control) {
-    const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
+    const { x, y } = cellXY(pos, flipped);
     for (const d of [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }]) {
       const holder = state.grid[pos.row + d.row]?.[pos.col + d.col];
       if (!holder?.units.some(u => u.owner !== owner && u.type !== 'artillery')) continue;
@@ -52,38 +57,38 @@ function renderEnemyLine(rc: RenderContext, state: GameState, control: Position[
       const dx = flipped ? -d.col : d.col, dy = flipped ? d.row : -d.row;
       const ex = x + 0.5 + dx * 0.5, ey = y + 0.5 + dy * 0.5, nx = -dx, ny = -dy, tx = -dy, ty = dx;
       // A soft shade along the edge reads as the enemy's reach.
-      const edgeA = screen(ex + tx * 0.5, ey + ty * 0.5), edgeB = screen(ex - tx * 0.5, ey - ty * 0.5);
-      const innerB = screen(ex - tx * 0.5 + nx * 0.3, ey - ty * 0.5 + ny * 0.3), innerA = screen(ex + tx * 0.5 + nx * 0.3, ey + ty * 0.5 + ny * 0.3);
       const start = screen(ex, ey), end = screen(ex + nx * 0.3, ey + ny * 0.3);
       const shade = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
       shade.addColorStop(0, COLORS.enemyLineShade); shade.addColorStop(1, 'rgba(16, 14, 10, 0)');
-      ctx.save(); ctx.fillStyle = shade; ctx.beginPath();
-      [edgeA, edgeB, innerB, innerA].forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
-      ctx.beginPath();
+      ctx.fillStyle = shade; ctx.beginPath();
+      [[0.5, 0], [-0.5, 0], [-0.5, 0.3], [0.5, 0.3]].map(([t, n]) => screen(ex + tx * t! + nx * n!, ey + ty * t! + ny * n!))
+        .forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      ctx.closePath(); ctx.fill();
       for (const t of [-0.28, 0, 0.28]) {
         const bx = ex + tx * t + nx * 0.07, by = ey + ty * t + ny * 0.07, w = 0.075, depth = 0.09;
         const left = screen(bx + tx * w, by + ty * w), tip = screen(bx + nx * depth, by + ny * depth), right = screen(bx - tx * w, by - ty * w);
-        ctx.moveTo(left.x, left.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(right.x, right.y);
+        chevrons.moveTo(left.x, left.y); chevrons.lineTo(tip.x, tip.y); chevrons.lineTo(right.x, right.y);
       }
-      const line = Math.max(2, rc.cellSize * 0.022);
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.strokeStyle = COLORS.enemyLineOutline; ctx.lineWidth = line + 2.5; ctx.stroke();
-      ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = line; ctx.stroke();
-      ctx.restore();
     }
   }
+  // All chevrons in one path, stroked twice: a dark outline keeps them legible on any terrain.
+  const line = Math.max(2, rc.cellSize * 0.022);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = COLORS.enemyLineOutline; ctx.lineWidth = line + 2.5; ctx.stroke(chevrons);
+  ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = line; ctx.stroke(chevrons);
+  ctx.restore();
 }
 
 /** A "Pinned" tag on the near edge of the tile a selected regiment cannot slide along the enemy line from. */
 export function renderPinnedTag(rc: RenderContext, pos: Position, flipped: boolean): void {
-  const ctx = rc.ctx, x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
+  const ctx = rc.ctx, { x, y } = cellXY(pos, flipped);
   const at = boardToScreen(rc, x + 0.5, y + 0.9);
-  const size = Math.max(10, Math.min(13, rc.cellSize * 0.1));
+  const size = Math.max(11, Math.min(13, rc.cellSize * 0.1));
   ctx.save();
   ctx.font = monoFont(size, 'bold');
   const label = 'PINNED', textWidth = ctx.measureText(label).width, icon = size * 0.9, pad = size * 0.5;
   const width = textWidth + icon + pad * 3, height = size * 1.8, left = at.x - width / 2, top = at.y - height / 2;
-  ctx.fillStyle = 'rgba(20, 18, 14, 0.92)'; roundRect(ctx, left, top, width, height, height / 2); ctx.fill();
+  ctx.fillStyle = COLORS.enemyLineOutline; roundRect(ctx, left, top, width, height, height / 2); ctx.fill();
   ctx.strokeStyle = COLORS.enemyLine; ctx.lineWidth = 1.5; ctx.stroke();
   // Crossed bayonets
   const ix = left + pad + icon / 2, iy = at.y, r = icon / 2;
@@ -98,10 +103,10 @@ let groundBuffer: HTMLCanvasElement | null = null;
 let projectedGround: HTMLCanvasElement | null = null;
 let groundCacheKey = '';
 
-/** Cache static terrain at device resolution; draw animated overlays directly on screen. */
 /** What the enemy line means for the selected regiments: the ground it holds, move tiles where a ride ends, and the tile they are pinned on. */
 export interface EnemyLineView { control: Position[]; halts: Position[]; pinnedFrom: Position | null }
 
+/** Cache static terrain at device resolution; draw animated overlays directly on screen. */
 export function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, enemyLine: EnemyLineView | null = null): void {
   const dpr = rc.canvas.width / rc.width;
   const key = JSON.stringify([rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY,
@@ -146,6 +151,9 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
   rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
   if (enemyLine) renderEnemyLine(rc, state, enemyLine.control, flipped);
+  // From a pinned tile every move is a withdrawal: its arrow points along it, away from the enemy line.
+  const pinned = enemyLine?.pinnedFrom && cellXY(enemyLine.pinnedFrom, flipped);
+  const from = pinned && boardToScreen(rc, pinned.x + 0.5, pinned.y + 0.5);
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
       const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
@@ -159,9 +167,6 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
       if (!attack) {
         const center = boardToScreen(rc, x + 0.5, y + 0.5);
         const halt = enemyLine?.halts.some(p => p.col === pos.col && p.row === pos.row) ?? false;
-        // From a pinned tile every move is a withdrawal: the arrow points along it, away from the enemy line.
-        const from = enemyLine?.pinnedFrom && boardToScreen(rc, (flipped ? 2 - enemyLine.pinnedFrom.col : enemyLine.pinnedFrom.col) + 0.5,
-          (flipped ? enemyLine.pinnedFrom.row : 3 - enemyLine.pinnedFrom.row) + 0.5);
         drawMovePreviewIcon(ctx, center.x - rc.cellSize / 2, center.y - rc.cellSize / 2, rc.cellSize,
           from ? Math.atan2(center.y - from.y, center.x - from.x) + Math.PI / 2 : 0, halt);
       }

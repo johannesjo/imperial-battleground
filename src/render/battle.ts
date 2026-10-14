@@ -59,8 +59,9 @@ export function render(
   const control = selectedField.length ? enemyControl(state, state.currentPlayer) : [];
   const held = (pos: Position) => control.some(p => p.col === pos.col && p.row === pos.row);
   const canMove = (u: Unit) => !u.hasMoved && (!u.hasAttacked || feinting(state, u));
-  // A two-tile move ends where it enters the held ground. Native troops are never pinned, the rest are on held ground.
+  // A two-tile move ends where it enters held ground.
   const halts = selectedField.some(({ unit }) => canMove(unit) && (isFast(unit) || forcedMarch(state, unit))) ? validMoves.filter(held) : [];
+  // Regiments on held ground that could still move are pinned; native troops never are.
   const pinned = selectedField.filter(({ unit, pos }) => canMove(unit) && !isNative(unit) && held(pos)).map(({ pos }) => pos);
   const pinnedFrom = pinned.length && pinned.every(p => p.col === pinned[0]!.col && p.row === pinned[0]!.row) ? pinned[0]! : null;
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped,

@@ -37,13 +37,15 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     if (reserve) return `${unitName(u)}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
     const role = u.type === 'infantry' ? (u.square ? `In square: cavalry deal ${SQUARE_CAVALRY_COVER} less per rider, guns ${SQUARE_GUN_POWER} more per gun. Fire adjacent, or march off and break it.`
-      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy musketeers or cavalry. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : 6}, 2 tiles = 20, 3 tiles = 6 (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
+      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : 6}, 2 tiles = 20, 3 tiles = 6 (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
     return `${unitName(u)}: ${restriction ?? (u.hasMoved ? `Moved one tile: ready to ${u.type === 'warriors' ? 'strike' : 'charge'}. ` + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
   });
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
   if (!reserve) reasons.push(`Each figure has 40 health (Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
-  if (!reserve && units.some((u, i) => !isNative(u) && isEngaged(state, positions[i]!, u.owner))) reasons.push('Pinned by the enemy line: you can only withdraw, along the green arrows, to ground the enemy does not hold. You cannot slide along the line.');
-  else if (!reserve && units.some(u => !u.hasMoved && (!u.hasAttacked || feinting(state, u))) && enemyControl(state, units[0]!.owner).length) reasons.push('Enemy line: tiles beside enemy musketeers or cavalry (white chevrons point from them). A barred green arrow means a ride stops there; troops starting there are pinned.');
+  const mayMove = (u: Unit) => !u.hasMoved && (!u.hasAttacked || feinting(state, u));
+  const riding = units.some(u => mayMove(u) && (isFast(u) || forcedMarch(state, u)));
+  if (!reserve && units.some((u, i) => mayMove(u) && !isNative(u) && isEngaged(state, positions[i]!, u.owner))) reasons.push('Pinned by the enemy line: you can only move away, along the green arrows, to ground the enemy does not hold. You cannot slide along the line.');
+  else if (!reserve && units.some(mayMove) && enemyControl(state, units[0]!.owner).length) reasons.push(`Enemy line: tiles beside enemy troops other than guns (white chevrons point in from them).${riding ? ' A barred green arrow means the move stops there.' : ''}${units.every(isNative) ? '' : ' Troops starting there are pinned (native troops never are).'}`);
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
@@ -67,8 +69,8 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   // Command Cards in play on this regiment come first: they change what it may still do.
   const card = !reserve && first && units.length === 1 ? forcedMarch(state, first) && !first.hasMoved ? 'Forced March: may move two tiles. '
     : feinting(state, first) && first.hasAttacked ? 'Feint: may still move after attacking. ' : '' : '';
-  // Matches the Pinned tag on the board: the regiment can only withdraw from the enemy line.
-  const pinned = !reserve && first && units.length === 1 && !isNative(first) && !first.hasMoved && (!first.hasAttacked || feinting(state, first)) && isEngaged(state, positions[0]!, first.owner) ? 'Pinned: withdraw only. ' : '';
+  // Matches the Pinned tag on the board for one regiment: it can only move away from the enemy line.
+  const pinned = !reserve && first && units.length === 1 && !isNative(first) && mayMove(first) && isEngaged(state, positions[0]!, first.owner) ? 'Pinned: can only move away. ' : '';
   return { title, summary: pinned + card + summary, reasons: card ? [card.trim(), ...reasons] : reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
 
@@ -112,7 +114,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
 }
 
 export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position, target: Position): Feedback {
-  let reason = 'No legal route there. No regiment can pass through enemies, and riders stop at the enemy line: tiles beside enemy musketeers or cavalry.';
+  let reason = 'No legal route there. No regiment can pass through enemies, and riders stop at the enemy line: tiles beside enemy troops other than guns.';
   if (unit.hasMoved || (unit.hasAttacked && !feinting(state, unit))) reason = 'This regiment has already acted. It cannot move again this turn.';
   else if ((getSquare(state, target)?.units.length ?? 0) >= 3) reason = 'That tile is full: at most three regiments fit on a tile.';
   else if (unit.type === 'artillery' && target.row !== from.row) reason = 'Field guns can move only along their home row.';

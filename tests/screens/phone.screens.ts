@@ -81,6 +81,23 @@ test('solo battle with a regiment selected', async ({ page }) => {
   await expectBoardTargetClear(page, { type: 'grid', col: guns![0], row: guns![1], unitIndex: guns![2] });
 });
 
+test('pinned regiment and the enemy line', async ({ page }) => {
+  await startSoloBattle(page);
+  // Blue musketeers at B2 face Red musketeers at B3 and riders at C3 across open ground: held on two sides, pinned.
+  await page.evaluate(() => {
+    const s = (window as unknown as { __ibScreens: { state: () => any } }).__ibScreens.state();
+    const all = s.grid.flat().flatMap((sq: any) => sq.units);
+    const pick = (owner: number, type: string) => all.find((u: any) => u.owner === owner && u.type === type);
+    for (const sq of s.grid.flat()) { sq.units = []; sq.terrain = 'open'; }
+    for (const [owner, type, col, row] of [[1, 'infantry', 1, 1], [1, 'cavalry', 0, 0], [2, 'infantry', 1, 2], [2, 'cavalry', 2, 2]] as const)
+      s.grid[row][col].units.push({ ...pick(owner, type), id: `${type}-${owner}-${col}${row}`, hasMoved: false, hasAttacked: false });
+  });
+  await tapTile(page, 1, 1, 0);
+  await expectScreen(page, 'pinned-regiment');
+  await expectBoardTargetClear(page, { type: 'grid', col: 1, row: 0, unitIndex: -1 }); // the withdrawal to B1
+  await expectBoardTargetClear(page, { type: 'endTurn' });
+});
+
 test('attack forecast', async ({ page }) => {
   await startSoloBattle(page);
   const guns = await find(page, 1, 'artillery'), target = await find(page, 2, 'infantry');
