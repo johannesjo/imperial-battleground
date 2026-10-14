@@ -65,4 +65,21 @@ export function setupInput(
   }
 
   canvas.addEventListener('pointerdown', handlePointer);
+
+  // The canvas acts on pointerdown, so a tap can swap in another screen (menu, horde reward) while the finger
+  // is still down. The click the browser fires on release would then land on that new screen: swallow it.
+  let armed = false;
+  let swallowClickUntil = 0;
+  // A fresh tap elsewhere is a real click; the canvas re-arms on its own pointerdown, which runs after this.
+  document.addEventListener('pointerdown', () => { armed = false; swallowClickUntil = 0; }, true);
+  canvas.addEventListener('pointerdown', e => { if (e.button === 0) { armed = true; swallowClickUntil = Infinity; } });
+  const release = () => { if (armed) { armed = false; swallowClickUntil = performance.now() + 500; } };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+  document.addEventListener('click', event => {
+    if (performance.now() > swallowClickUntil) return;
+    swallowClickUntil = 0;
+    if (event.target === canvas) return;
+    event.stopPropagation(); event.preventDefault();
+  }, true);
 }
