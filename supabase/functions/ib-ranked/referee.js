@@ -442,14 +442,21 @@ function deckCard(seed, index) {
   }
   return deck[index % DECK_SIZE];
 }
-function hand(state) {
-  const cards = state.cards;
-  return cards ? Array.from({ length: HAND_SIZE }, (_, i) => deckCard(cards.seed, cards.drawn + i)) : [];
+function hand(state, player = state.currentPlayer) {
+  return state.cards?.hands[player] ?? [];
 }
 function nextTurnCards(cards, next) {
   if (!cards)
     return;
-  return { seed: cards.seed, drawn: cards.drawn + HAND_SIZE, ...cards.dugIn && cards.dugIn.player !== next ? { dugIn: cards.dugIn } : {} };
+  const ended = next === 1 ? 2 : 1;
+  const kept = cards.hands[ended].filter((_, slot) => slot !== cards.played?.slot);
+  const drawn = [...cards.hands[next], deckCard(cards.seed, cards.drawn)].slice(-HAND_SIZE);
+  return {
+    seed: cards.seed,
+    drawn: cards.drawn + 1,
+    hands: { ...cards.hands, [ended]: kept, [next]: drawn },
+    ...cards.dugIn && cards.dugIn.player !== next ? { dugIn: cards.dugIn } : {}
+  };
 }
 function afterAttackCards(cards) {
   if (cards?.volley === undefined)
@@ -486,9 +493,9 @@ function cardTargets(state, card) {
   }
 }
 function playCard(state, slot, target = {}) {
-  const card = hand(state)[slot];
+  const card = Number.isInteger(slot) ? hand(state)[slot] : undefined;
   const cards = state.cards;
-  if (!card || !cards || !Number.isInteger(slot))
+  if (!card || !cards)
     return state;
   const legal = cardTargets(state, card).some((t) => t.id === target.id && (t.at === undefined ? target.at === undefined : target.at?.col === t.at.col && target.at.row === t.at.row));
   if (!legal)
@@ -521,6 +528,8 @@ function cardsFingerprint(cards) {
     "cards",
     cards.seed,
     cards.drawn,
+    cards.hands[1].join(","),
+    cards.hands[2].join(","),
     p ? [p.slot, p.id ?? "", p.at ? [p.at.col, p.at.row] : []] : [],
     cards.march ?? "",
     cards.feint ?? "",
