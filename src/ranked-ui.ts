@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRank, profileSummary, rankedAvailable, rankProgress, rankedRequest, rankTitle, resultHeadline, signInRanked, timeAgo } from './ranked';
 import type { RankedAccount, RankedBattle, RankedLeaderboard, RankedProfile, RankedResult } from './ranked';
 import { SCENARIOS } from './types';
+import { battlesBadge } from './online-battles';
 
 type Child = Node | string;
 function el(tag: string, className: string | null, ...children: Child[]): HTMLElement {
@@ -117,12 +118,14 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
     generation++;
     profile = null;
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
-    showWaiting(0);
+    showWaiting([]);
   }
-  /** The menu card counts battles where this player is expected to act. */
-  function showWaiting(count: number) {
-    waitingBadge.hidden = !count;
-    waitingBadge.textContent = count ? `${count} awaiting you` : '';
+  /** The menu card shows whose move the player's battles wait on. */
+  function showWaiting(battles: readonly RankedBattle[]) {
+    const shown = battlesBadge(battles.map(battle => battle.state), 'Searching…');
+    waitingBadge.hidden = !shown;
+    waitingBadge.textContent = shown?.text ?? '';
+    waitingBadge.classList.toggle('your-turn', !!shown?.yourTurn);
   }
   const empty = (text: string) => el('li', 'ranked-empty', text);
   async function run(work: () => Promise<void>) {
@@ -138,8 +141,8 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
     profile = result.profile;
     known = true;
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
-    if (!profile) { showWaiting(0); return; }
-    showWaiting(result.matches.filter(battle => battle.state === 'your_turn').length);
+    if (!profile) { showWaiting([]); return; }
+    showWaiting(result.matches);
     if (!result.matches.length) list.append(empty('No battles in progress. Find a random opponent to start.'));
     for (const battle of result.matches) {
       list.append(battleItem(battle, () => { void run(async () => { dialog.close(); await onOpen(battle.id); }); }));
@@ -188,7 +191,7 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
       clear();
     });
   };
-  /** Quietly refresh the "awaiting you" count, e.g. when returning to the menu. Never prompts sign-in. */
+  /** Quietly refresh the menu badge, e.g. when returning to the menu. Never prompts sign-in. */
   async function check() {
     if (busy || button.hidden || !await rankedAvailable()) return;
     const started = generation;
@@ -196,7 +199,7 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
       const { data: { session } } = await getRankedClient().auth.getSession();
       if (!session) return;
       const result = await rankedRequest<RankedAccount>('me');
-      if (!busy && generation === started) showWaiting(result.profile ? result.matches.filter(battle => battle.state === 'your_turn').length : 0);
+      if (!busy && generation === started) showWaiting(result.profile ? result.matches : []);
     } catch { /* offline: keep the plain label */ }
   }
   controls();

@@ -47,3 +47,12 @@ export function myBattleLabel(battle: MyBattle): string {
   if (battle.state === 'your_turn') return !battle.deploying ? 'Your turn' : battle.sealed ? 'Your move · start battle' : 'Your move · deploy';
   return battle.deploying ? 'Opponent deploying' : 'Opponent’s turn';
 }
+
+/** The menu card's badge: gold while any battle awaits this player, muted while they only wait on others. */
+export function battlesBadge(states: readonly (string | undefined)[], inviteText = 'Invite open'): { text: string; yourTurn: boolean } | null {
+  const yours = states.filter(state => state === 'your_turn').length;
+  if (yours) return { text: yours === 1 ? 'Your turn!' : `Your turn! (${yours})`, yourTurn: true };
+  if (states.includes('their_turn')) return { text: 'Opponent’s turn', yourTurn: false };
+  if (states.includes('invite')) return { text: inviteText, yourTurn: false };
+  return null;
+}
