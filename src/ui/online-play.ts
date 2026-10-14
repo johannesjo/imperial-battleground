@@ -124,7 +124,8 @@ export function openSharedMatch(): boolean {
 
 /** Shows the invite and leave buttons only while they are the way forward. */
 export function syncOnlineButtons() {
-  inviteButton.hidden = online?.phase !== 'waiting';
+  // The host may seal before anyone joins, so the invite stays on offer until the guest arrives.
+  inviteButton.hidden = !online || !!online.match.guestPlayer || !['waiting', 'committed'].includes(online.phase);
   // While the opponent holds things up (not joined, or not revealed), there is no other way back to
   // the menu: reloading rejoins from the URL. In battle, Retreat concedes instead.
   // After our own turn the same wait can last hours: offer the way back to the menu there too.
@@ -180,7 +181,7 @@ function showInvite() {
     stopSearchButton.hidden = false;
     return;
   }
-  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Arrange your army meanwhile — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
+  showOnlineDialog('Invite your opponent', 'Send this link to a friend. They command Red; you command Blue and move first. Deploy and press Ready now if you like — both formations stay sealed until each side is ready.', matchShareUrl(online.id));
 }
 function exitOnline() {
   leaveOnline();
@@ -204,6 +205,7 @@ export function onlineWaitFeedback(): Feedback | null {
   const menu = online.match.ranked ? 'Ranked' : 'Multiplayer';
   if (online.error) return { title: 'Connection problem', summary: online.error, reasons: [online.error], tags: ['Online', 'Retrying'] };
   if (online.phase === 'connecting') return { title: 'Joining battle…', summary: 'Connecting to the battlefield.', reasons: [], tags: ['Online'] };
+  if (online.phase === 'committed' && !online.match.guestPlayer) return { title: 'Formation sealed', summary: `Waiting for your friend to join. Tap Invite link to resend it, or close the game and return from ${menu}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'committed') return { title: 'Formation sealed', summary: `Waiting for the ${enemy.toLowerCase()} to finish deploying. You can close the game and return from ${menu}.`, reasons: ['Both formations are revealed together, so neither side can react to the other.'], tags: ['Online', 'Waiting for opponent'] };
   if (online.phase === 'battle' && state.phase === 'playing' && state.currentPlayer !== online.seat) {
     return { title: `${enemy} · planning`, summary: `Your turn is done. Tap Back to menu and return from ${menu} later.`, reasons: [], tags: ['Online', 'Enemy turn'] };
@@ -294,7 +296,15 @@ export function leaveOnline() {
 function onSnapshot(snapshot: MatchSnapshot) {
   const session = online!;
   session.latest = snapshot;
+  const arrived = !session.match.guestPlayer && !!snapshot.match.guestPlayer;
   session.match = snapshot.match;
+  if (arrived) {
+    battleSound.cue('turn');
+    if (onlineDialog.open) onlineDialog.close();
+    // A host who sealed early stays committed: only the waiting note and invite button change.
+    if (!activeAnimation) computeSquarePreviews();
+    draw();
+  }
   void loadRankedView(session);
   nudgeIdleBot(session, snapshot);
   if (session.busy) return; // playOnlineTurns re-checks the latest snapshot when it finishes
@@ -408,14 +418,10 @@ async function syncDeployment(snapshot: MatchSnapshot) {
   const mine = snapshot.deployments.find(d => d.seat === session.seat);
   const theirs = snapshot.deployments.find(d => d.seat !== session.seat);
   const previous = session.phase;
-  if (!snapshot.match.guestPlayer) session.phase = 'waiting';
-  else if (!mine) { if (!session.sealing) session.phase = 'deploying'; }
-  else session.phase = 'committed';
+  // A casual host can seal before the guest joins: then the battle is committed while it still waits.
+  if (mine) session.phase = 'committed';
+  else if (!session.sealing) session.phase = snapshot.match.guestPlayer ? 'deploying' : 'waiting';
   if (previous === 'connecting' && session.phase === 'committed') showSealedFormation(session);
-  if (previous === 'waiting' && session.phase !== 'waiting') {
-    battleSound.cue('turn');
-    if (onlineDialog.open) onlineDialog.close();
-  }
   if (mine && theirs && !mine.formation && !session.revealing) {
     session.revealing = true;
     let revealed = false;
@@ -456,10 +462,9 @@ async function syncDeployment(snapshot: MatchSnapshot) {
 
 export async function sealFormation() {
   const session = online!;
-  if (!session.match.guestPlayer) {
-    setFeedback({ title: 'Waiting for your opponent', summary: session.match.matchmaking
-      ? 'Nobody has been paired with you yet. Press Ready once your opponent arrives.'
-      : 'Nobody has joined yet. Send the invite link, then press Ready once they arrive.', reasons: [], tags: ['Online'] }, 'pin');
+  // Ranked commitments go through the referee, which takes them only once both seats are filled.
+  if (session.match.ranked && !session.match.guestPlayer) {
+    setFeedback({ title: 'Waiting for your opponent', summary: 'Nobody has been paired with you yet. Press Ready once your opponent arrives.', reasons: [], tags: ['Online'] }, 'pin');
     showInvite(); return;
   }
   battleSound.cue('ready');
@@ -467,12 +472,14 @@ export async function sealFormation() {
   session.phase = 'committed';
   session.sealing = true;
   computeSquarePreviews(); draw();
-  let sealed = false, problem = 'Check your connection and press Ready again.';
+  // A server not yet updated for early sealing refuses it until the guest joins: say so rather than blame the connection.
+  let sealed = false, problem = session.match.guestPlayer ? 'Check your connection and press Ready again.'
+    : 'Check your connection, or press Ready again once your friend joins.';
   try { sealed = await commitDeployment(session.id, session.seat, extractFormation(state, session.seat), session.match.ranked); }
   catch (error) { if (error instanceof RankedError) problem = error.message; }
   session.sealing = false;
   if (!sealed) {
-    session.phase = 'deploying';
+    session.phase = session.match.guestPlayer ? 'deploying' : 'waiting';
     computeSquarePreviews();
     setFeedback({ title: 'Could not seal your formation', summary: problem, reasons: [], tags: ['Online'] }, 'pin');
     draw();
