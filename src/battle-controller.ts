@@ -24,7 +24,7 @@ import { hordeMarshal } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
 import { passEnemyTurn } from './tutorial';
-import { battleReplay, loadBattleSave, writeBattleSave } from './battle-save';
+import { battleReplay, battleSaveSummary, loadBattleSave, writeBattleSave } from './battle-save';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
 import { battleHaptics, battleSound, choosingMap, onlineMode, opponent, setChoosingMap, setOpponent, setPlayMode, settings, solo } from './ui/menus';
@@ -81,19 +81,28 @@ let announcedWinner: 1 | 2 | null = null;
 let savedMode: 'solo' | 'local' | null = null;
 let savedState: GameState | null = null;
 
+/** Selecting regiments copies the state without changing the battle: nothing new to save. */
+function sameBattle(a: GameState, b: GameState | null): boolean {
+  return !!b && a.grid === b.grid && a.phase === b.phase && a.cards === b.cards && a.currentPlayer === b.currentPlayer && a.actionPoints === b.actionPoints;
+}
+
 /** Keeps the saved battle in step with the board: written after each order, dropped once the battle is decided. */
 export function persistBattle() {
-  // Selecting regiments copies the state without changing the battle: nothing new to save.
-  const same = savedState && state.grid === savedState.grid && state.phase === savedState.phase && state.cards === savedState.cards
-    && state.currentPlayer === savedState.currentPlayer && state.actionPoints === savedState.actionPoints;
-  if (!savedMode || same) return;
+  if (!savedMode || sameBattle(state, savedState)) return;
   savedState = state;
   // A battle that can no longer be recorded cannot be resumed either: drop it rather than keep a stale position.
   if (state.phase === 'game-over' || recordingFailed) { writeBattleSave(null); savedMode = null; return; }
-  const replay = battleReplay(recording.export(), state);
+  const recorded = recording.export();
+  const replay = battleReplay(recorded, state);
   if (!replay) return;
   writeBattleSave({ version: 1, mode: savedMode, difficulty: opponent, turn: state.turnNumber, replay,
-    strongest: strongestAssault, bestBlue: bestBlueAssault });
+    ...!recorded && state.phase === 'handoff' ? { handoff: true } : {}, strongest: strongestAssault, bestBlue: bestBlueAssault });
+}
+
+/** Whether leaving now keeps the battle to resume: a saved Solo or Pass & Play battle past deployment. */
+export function battleResumable(): boolean {
+  return savedMode !== null && sameBattle(state, savedState) && !['deployment', 'deployment-handoff'].includes(state.phase)
+    && battleSaveSummary() !== null;
 }
 
 /** Picks the saved Solo or Pass & Play battle back up where it was left; false if it can no longer be read. */
@@ -353,10 +362,13 @@ export function cyclePlaybackSpeed(): number {
 }
 
 // --- Starting and leaving battles ---
-export function startBattle(next: GameState) {
+/** `save`: a Solo or Pass & Play battle, kept on the device as it is played. Its first save replaces any older one;
+ *  until then (during deployment) the older battle can still be resumed. */
+export function startBattle(next: GameState, save = false) {
   resetWave();
   setChoosingMap(false); dropTutorial();
   openBattle(next, true);
+  if (save) savedMode = solo ? 'solo' : 'local';
   if (solo) {
     state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
     state = { ...state, phase: 'deployment' };
@@ -494,9 +506,7 @@ export function handleAction(action: GameAction) {
         clearHordeRun(); dropCampaign();
         // Local battles vary the ground; online battles keep the classic field both sides verify.
         const ground = withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true }));
-        startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground);
-        // A new battle replaces any saved one.
-        writeBattleSave(null); savedMode = solo ? 'solo' : 'local';
+        startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground, true);
       }
     }
     draw();

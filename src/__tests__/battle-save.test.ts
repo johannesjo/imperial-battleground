@@ -57,6 +57,33 @@ describe('saved battles', () => {
     expect(battleSaveSummary(storage)).toEqual({ mode: 'solo', difficulty: 'marshal', turn: 1 });
   });
 
+  test('Pass & Play saved on its first handoff resumes on the handoff screen', () => {
+    const handoff: GameState = { ...opening, phase: 'handoff' };
+    const replay = battleReplay(null, handoff)!;
+    const storage = memory();
+    writeBattleSave({ version: 1, mode: 'local', difficulty: 'veteran', turn: 1, replay, handoff: true, strongest: null, bestBlue: null }, storage);
+    const resumed = loadBattleSave(storage)!;
+    expect(resumed.frames).toHaveLength(1);
+    expect(resumed.frames[0]!.phase).toBe('handoff');
+    expect(stateFingerprint(confirmHandoff(resumed.frames[0]!))).toBe(stateFingerprint(opening));
+  });
+
+  test('a save from other rules shows no Resume card', () => {
+    const storage = memory();
+    const good = save(opening, new BattleRecording());
+    storage.setItem('ib-battle-save', JSON.stringify({ ...good, replay: { ...good.replay, rules: good.replay.rules + 1 } }));
+    expect(battleSaveSummary(storage)).toBeNull();
+    expect(loadBattleSave(storage)).toBeNull();
+  });
+
+  test('a save that cannot be written does not leave an older one behind', () => {
+    const storage = memory();
+    writeBattleSave(save(opening, new BattleRecording()), storage);
+    const full = { ...storage, setItem: () => { throw new Error('QuotaExceededError'); } };
+    expect(writeBattleSave(save(opening, new BattleRecording()), full)).toBe(false);
+    expect(storage.items.size).toBe(0);
+  });
+
   test('nothing to save during deployment', () => {
     expect(battleReplay(null, { ...opening, phase: 'deployment' })).toBeNull();
   });

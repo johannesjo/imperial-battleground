@@ -3,7 +3,7 @@
 // instead of closing the app. Only the Android app with the App plugin sends it; elsewhere this does nothing.
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { activeAnimation, cancelOrders, computerRunning, handleAction, plannedMove, plannedTarget, returnToMenu, selectedUnitIds, skipAnimation, state } from '../battle-controller';
+import { activeAnimation, battleResumable, cancelOrders, computerRunning, handleAction, plannedMove, plannedTarget, returnToMenu, selectedUnitIds, skipAnimation, state } from '../battle-controller';
 import { choosingMap } from './menus';
 import { closeCommands, closeOptions, optionsOpen } from './command-panel';
 import { exitTutorial, tutorial } from './tutorial-coach';
@@ -45,8 +45,7 @@ function goBack() {
   if ((horde || campaign) && shown(button('horde-pause'))) { button('horde-pause').click(); return; }
   if (online) { leaveOnlineBattle(); return; }
   // Solo and Pass & Play battles are saved as they are played (deployment aside) and can be resumed from the menu.
-  const saved = state.phase !== 'deployment' && state.phase !== 'deployment-handoff';
-  if (window.confirm(saved ? 'Leave this battle? You can resume it from the menu.' : 'Leave this battle? Your deployment will be lost.')) { returnToMenu(); draw(); }
+  if (window.confirm(battleResumable() ? 'Leave this battle? You can resume it from the menu.' : 'Leave this battle? It will be lost.')) { returnToMenu(); draw(); }
 }
 
 export function setupBackButton() {

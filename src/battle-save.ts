@@ -15,6 +15,8 @@ export interface BattleSave {
   /** Shown on the menu's Resume card only; the battle itself comes from the replay. */
   readonly turn: number;
   readonly replay: BattleReplay;
+  /** Saved on the "tap to begin your turn" screen before any order: the replay holds the turn that follows it. */
+  readonly handoff?: boolean;
   readonly strongest: AssaultHighlight | null;
   readonly bestBlue: AssaultHighlight | null;
 }
@@ -39,14 +41,18 @@ function highlight(v: unknown): boolean {
 function header(value: unknown): value is BattleSave {
   return object(value) && value.version === 1 && (value.mode === 'solo' || value.mode === 'local')
     && DIFFICULTIES.includes(value.difficulty as AIDifficulty) && integer(value.turn, 1, 10000)
-    && highlight(value.strongest) && highlight(value.bestBlue) && object(value.replay);
+    && (value.handoff === undefined || typeof value.handoff === 'boolean')
+    && highlight(value.strongest) && highlight(value.bestBlue) && object(value.replay)
+    // A save from other rules cannot be replayed: no Resume card for it.
+    && value.replay.rules === RULES_VERSION;
 }
 
-/** The replay to save for `state`: the recorded one, or a fresh one when nothing has been ordered yet. */
+/** The replay to save for `state`: the recorded one, or a fresh one when nothing has been ordered yet. Pass & Play
+ *  reaches its first handoff before any order; that is saved as the turn it leads to (see BattleSave.handoff). */
 export function battleReplay(recorded: BattleReplay | null, state: GameState): BattleReplay | null {
   if (recorded) return recorded;
-  if (state.phase !== 'playing') return null;
-  const initial = structuredClone({ ...state, selectedSquare: null, combatLog: [] });
+  if (state.phase !== 'playing' && state.phase !== 'handoff') return null;
+  const initial = structuredClone({ ...state, phase: 'playing' as const, selectedSquare: null, combatLog: [] });
   return { version: 2, rules: RULES_VERSION, initial, commands: [], final: stateFingerprint(initial) };
 }
 
@@ -66,6 +72,8 @@ export function loadBattleSave(storage?: StorageAccess): ResumedBattle | null {
     const frames = replayBattle(value.replay);
     const last = frames.at(-1)!;
     if (last.phase !== 'playing' && last.phase !== 'handoff') return null;
+    // Back to the handoff screen it was saved on; tapping it begins the turn exactly as before.
+    if (value.handoff && frames.length === 1) frames[0] = { ...last, phase: 'handoff' };
     // No regiment joins mid-battle, so the opening line-up holds every id in use.
     const opening = frames[0]!;
     reserveUnitIds([...opening.grid.flat().flatMap(sq => sq.units), ...opening.p1Reserve, ...opening.p2Reserve]);
@@ -80,5 +88,9 @@ export function writeBattleSave(save: BattleSave | null, storage?: StorageAccess
     if (save) target.setItem(KEY, JSON.stringify(save));
     else target.removeItem(KEY);
     return true;
-  } catch { return false; }
+  } catch {
+    // Storage full: an older position must not stay behind to be resumed in place of this one.
+    try { (storage ?? localStorage).removeItem(KEY); } catch { /* nothing more to do */ }
+    return false;
+  }
 }
