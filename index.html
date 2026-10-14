@@ -456,6 +456,14 @@
     #back-to-modes, #my-battles-open { min-height: 40px; }
     #map-menu:not([data-mode="online"]) #my-battles-open { display: none; }
     #mode-hint { font-size: 12px; color: #cbd0be; }
+    #map-menu:not([data-mode="online"]) #online-name { display: none; }
+    .player-name { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #aeb7a6; }
+    .player-name input { min-width: 0; width: min(210px, 56vw); min-height: 40px; padding: 0 10px; font: inherit; font-size: 15px; color: #f3e8c8;
+      background: #0b1311; border: 1px solid #c9b17a66; border-radius: 6px; }
+    .player-name input::placeholder { color: #8e9786; }
+    .player-name input:focus-visible { outline: 2px solid #f0d79d; outline-offset: 1px; }
+    #battles-dialog .player-name { margin: 2px 0 12px; }
+    #battles-dialog .player-name input { flex: 1; width: auto; }
     body.choosing { overflow-y: auto; }
     body.choosing #stage { min-height: 440px; }
     @media (min-width: 900px) and (min-height: 600px) {
@@ -591,6 +599,7 @@
     .ranked-main { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .ranked-main small { color: #aeb7a6; font-size: 12px; }
     .ranked-side { font-weight: bold; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .player-avatar { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid #c9b17a80; background: #0c1412; }
     .ranked-empty { color: #aeb7a6; font-size: 13px; padding: 12px; text-align: center; border: 1px dashed #b7bd9130; border-radius: 6px; }
     :is(#ranked-dialog, #battles-dialog) button.ranked-row { width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; }
     :is(#ranked-dialog, #battles-dialog) button.ranked-row .ranked-side { font-size: 12px; color: #c9b98e; }
@@ -635,8 +644,11 @@
       .ranked-medal b { font-size: 18px; }
     }
     @media (prefers-reduced-motion: reduce) { #ranked-rules summary::before { transition: none; } }
-    #ranked-match-note { font-size: 12px; color: #eed6a1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-    @media (min-width: 900px) and (min-height: 600px) { #ranked-match-note { white-space: normal; overflow-wrap: anywhere; } }
+    #ranked-match-note { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #eed6a1; min-width: 0; }
+    #ranked-match-note[hidden], #opponent-avatar[hidden] { display: none; }
+    #match-note-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    #opponent-avatar { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; border: 1px solid #c9b17a80; background: #0c1412; }
+    @media (min-width: 900px) and (min-height: 600px) { #match-note-text { white-space: normal; overflow-wrap: anywhere; } #opponent-avatar { width: 28px; height: 28px; } }
     #ranked-match-note.ranked-win { color: #b9e3a0; font-weight: bold; }
     #ranked-match-note.ranked-loss { color: #f0a58f; font-weight: bold; }
     #tutorial-coach { position: fixed; z-index: 3; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; overflow: hidden;
@@ -835,6 +847,7 @@
     <button id="back-to-modes">← Game modes</button>
     <button id="my-battles-open" hidden>Your battles</button>
     <p id="mode-hint" role="status"></p>
+    <label id="online-name" class="player-name"><span>Your name</span><input type="text" maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done" spellcheck="false"></label>
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
       <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button>
     </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
@@ -842,7 +855,7 @@
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
-    <p id="ranked-match-note" hidden>Ranked · Wins and losses affect Elo</p>
+    <p id="ranked-match-note" hidden><img id="opponent-avatar" alt="" referrerpolicy="no-referrer" decoding="async" hidden><span id="match-note-text">Ranked · Wins and losses affect Elo</span></p>
     <p id="army-overview"></p>
     <div id="battle-note">
       <strong id="command-title">Choose a battle</strong>
@@ -1030,6 +1043,7 @@
     <div class="ranked-body">
       <p id="battles-status" role="status"></p>
       <ul id="my-battles" aria-label="Battles in progress"></ul>
+      <label class="player-name"><span>Your name</span><input type="text" maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done" spellcheck="false"></label>
       <button id="battles-new" class="ranked-primary">New battle · invite a friend</button>
       <p class="ranked-note">Saved for this device. A battle left idle for 14 days ends without a winner.</p>
     </div>

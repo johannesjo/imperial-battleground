@@ -11,7 +11,7 @@ const db = createClient(required('SUPABASE_URL'), required('SUPABASE_SERVICE_ROL
 });
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-const profileFields = 'display_name,rating,games,wins,losses';
+const profileFields = 'display_name,avatar_url,rating,games,wins,losses';
 const publicProfile = (p: Record<string, unknown> | null) => p && Object.fromEntries(profileFields.split(',').map(k => [k, p[k]]));
 class RequestError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -43,7 +43,10 @@ async function verifyProfile(code: unknown) {
   const player = await google('https://games.googleapis.com/games/v1/players/me', { headers });
   if (typeof verified.player_id !== 'string' || player.playerId !== verified.player_id
       || typeof player.displayName !== 'string' || !player.displayName.trim()) throw new Error('Play Games player verification failed');
-  return { id: verified.player_id, name: player.displayName.trim().slice(0, 100) };
+  // Only Google-hosted pictures (see ib_valid_avatar in migration 0012); anything else is left out.
+  const avatar = typeof player.avatarImageUrl === 'string' && player.avatarImageUrl.length <= 600
+    && /^https:\/\/lh[0-9]+\.(googleusercontent|ggpht)\.com\/[^\s"'<>\\]+$/.test(player.avatarImageUrl) ? player.avatarImageUrl : null;
+  return { id: verified.player_id, name: player.displayName.trim().slice(0, 100), avatar };
 }
 // Matches keep the RULES_VERSION they were set up under in initial_state.rules (absent: 1). Clients
 // send theirs; moves from another version would desync, so they must reload or update.
@@ -141,7 +144,10 @@ Deno.serve(async req => {
     if (['create', 'matchmake', 'join', 'commit', 'reveal', 'turn'].includes(body.action) && (body.rules ?? 1) !== RULES_VERSION) throw new RequestError(UPDATE_APP, 426);
     if (body.action === 'profile') {
       const pgs = await verifyProfile(body.serverAuthCode);
-      const p = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
+      let p: Record<string, unknown> | null = await checked(db.rpc('ib_ranked_profile', { actor: uid, pgs_id: pgs.id, pgs_name: pgs.name }));
+      // The picture is a nicety: a database without migration 0012 still signs the player in.
+      try { p = await checked(db.from('ib_ranked_profiles').update({ avatar_url: pgs.avatar }).eq('player', uid).select().maybeSingle()) ?? p; }
+      catch (error) { console.error('Saving the Play Games avatar failed', error); }
       return response({ profile: publicProfile(p) });
     }
     if (body.action === 'me') {

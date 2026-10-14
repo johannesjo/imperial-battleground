@@ -10,6 +10,19 @@ import { barSpan, battleButtons } from './layout';
 
 // --- Status Bar ---
 
+/** An online opponent's name, and picture once it has loaded, shown on their army's status bar in place of "RED ARMY". */
+export interface ArmyBadge { name: string; picture: HTMLImageElement | null }
+let armyBadges: Partial<Record<Player, ArmyBadge>> = {};
+export function setArmyBadges(badges: Partial<Record<Player, ArmyBadge>>): void { armyBadges = badges; }
+
+/** `text` cut with an ellipsis to fit `max` pixels in the current font. */
+function fitText(ctx: CanvasRenderingContext2D, text: string, max: number): string {
+  if (ctx.measureText(text).width <= max) return text;
+  const chars = [...text];
+  while (chars.length > 1 && ctx.measureText(`${chars.join('')}…`).width > max) chars.pop();
+  return `${chars.join('').trimEnd()}…`;
+}
+
 export function renderStatusBar(rc: RenderContext, state: GameState, player: Player, y: number, _flipped: boolean): void {
   const { ctx, width } = rc;
   const current = state.currentPlayer === player;
@@ -19,12 +32,30 @@ export function renderStatusBar(rc: RenderContext, state: GameState, player: Pla
   bar.addColorStop(0, '#101b19'); bar.addColorStop(0.5, current ? '#2d382a' : '#1d2822'); bar.addColorStop(1, '#101b19');
   ctx.fillStyle = bar; ctx.fillRect(0, y, width, rc.statusBarHeight);
   ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
-  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, y + rc.statusBarHeight / 2 - 6, 5, 12);
-  ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(player === 1 ? 'BLUE ARMY' : 'RED ARMY', left + 13, y + rc.statusBarHeight / 2);
+  const mid = y + rc.statusBarHeight / 2;
+  ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, mid - 6, 5, 12);
+  const status = state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK ORDER${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`;
+  ctx.textBaseline = 'middle';
+  ctx.font = monoFont(11);
+  const statusWidth = ctx.measureText(status).width;
+  const badge = armyBadges[player];
+  let labelX = left + 13;
+  const picture = badge?.picture;
+  if (picture?.complete && picture.naturalWidth) {
+    const size = rc.statusBarHeight - 8, cx = labelX + size / 2;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, mid, size / 2, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(picture, labelX, mid - size / 2, size, size);
+    ctx.restore();
+    ctx.strokeStyle = '#c9b17a99'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, mid, size / 2, 0, Math.PI * 2); ctx.stroke();
+    labelX += size + 6;
+  }
+  ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'left';
+  ctx.fillText(badge ? fitText(ctx, badge.name, right - statusWidth - 12 - labelX) : player === 1 ? 'BLUE ARMY' : 'RED ARMY', labelX, mid);
   ctx.textAlign = 'right'; ctx.fillStyle = current ? '#f3d392' : '#9da591';
   ctx.font = monoFont(11);
-  ctx.fillText(state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK ORDER${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`, right, y + rc.statusBarHeight / 2);
+  ctx.fillText(status, right, mid);
 }
 
 // --- Forecast labels ---
