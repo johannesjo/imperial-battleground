@@ -44,7 +44,9 @@ function goBack() {
   // Horde and campaign battles save and leave, as their Save & exit button does.
   if ((horde || campaign) && shown(button('horde-pause'))) { button('horde-pause').click(); return; }
   if (online) { leaveOnlineBattle(); return; }
-  if (window.confirm('Leave this battle? It will be lost.')) { returnToMenu(); draw(); }
+  // Solo and Pass & Play battles are saved as they are played (deployment aside) and can be resumed from the menu.
+  const saved = state.phase !== 'deployment' && state.phase !== 'deployment-handoff';
+  if (window.confirm(saved ? 'Leave this battle? You can resume it from the menu.' : 'Leave this battle? Your deployment will be lost.')) { returnToMenu(); draw(); }
 }
 
 export function setupBackButton() {

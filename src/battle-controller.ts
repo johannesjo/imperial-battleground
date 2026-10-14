@@ -24,9 +24,10 @@ import { hordeMarshal } from './horde';
 import { randomTerrain, withTerrain } from './terrain';
 import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
 import { passEnemyTurn } from './tutorial';
+import { battleReplay, loadBattleSave, writeBattleSave } from './battle-save';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
-import { battleSound, choosingMap, onlineMode, opponent, setChoosingMap, settings, solo } from './ui/menus';
+import { battleHaptics, battleSound, choosingMap, onlineMode, opponent, setChoosingMap, setOpponent, setPlayMode, settings, solo } from './ui/menus';
 import { closeCommands, closeOptions, setFeedback } from './ui/command-panel';
 import { campOpen, clearHordeRun, dailyDay, horde, hordeConceded, resetWave } from './ui/horde-camp';
 import { campaign, campaignMapOpen, dropCampaign } from './ui/campaign-map';
@@ -76,6 +77,45 @@ function recordedHandoff(before: GameState) {
 }
 export let squarePreviews = new Map<string, SquarePreview>();
 let announcedWinner: 1 | 2 | null = null;
+/** A Solo or Pass & Play battle started from the map menu, kept on the device as it is played. */
+let savedMode: 'solo' | 'local' | null = null;
+let savedState: GameState | null = null;
+
+/** Keeps the saved battle in step with the board: written after each order, dropped once the battle is decided. */
+export function persistBattle() {
+  // Selecting regiments copies the state without changing the battle: nothing new to save.
+  const same = savedState && state.grid === savedState.grid && state.phase === savedState.phase && state.cards === savedState.cards
+    && state.currentPlayer === savedState.currentPlayer && state.actionPoints === savedState.actionPoints;
+  if (!savedMode || same) return;
+  savedState = state;
+  // A battle that can no longer be recorded cannot be resumed either: drop it rather than keep a stale position.
+  if (state.phase === 'game-over' || recordingFailed) { writeBattleSave(null); savedMode = null; return; }
+  const replay = battleReplay(recording.export(), state);
+  if (!replay) return;
+  writeBattleSave({ version: 1, mode: savedMode, difficulty: opponent, turn: state.turnNumber, replay,
+    strongest: strongestAssault, bestBlue: bestBlueAssault });
+}
+
+/** Picks the saved Solo or Pass & Play battle back up where it was left; false if it can no longer be read. */
+export function resumeBattle(): boolean {
+  const resumed = loadBattleSave();
+  if (!resumed) { writeBattleSave(null); return false; }
+  const { save, frames } = resumed;
+  setPlayMode(save.mode); setOpponent(save.difficulty);
+  resetWave(); setChoosingMap(false); dropTutorial(); clearHordeRun(); dropCampaign();
+  openBattle(frames.at(-1)!, true);
+  recording.restore(save.replay, frames);
+  strongestAssault = save.strongest; bestBlueAssault = save.bestBlue;
+  savedMode = save.mode; savedState = state;
+  settleOpening();
+  // The casualty report counts from the line-up the battle opened with.
+  openingState = frames[0]!;
+  if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
+  return true;
+}
+
+/** An order that cannot be given: a dull click, and a light tap on phones. */
+function refuse() { battleSound.cue('invalid'); battleHaptics.buzz('invalid'); }
 
 /** Replaces the battle state outright, e.g. with an online result or a revealed formation. */
 export function setState(next: GameState) { state = next; }
@@ -270,7 +310,7 @@ export function chooseCard(slot: number) {
   if (cardSlot === slot) { clearSelection(); computeSquarePreviews(); draw(); return; }
   const reason = state.cards.played?.slot === slot ? 'Played this turn. One card per turn.' : cardUnavailable(state, card);
   if (reason) {
-    battleSound.cue('invalid');
+    refuse();
     setFeedback({ title: `${CARDS[card].name} · ${state.cards.played?.slot === slot ? 'played' : 'not now'}`, summary: reason, reasons: [CARDS[card].text], tags: ['Command card'] }, 'pin');
     draw(); return;
   }
@@ -330,7 +370,7 @@ export function startDrill(next: GameState) {
 }
 function openBattle(next: GameState, record: boolean) {
   recording.reset(); recordingFailed = !record; strongestAssault = null; bestBlueAssault = null; queuedCharge = null;
-  announcedWinner = null;
+  announcedWinner = null; savedMode = null;
   battleSound.cue('ready');
   state = next;
 }
@@ -346,7 +386,8 @@ function settleOpening() {
 }
 /** Back to the main menu: the battle on screen is dropped. */
 export function returnToMenu() {
-  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null;
+  // The saved battle stays on the device, ready to resume from the menu.
+  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null; savedMode = null;
   clearSelection();
   closeCommands(); closeOptions();
 }
@@ -394,6 +435,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
   animationPhase = '';
   clearSelection();
   battleSound.battle(activeAnimation, isFlipped());
+  if (attack) battleHaptics.buzz(attack.unitDamage.some(u => u.destroyed) ? 'destroyed' : 'hit', activeAnimation.duration * IMPACT_TIME / 1000);
   finishAction();
   recordTransition(before, state, attack);
   if (online && !remote && state.phase === 'game-over') sendOnlineTurn();
@@ -403,6 +445,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
 export function handOverTurn() {
   state = recordedHandoff(recordedEndTurn(state));
   battleSound.cue('turn');
+  if (state.phase === 'playing') battleHaptics.buzz('turn');
 }
 async function runComputer() {
   computerRunning = true;
@@ -452,6 +495,8 @@ export function handleAction(action: GameAction) {
         // Local battles vary the ground; online battles keep the classic field both sides verify.
         const ground = withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true }));
         startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground);
+        // A new battle replaces any saved one.
+        writeBattleSave(null); savedMode = solo ? 'solo' : 'local';
       }
     }
     draw();
@@ -485,12 +530,12 @@ export function handleAction(action: GameAction) {
   if (state.phase === 'deployment') {
     if (action.type === 'endTurn') {
       if (!canReadyDeployment(state)) {
-        battleSound.cue('invalid');
+        refuse();
         setFeedback({ title: 'Place at least one regiment', summary: 'Choose troops from reserve or use Quick formation before pressing Ready.', reasons: [], tags: ['Deployment incomplete'] }, 'pin');
         draw(); return;
       }
       const hold = tutorialHold();
-      if (hold) { battleSound.cue('invalid'); setFeedback(heldBack(hold), 'pin'); draw(); return; }
+      if (hold) { refuse(); setFeedback(heldBack(hold), 'pin'); draw(); return; }
       if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
@@ -739,7 +784,7 @@ export function handleAction(action: GameAction) {
   if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack);
   else if (state.phase === 'playing') finishAction();
   if (!computerRunning && !activeAnimation) computeSquarePreviews();
-  if (feedbackOverride) { battleSound.cue('invalid'); setFeedback(feedbackOverride, 'pin'); }
+  if (feedbackOverride) { refuse(); setFeedback(feedbackOverride, 'pin'); }
   draw();
   if (needsAnimation()) startAnimLoop();
 }
@@ -788,6 +833,7 @@ export function skipAnimation(): boolean {
   if (!settings.quickBattles || !activeAnimation) return false;
   activeAnimation.startedAt = performance.now() - activeAnimation.duration;
   battleSound.stop();
+  battleHaptics.cancel();
   // Stopping the sound also cancels a pending victory or defeat cue; the next draw announces it again.
   announcedWinner = null;
   return true;
@@ -797,8 +843,11 @@ export function announceResult() {
   if (state.phase === 'game-over' && state.winner && !announcedWinner) {
     announcedWinner = state.winner;
     const local = localArmy();
-    battleSound.cue(local && state.winner !== local ? 'defeat' : 'victory',
-      activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0);
+    const delay = activeAnimation ? Math.max(0, (activeAnimation.startedAt + activeAnimation.duration - performance.now()) / 1000) : 0;
+    const defeat = !!local && state.winner !== local;
+    battleSound.cue(defeat ? 'defeat' : 'victory', delay);
+    // Drills and puzzles end often and quickly: keep the phone still for those.
+    if (!tutorial) battleHaptics.buzz(defeat ? 'defeat' : 'victory', delay);
   }
 }
 /** Names each phase of a running attack or move in the command panel as it plays. */
