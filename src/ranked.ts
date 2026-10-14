@@ -15,6 +15,8 @@ export function getRankedClient(): SupabaseClient {
 }
 export interface RankedProfile {
   display_name: string; rating: number; games: number; wins: number; losses: number;
+  /** The Play Games profile picture, when the player has one. */
+  avatar_url?: string | null;
   peak_rating?: number;
   /** Fewer than ten rated games: ratings move faster (K=40 instead of 32). */
   provisional?: boolean;

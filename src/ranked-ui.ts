@@ -3,6 +3,7 @@ import { battleStateLabel, FORMER_OPPONENT, formatDelta, getRankedClient, nextRa
 import type { RankedAccount, RankedBattle, RankedLeaderboard, RankedProfile, RankedResult } from './ranked';
 import { SCENARIOS } from './types';
 import { battlesBadge } from './online-battles';
+import { rememberRankedIdentity, validAvatar } from './player-identity';
 
 type Child = Node | string;
 function el(tag: string, className: string | null, ...children: Child[]): HTMLElement {
@@ -15,6 +16,14 @@ function el(tag: string, className: string | null, ...children: Child[]): HTMLEl
 const name = (text: string) => el('bdi', null, text);
 const mapName = (scenario: number | null) => scenario === null ? null : SCENARIOS[scenario]?.name ?? 'Battle';
 
+/** A Play Games profile picture, or nothing when there is none or it fails to load. */
+function avatarImage(url: string | null | undefined): HTMLElement[] {
+  if (!validAvatar(url)) return [];
+  const picture = Object.assign(document.createElement('img'), { className: 'player-avatar', alt: '', src: url, referrerPolicy: 'no-referrer', decoding: 'async' });
+  picture.onerror = () => picture.remove();
+  return [picture];
+}
+
 export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElement {
   const opponent = battle.opponent;
   // An older backend sends no state or opponent: show only what it knows.
@@ -24,7 +33,7 @@ export function battleItem(battle: RankedBattle, onOpen: () => void): HTMLElemen
   const details = [mapName(battle.scenario), playing && !battle.deploying && battle.turn_count !== undefined ? `turn ${battle.turn_count + 1}` : null, opponent ? battle.id : null]
     .filter(Boolean).join(' · ');
   const button = el('button', battle.state === 'your_turn' ? 'ranked-row ranked-your-turn' : 'ranked-row',
-    el('span', 'ranked-main', el('strong', null, battleStateLabel(battle)), el('small', null, ...who), el('small', null, details)),
+    ...avatarImage(opponent?.avatar_url), el('span', 'ranked-main', el('strong', null, battleStateLabel(battle)), el('small', null, ...who), el('small', null, details)),
     el('span', 'ranked-side', battle.state === 'your_turn' ? 'Play' : 'Open'));
   const whoText = who.map(part => typeof part === 'string' ? part : part.textContent).join('');
   button.setAttribute('aria-label', [battleStateLabel(battle), whoText, details].filter(Boolean).join('. '));
@@ -117,6 +126,7 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
     known = true;
     generation++;
     profile = null;
+    rememberRankedIdentity(null);
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     showWaiting([]);
   }
@@ -140,6 +150,8 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
     const result = await rankedRequest<RankedAccount>('me');
     profile = result.profile;
     known = true;
+    // Casual battles show the same name and picture (see player-identity.ts).
+    rememberRankedIdentity(profile);
     list.replaceChildren(); history.replaceChildren(); board.replaceChildren();
     if (!profile) { showWaiting([]); return; }
     showWaiting(result.matches);
@@ -199,7 +211,7 @@ export function setupRankedMenu(onOpen: (id: string) => Promise<void>, onMatchma
       const { data: { session } } = await getRankedClient().auth.getSession();
       if (!session) return;
       const result = await rankedRequest<RankedAccount>('me');
-      if (!busy && generation === started) showWaiting(result.profile ? result.matches : []);
+      if (!busy && generation === started) { rememberRankedIdentity(result.profile); showWaiting(result.profile ? result.matches : []); }
     } catch { /* offline: keep the plain label */ }
   }
   controls();

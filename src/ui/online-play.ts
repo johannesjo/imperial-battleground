@@ -10,10 +10,12 @@ import { SCENARIOS } from '../types';
 import { matchIdFromUrl, matchShareUrl, setMatchInUrl } from '../online';
 import { applyTurn, battleStart, extractFormation, isFairInitialState, placeFormation, reconstructBattle, resignStatus, statusWinner, turnCommands, verifyFormation, winnerStatus } from '../online-core';
 import type { MatchStatus, TurnRecord } from '../online-core';
-import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattleEnded, openMatch, revealDeployment, storedFormation, submitTurn, watchMatch } from '../online-match';
+import { commitDeployment, createMatch, finishMatch, forgetFormation, markBattleEnded, openMatch, revealDeployment, shareIdentity, storedFormation, submitTurn, watchMatch } from '../online-match';
 import type { MatchRecord, MatchSnapshot } from '../online-match';
 import { setupRankedMenu } from '../ranked-ui';
 import { setupMyBattles } from './my-battles';
+import { casualBattleNote } from '../online-battles';
+import { validAvatar } from '../player-identity';
 import { rankedBattleNote, RankedError, rankedRequest } from '../ranked';
 import type { RankedBattleView } from '../ranked';
 import { emptyRankedView, loadRankedView as loadRankedViewState, rankedViewSettled } from '../ranked-view';
@@ -24,6 +26,7 @@ import { setFeedback } from './command-panel';
 import { clearHordeRun, closeCamp } from './horde-camp';
 import { closeCampaignMap, dropCampaign } from './campaign-map';
 import { draw } from './view';
+import { setArmyBadges } from '../renderer';
 
 // The durable log is the source of truth: deployment commitments, then one row per turn. This screen
 // plays its own seat; the opponent's turns are replayed through the command authority and animated
@@ -139,17 +142,50 @@ function waitingOnOpponent(): boolean {
     && !online.busy && !activeAnimation;
 }
 
-/** Ranked battles name the opponent and the stakes above the board. */
+/** Online battles name the opponent above the board, with their picture when they have one; ranked ones add the stakes. */
 export function syncRankedNote() {
-  const rankedNote = document.getElementById('ranked-match-note')!;
-  rankedNote.hidden = !online?.match.ranked;
+  const note = document.getElementById('ranked-match-note')!;
+  const text = document.getElementById('match-note-text')!;
+  const avatar = document.getElementById('opponent-avatar') as HTMLImageElement;
+  let shown: { text: string; tone: 'win' | 'loss' | null; avatar: string | null } | null = null;
   if (online?.match.ranked) {
     const settled = rankedViewSettled(online.ranked, online.match);
-    const note = rankedBattleNote(online.ranked.view, online.match.status, !settled);
-    rankedNote.textContent = note.text;
-    rankedNote.title = note.text;
-    rankedNote.className = note.tone ? `ranked-${note.tone}` : '';
+    const opponent = online.ranked.view?.opponent;
+    shown = { ...rankedBattleNote(online.ranked.view, online.match.status, !settled), avatar: validAvatar(opponent?.avatar_url) ? opponent.avatar_url : null };
+  } else if (online) {
+    const opponent = online.match.players[online.seat === 1 ? 2 : 1];
+    const line = casualBattleNote(opponent);
+    if (line) shown = { text: line, tone: null, avatar: opponent.avatar };
   }
+  // The board's status bar names the opponent too: on phones the line above stays folded away.
+  const name = online?.match.ranked ? online.ranked.view?.opponent?.display_name : online?.match.players[online.seat === 1 ? 2 : 1].name;
+  setArmyBadges(online && name ? { [online.seat === 1 ? 2 : 1]: { name, picture: loadPicture(shown?.avatar ?? null) } } : {});
+  note.hidden = !shown;
+  if (!shown) return;
+  text.textContent = shown.text;
+  note.title = shown.text;
+  note.className = shown.tone ? `ranked-${shown.tone}` : '';
+  // Set only on change, so each redraw doesn't restart the download; a picture that fails to load stays hidden.
+  if (avatar.dataset.src !== (shown.avatar ?? '')) {
+    avatar.dataset.src = shown.avatar ?? '';
+    avatar.hidden = !shown.avatar;
+    if (shown.avatar) { avatar.onerror = () => { avatar.hidden = true; }; avatar.src = shown.avatar; }
+    else avatar.removeAttribute('src');
+  }
+}
+
+const pictures = new Map<string, HTMLImageElement>();
+/** A profile picture for the board, loaded once; the board redraws when it arrives. */
+function loadPicture(url: string | null): HTMLImageElement | null {
+  if (!url) return null;
+  let picture = pictures.get(url);
+  if (!picture) {
+    picture = Object.assign(new Image(), { referrerPolicy: 'no-referrer', decoding: 'async' });
+    picture.onload = () => draw();
+    picture.src = url;
+    pictures.set(url, picture);
+  }
+  return picture;
 }
 
 function showOnlineDialog(title: string, text: string, link?: string) {
@@ -268,6 +304,8 @@ function enterOnline(match: MatchRecord, seat: Player) {
     ranked: emptyRankedView(), idle: { key: '', since: 0 } };
   startBattle({ ...match.initialState, currentPlayer: seat });
   const session = online;
+  // Tell the opponent who we are; the next snapshot carries it back to this screen too.
+  if (!match.ranked && ['open', 'active'].includes(match.status)) void shareIdentity(match.id, seat, match.players[seat]);
   session.stop = watchMatch(match.id, snapshot => { if (online === session) onSnapshot(snapshot); }, match.ranked, () => {
     if (online !== session) return;
     leaveOnline(); returnToMenu(); draw();

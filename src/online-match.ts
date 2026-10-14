@@ -5,6 +5,7 @@ import { hashFormation, randomSalt, type Formation, type MatchStatus, type TurnR
 import type { BattleCommand } from './commands';
 import type { GameState, Player } from './types';
 import { getRankedClient, RankedError, rankedRequest } from './ranked';
+import { onlineIdentity, seatIdentity, type PlayerIdentity } from './player-identity';
 import { myBattle, sortMyBattles, type DeploymentListRow, type MatchListRow, type MyBattle } from './online-battles';
 
 export interface MatchRecord {
@@ -18,6 +19,8 @@ export interface MatchRecord {
   ranked: boolean;
   /** Ranked only: opened by random matchmaking, so any searching player can be paired into it. */
   matchmaking: boolean;
+  /** Casual only: the name and picture each seat chose to show. Ranked names come from the referee. */
+  players: Record<Player, PlayerIdentity>;
 }
 
 export interface DeploymentRecord { seat: Player; commitHash: string; formation: Formation | null; salt: string | null }
@@ -25,13 +28,15 @@ export interface DeploymentRecord { seat: Player; commitHash: string; formation:
 /** Everything needed to rebuild the match locally. */
 export interface MatchSnapshot { match: MatchRecord; deployments: DeploymentRecord[]; turns: TurnRecord[] }
 
-interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean; matchmaking?: boolean }
+interface MatchRow { id: string; host_player: string; guest_player: string | null; scenario: number; initial_state: GameState; status: MatchStatus; turn_count: number; ranked?: boolean; matchmaking?: boolean;
+  host_name?: string | null; host_avatar?: string | null; guest_name?: string | null; guest_avatar?: string | null }
 interface DeploymentRow { seat: Player; commit_hash: string; formation: Formation | null; salt: string | null }
 interface TurnRow { turn_index: number; seat: Player; commands: BattleCommand[]; fingerprint: string }
 
 const mapMatch = (row: MatchRow): MatchRecord => ({ id: row.id, hostPlayer: row.host_player, guestPlayer: row.guest_player, scenario: row.scenario,
   initialState: row.initial_state, status: row.status, turnCount: row.turn_count, ranked: row.ranked === true,
-  matchmaking: row.ranked === true && row.matchmaking === true });
+  matchmaking: row.ranked === true && row.matchmaking === true,
+  players: { 1: seatIdentity(row.host_name, row.host_avatar), 2: seatIdentity(row.guest_name, row.guest_avatar) } });
 const mapDeployment = (row: DeploymentRow): DeploymentRecord => ({ seat: row.seat, commitHash: row.commit_hash, formation: row.formation, salt: row.salt });
 
 export function seatOf(match: MatchRecord, uid: string): Player | null {
@@ -116,6 +121,17 @@ export async function finishMatch(id: string, status: MatchStatus, ranked = fals
   return !res.error || isPermanentError(res.error.code);
 }
 
+/** Write this player's name and picture onto their seat of a casual battle, unless `shown` already matches.
+ *  Best effort: offline, or on a database without migration 0011, the seat simply stays unnamed. */
+export async function shareIdentity(id: string, seat: Player, shown?: PlayerIdentity): Promise<void> {
+  const mine = onlineIdentity();
+  if (shown && shown.name === mine.name && shown.avatar === mine.avatar) return;
+  const side = seat === 1 ? 'host' : 'guest';
+  const res = await withRetry(() => getSupabaseClient().from('ib_matches').update({ [`${side}_name`]: mine.name, [`${side}_avatar`]: mine.avatar })
+    .eq('id', id).eq('ranked', false).in('status', ['open', 'active'])).catch(() => null);
+  if (res?.error) console.warn('shareIdentity failed', res.error);
+}
+
 /** The casual battles this device's player is still in, or null when they can't be read (offline).
  *  Never signs in: a player who has not played online yet simply has none. */
 export async function loadMyBattles(): Promise<MyBattle[] | null> {
@@ -130,12 +146,15 @@ export async function loadMyBattles(): Promise<MyBattle[] | null> {
   } catch { return null; }
   if (!uid) return [];
   // Row-level security already limits reads to the player's own seats.
-  const matches = await withRetry(() => client.from('ib_matches')
-    .select('id, host_player, guest_player, scenario, status, turn_count, last_move_at')
+  const list = (columns: string) => withRetry(() => client.from('ib_matches').select(columns)
     .eq('ranked', false).in('status', ['open', 'active']).order('last_move_at', { ascending: false }).limit(50)).catch(() => null);
+  const base = 'id, host_player, guest_player, scenario, status, turn_count, last_move_at';
+  let matches = await list(`${base}, host_name, host_avatar, guest_name, guest_avatar`);
+  // Undefined column: the database predates player names (migration 0011).
+  if (matches?.error?.code === '42703') matches = await list(base);
   if (!matches || matches.error || !matches.data) return null;
   const ended = endedBattles();
-  const all = matches.data as MatchListRow[], rows = all.filter(row => !ended.includes(row.id));
+  const all = matches.data as unknown as MatchListRow[], rows = all.filter(row => !ended.includes(row.id));
   // Once the server lists a battle as over, there is nothing left to hide.
   const stillOpen = ended.filter(id => all.some(row => row.id === id));
   if (stillOpen.length !== ended.length) saveEndedBattles(stillOpen);
