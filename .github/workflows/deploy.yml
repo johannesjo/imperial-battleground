@@ -34,7 +34,7 @@ jobs:
             for image in public.ecr.aws/docker/library/postgres:16-alpine mirror.gcr.io/library/postgres:16-alpine postgres:16-alpine; do
               if docker pull "$image"; then docker tag "$image" postgres:16-alpine; exit 0; fi
             done
-            sleep $((attempt * 20))
+            [ "$attempt" = 3 ] || sleep $((attempt * 20))
           done
           exit 1
       - run: IB_RANKED_SQL_TEST=1 bun test --timeout 30000 src/__tests__/ranked-sql.test.ts
