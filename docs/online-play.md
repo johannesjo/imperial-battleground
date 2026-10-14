@@ -140,6 +140,7 @@ so the game can share the 7 seconds Supabase project.
 | `ib_matches`     | `id`                      | seats, scenario, `initial_state`, status, turn count |
 | `ib_deployments` | `(match_id, seat)`        | formation commitment, then reveal                    |
 | `ib_turns`       | `(match_id, turn_index)`  | append-only turn log                                 |
+| `ib_push_devices`| `(player, token)`         | turn alert devices (0013, see `docs/turn-alerts.md`) |
 
 ## Code map
 
@@ -151,6 +152,7 @@ so the game can share the 7 seconds Supabase project.
 | `src/online-battles.ts`  | **pure**: the "Your battles" list: whose move each match waits on, and its order |
 | `src/ui/my-battles.ts`   | the "Your battles" dialog, the Multiplayer card badge and the map menu button |
 | `src/ui/online-play.ts`  | "Online · invite a friend" mode, invite dialog, replaying opponent turns; input locking is in `src/battle-controller.ts` |
+| `src/turn-alerts.ts`, `src/ui/turn-alerts.ts` | turn alerts: device registration, the one-time offer and options toggle (see `docs/turn-alerts.md`) |
 | `src/daily.ts`           | Daily March leaderboard: submit a run, read the board (helpers tested in `src/__tests__/daily.test.ts`) |
 
 ## Daily March leaderboard
@@ -244,7 +246,8 @@ and returned 0 expired matches. Expiration does not delete match data or anonymo
 ## Next phases
 
 - **Phase 2:**
-  - "your turn" Web Push, reusing 7 seconds' `notify-turn` function
+  - ~~"your turn" push~~: done for the Android app as turn alerts (FCM), see `docs/turn-alerts.md`.
+    Browser Web Push is still open.
   - lazy-loading the Supabase bundle so solo play starts faster
 - **Phase 3:** quick match against random opponents; a server referee (an
   Edge Function that replays each turn with the same rules bundle and rejects
