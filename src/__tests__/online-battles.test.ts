@@ -12,6 +12,12 @@ describe('my battles', () => {
     expect(myBattleLabel(battle)).toBe('Waiting for a friend to join');
   });
 
+  test('a host may seal before the friend joins; the invite still waits on them', () => {
+    const battle = myBattle(row({ status: 'open', guest_player: null }), [dep(1, false)], 'host')!;
+    expect(battle).toMatchObject({ state: 'invite', sealed: true });
+    expect(myBattleLabel(battle)).toBe('Waiting for a friend to join');
+  });
+
   test('battles that are over or not ours are left out', () => {
     expect(myBattle(row({ status: 'host_won' }), [], 'host')).toBeNull();
     expect(myBattle(row({ status: 'abandoned' }), [], 'guest')).toBeNull();
