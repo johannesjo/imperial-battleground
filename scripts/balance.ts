@@ -1,17 +1,22 @@
 /**
- * Measures how much moving first is worth in each scenario, by playing the computer against itself.
- * Battles start the way real ones do: both armies deploy blind on their home row (quick deployment),
- * on the classic field (online and ranked) or on random symmetric ground (local play). Each battle is
- * played twice per seed, once with each army moving first, so terrain and deployment are paired.
+ * Measures how much moving first is worth in each scenario, by playing the computer against itself,
+ * under the current rules (including the first mover's opening orders, FIRST_MOVE_ORDERS).
+ * Battles start the way real ones do: both armies deploy blind on their home row, in random legal
+ * formations (or the computer's quick deployment), on the classic field (online and ranked) or on random
+ * symmetric ground (local play). Each seed is played twice, once with each army moving first, so terrain
+ * and formations are paired. Quick deployment and the classic field barely vary, so battles repeat
+ * themselves: keep random formations for a meaningful margin.
  *
- *   bun scripts/balance.ts [--games 100] [--difficulty veteran] [--terrain classic|random] [--scenario 0]
+ *   bun scripts/balance.ts [--games 100] [--difficulty veteran] [--terrain classic|random]
+ *                          [--formations random|quick] [--scenario 0]
  *
  * A fair scenario has the first mover winning about half the decided battles. With 100 battles per
  * side the margin is roughly ±7 points, so treat smaller differences as noise.
  */
-import { checkWinCondition, confirmHandoff, endTurn } from '../src/actions';
+import { checkWinCondition, confirmHandoff, endTurn, ordersPerTurn } from '../src/actions';
 import { computerStep, type AIDifficulty } from '../src/ai';
-import { createDeploymentState, quickDeployment, readyDeployment } from '../src/deployment';
+import { createDeploymentState, placeDeployment, quickDeployment, readyDeployment } from '../src/deployment';
+import { getHomeRow, getReserve } from '../src/game-state';
 import { CLASSIC_TERRAIN, randomTerrain, withTerrain } from '../src/terrain';
 import { SCENARIOS, type GameState, type Player } from '../src/types';
 
@@ -23,6 +28,7 @@ const games = Number(arg('games', '100'));
 const difficulty = arg('difficulty', 'veteran') as AIDifficulty;
 const terrainMode = arg('terrain', 'classic');
 const only = arg('scenario', '');
+const formations = arg('formations', 'random');
 const MAX_TURNS = 30;
 
 function seeded(seed: number): () => number {
@@ -30,13 +36,34 @@ function seeded(seed: number): () => number {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
+/** A random legal home-row formation, so battles differ the way players' formations do. Regiments
+ *  that find no room stay in reserve. */
+function randomDeployment(state: GameState, random: () => number): GameState {
+  const row = getHomeRow(state.currentPlayer);
+  for (const unit of [...getReserve(state, state.currentPlayer)].sort(() => random() - 0.5)) {
+    for (const col of [0, 1, 2].sort(() => random() - 0.5)) {
+      const placed = placeDeployment(state, unit.id, { col, row });
+      if (placed !== state) { state = placed; break; }
+    }
+  }
+  return state;
+}
+
 /** Deploys both armies and hands the first move to `first`. */
 function opening(scenario: number, seed: number, first: Player): GameState {
   const terrain = terrainMode === 'random' ? randomTerrain({ symmetric: true }, seeded(seed)) : CLASSIC_TERRAIN;
+  const random = seeded(seed * 31 + 17);
+  const deploy = (s: GameState) => readyDeployment(formations === 'quick' ? quickDeployment(s) : randomDeployment(s, random));
   let state = withTerrain(createDeploymentState(SCENARIOS[scenario]!), terrain);
-  state = readyDeployment(quickDeployment(state));
-  state = readyDeployment(quickDeployment(state));
-  return { ...confirmHandoff(state), currentPlayer: first };
+  state = deploy(state);
+  // Past the handoff screen, Red deploys in turn.
+  state = deploy({ ...state, phase: 'deployment' });
+  if (first === 1) return confirmHandoff(state);
+  // Real battles always open with Blue; to let Red move first, hand it Blue's opening orders too.
+  const openingOrders = { 1: state.openingOrders?.[2] ?? 0, 2: state.openingOrders?.[1] ?? 0 };
+  const playing: GameState = { ...confirmHandoff(state), currentPlayer: 2, openingOrders };
+  const orders = ordersPerTurn(playing, 2);
+  return { ...playing, actionPoints: orders, maxActionPoints: orders };
 }
 
 function play(state: GameState, random: () => number): { winner: Player | null; turns: number; flag: boolean } {
@@ -54,7 +81,7 @@ function play(state: GameState, random: () => number): { winner: Player | null; 
   return { winner: null, turns: state.turnNumber, flag: false };
 }
 
-console.log(`${games} battles per side · ${difficulty} · ${terrainMode} terrain`);
+console.log(`${games} battles per side · ${difficulty} · ${terrainMode} terrain · ${formations} formations`);
 for (const [index, scenario] of SCENARIOS.entries()) {
   if (only && Number(only) !== index) continue;
   let firstWins = 0, decided = 0, flags = 0, stalled = 0;
