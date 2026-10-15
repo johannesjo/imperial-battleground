@@ -1,6 +1,5 @@
 /**
- * Measures how much moving first is worth in each scenario, by playing the computer against itself,
- * under the current rules (including the first mover's opening orders, FIRST_MOVE_ORDERS).
+ * Measures how much moving first is worth in each scenario, by playing the computer against itself.
  * Battles start the way real ones do: both armies deploy blind on their home row, in random legal
  * formations (or the computer's quick deployment), on the classic field (online and ranked) or on random
  * symmetric ground (local play). Each seed is played twice, once with each army moving first, so terrain
@@ -59,7 +58,7 @@ function opening(scenario: number, seed: number, first: Player): GameState {
   // Past the handoff screen, Red deploys in turn.
   state = deploy({ ...state, phase: 'deployment' });
   if (first === 1) return confirmHandoff(state);
-  // Real battles always open with Blue; to let Red move first, hand it Blue's opening orders too.
+  // Real battles always open with Blue; to let Red move first, swap any opening orders too.
   const openingOrders = { 1: state.openingOrders?.[2] ?? 0, 2: state.openingOrders?.[1] ?? 0 };
   const playing: GameState = { ...confirmHandoff(state), currentPlayer: 2, openingOrders };
   const orders = ordersPerTurn(playing, 2);

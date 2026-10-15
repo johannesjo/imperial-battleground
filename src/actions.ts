@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
@@ -190,9 +190,9 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
-/** Opening orders apply on turn one only; both armies' first turns share that number. */
+/** Opening orders apply on each army's first OPENING_TURNS turns; both armies' nth turns share a turn number. */
 export function ordersPerTurn(state: GameState, player: Player, turn = state.turnNumber): number {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0);
 }
 
 /** Shaken regiments recover once their own turn has passed; unused advances lapse. */

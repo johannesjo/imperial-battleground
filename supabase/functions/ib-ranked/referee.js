@@ -46,6 +46,7 @@ var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
+var OPENING_TURNS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
 var MAX_POWER = 36;
@@ -641,7 +642,7 @@ function resetPlayerUnits(state, player) {
   return { ...state, grid };
 }
 function ordersPerTurn(state, player, turn = state.turnNumber) {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0);
 }
 function recoverPlayerUnits(state, player) {
   if (!state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === player && (u.shaken || u.advance)))))

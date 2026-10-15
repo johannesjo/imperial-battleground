@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, RULES_VERSION } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
 import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
@@ -120,14 +120,14 @@ const validPerPlayer = (value: unknown, max: number) => value === undefined || (
   && Object.keys(value).every(key => key === '1' || key === '2') && [value[1], value[2]].every(n => n === undefined || integer(n, 0, max)));
 
 /** Each army has DEFAULT_AP orders plus up to MAX_EXTRA_ORDERS from Horde upgrades,
- *  and up to OPENING_BARRAGE_ORDERS more on turn one. */
+ *  and up to OPENING_BARRAGE_ORDERS more on each of its first OPENING_TURNS turns. */
 function validOrders(value: Record<string, unknown>): boolean {
   const extra = value.extraOrders as Record<string, number> | undefined, opening = value.openingOrders as Record<string, number> | undefined;
   if (!validPerPlayer(extra, MAX_EXTRA_ORDERS) || !validPerPlayer(opening, OPENING_BARRAGE_ORDERS)) return false;
   if (value.canister !== undefined && (!Array.isArray(value.canister) || value.canister.length > 2
       || value.canister.some(player => player !== 1 && player !== 2))) return false;
   const player = value.currentPlayer as Player;
-  const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (value.turnNumber === 1 ? Number(opening?.[player] ?? 0) : 0);
+  const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (Number(value.turnNumber) <= OPENING_TURNS ? Number(opening?.[player] ?? 0) : 0);
   // An Extra Orders card played this turn adds one order above the usual number.
   const card = value.cards !== undefined && playedCard(value as unknown as GameState) === 'orders' ? 1 : 0;
   return value.maxActionPoints === max && integer(value.actionPoints, 0, max + card);

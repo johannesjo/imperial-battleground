@@ -53,7 +53,7 @@ export interface GameState {
   readonly maxActionPoints: number;
   /** Attack orders an army gains on top of DEFAULT_AP each turn (Horde Staff Officers card). */
   readonly extraOrders?: Partial<Record<Player, number>>;
-  /** Attack orders an army gains on its first turn only (Horde Opening Barrage card). */
+  /** Attack orders an army gains on each of its first OPENING_TURNS turns (Horde Opening Barrage card, Red's opening edges). */
   readonly openingOrders?: Partial<Record<Player, number>>;
   /** Armies whose guns fire canister at point-blank range (Horde Canister Shot card). */
   readonly canister?: readonly Player[];
@@ -193,6 +193,8 @@ export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
 export const MAX_EXTRA_ORDERS = 2;
 export const OPENING_BARRAGE_ORDERS = 2;
+/** Opening orders last this many turns per army: the armies rarely meet before their second turn. */
+export const OPENING_TURNS = 2;
 export const BASE_POWER = 16;
 export const MIN_POWER = 2;
 export const MAX_POWER = 36;
