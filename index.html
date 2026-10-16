@@ -216,6 +216,15 @@
     #horde-army[hidden] { display: none; }
     #horde-army strong { color: #dfe9f6; font-weight: bold; }
     #horde-army span { color: #c8d3c0; }
+    #horde-mode { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+    #horde-mode button { display: grid; align-content: center; gap: 1px; min-height: 52px; padding: 6px 10px; border-radius: 0; line-height: 1.25; }
+    #horde-mode button:first-child { border-radius: 6px 0 0 6px; }
+    #horde-mode button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+    #horde-mode strong { font-size: 15px; }
+    #horde-mode small { font-size: 12px; color: #c9b98e; }
+    #horde-mode button[aria-checked="true"] { background: #c9b17a; border-color: #c9b17a; color: #18221b; }
+    #horde-mode button[aria-checked="true"] strong { color: #18221b; }
+    #horde-mode button[aria-checked="true"] small { color: #3a3320; }
     #horde-options { display: grid; gap: 6px; margin: 8px 0 4px; }
     #horde-options[hidden], #horde-options [hidden] { display: none; }
     .horde-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #c9b98e; }
@@ -324,6 +333,7 @@
     #horde-camp[data-screen="commander"] #horde-report,
     #horde-camp:not([data-screen="reward"], [data-screen="route"]) #horde-army,
     #horde-camp:not([data-screen="commander"]) #horde-options,
+    #horde-camp:not([data-screen="commander"]) #horde-mode,
     #horde-camp:not([data-screen="final"], [data-screen="defeat"]) #horde-retry { display: none; }
     #horde-camp:is([data-screen="commander"], [data-screen="final"]) #horde-camp-pause { display: none; }
     #horde-camp[data-screen="final"] #horde-result { padding-bottom: 8px; }
@@ -869,10 +879,6 @@
       <span class="mode-text"><strong>Multiplayer</strong><span>Invite a friend online</span></span>
       <span id="online-waiting-badge" class="mode-badge" hidden></span>
     </button>
-    <button id="start-daily" class="mode-card daily">
-      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M10 15l1.5 1.5L15 13"/></svg>
-      <span class="mode-text"><strong>Daily March</strong><span>One shared run a day · leaderboard</span></span>
-    </button>
     <button id="start-campaign" class="mode-card daily campaign">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>
       <span class="mode-text"><strong>Campaign</strong><span>5 linked battles · your army carries over</span></span>
@@ -984,6 +990,8 @@
       <p><strong>Deterministic combat:</strong> each figure has 40 health. Musketeers and cavalry deal 16 damage per figure. Combined arms adds +6/+10 and attacks from two/three tiles add +10/+20 (flanking); a charge adds +6 to charging riders on open ground. Line damage caps at 36 before cover. Guns deal 6 / 20 / 6 damage each at ranges 1 / 2 / 3. Every attack deals its shown damage—there are no dice rolls.</p>
       <p><strong>Figures and morale:</strong> each visible musketeer, rider, or cannon with its crew is one figure, and each figure fires one shot. Casualties fall and disappear; survivors keep their size. A surviving regiment that loses two figures (one under bombardment) breaks: it falls back one tile and is shaken, unable to attack during its army's next turn (it may still move). A broken regiment with no room behind it (board edge, a full tile, the enemy, or a farmhouse its type cannot enter) is cornered: it loses one more figure instead and is shaken where it stands. Elites and musketeers garrisoning a farmhouse never break. Breaking also ends a square formation.</p>
       <p><strong>Advance:</strong> when an assault empties the target tile, the attacking musketeers and cavalry next to it may still advance into it that turn, even after attacking (only musketeers into a farmhouse); the advance lapses at the end of your turn.</p>
+      <p><strong>Return fire:</strong> defenders that hold their tile unshaken fire back after the assault: 12 damage per figure (less the attacking tile's cover) at the attacking tile beside them with the most figures in the assault. Guns firing from two or three tiles away are out of reach, and an assault that breaks or clears the tile takes no return fire. Return fire never makes attackers fall back.</p>
+      <p><strong>Momentum:</strong> the first assault each turn that clears its tile, every defender destroyed or driven back, earns +1 attack order. Target labels show RETURN FIRE or +1 ORDER before you commit.</p>
       <p><strong>Screen your guns:</strong> unescorted guns take +4 damage per attacking musketeer or cavalry figure.</p>
       <p><strong>Engagement:</strong> enemy troops other than guns (musketeers, cavalry, warriors) control the tiles beside them (not diagonally); guns control nothing. With a regiment selected, white chevrons on a tile's edge point in from the enemy holding it. A regiment starting on held ground is pinned (tagged while selected): it may only withdraw to ground the enemy does not hold (native troops excepted). Two-tile moves (cavalry, warriors, a Forced March) stop when they enter held ground, shown by a bar across the green arrow, so they pass an enemy only via a tile it does not hold. They may cross friendly tiles, even full ones, but no one passes through enemies.</p>
       <p><strong>Ranks</strong> (Horde and Campaign): Veteran at 2 XP (+3 damage and +5 health per figure). Elite at 6 XP (+10 damage and +20 health per figure); Elites never fall back.</p>
@@ -1015,7 +1023,7 @@
     </details>
     <details class="rules-section">
       <summary>Daily March, Campaign &amp; Puzzles</summary>
-      <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Glory and Command Cards are off. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared, then by fewest retries (waves fought again after a defeat or after leaving a battle under way), then by fewest regiments lost over the whole run; runs from older app versions report no retries and rank after those that do; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
+      <p><strong>Daily March:</strong> Play Horde opens on it each day until your board run is in; switch to Free run at the top of the commander screen for your own opponent level, Glory and Command Cards. One Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Glory and Command Cards are off. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared, then by fewest retries (waves fought again after a defeat or after leaving a battle under way), then by fewest regiments lost over the whole run; runs from older app versions report no retries and rank after those that do; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
       <p><strong>Campaign:</strong> five linked battles along the Valmont Road, each with its own fixed armies, ground and goal. Your army carries over: after a victory survivors heal and gain experience, the fallen stay lost, and new regiments join. A lost or conceded battle can be retried with the army you marched in with. Progress autosaves; Save &amp; exit continues later from the start of the battle.</p>
       <p><strong>Puzzles:</strong> fixed positions where you must win in this one turn, by taking the red flag on B4 or destroying every red regiment. Red never moves. Combat has no dice, so every puzzle has an exact answer. Hint shows the next step of an answer from where your regiments stand, or tells you there is no win left; Retry starts over, and so does ending your turn. Solved puzzles are remembered on this device.</p>
     </details>
@@ -1145,6 +1153,10 @@
     </div>
   </dialog>
   <dialog id="horde-camp" aria-labelledby="horde-title">
+    <div id="horde-mode" role="radiogroup" aria-label="Run">
+      <button role="radio" data-horde-mode="daily" aria-checked="true"><strong>Daily March</strong><small></small></button>
+      <button role="radio" data-horde-mode="free" aria-checked="false"><strong>Free run</strong><small></small></button>
+    </div>
     <h2 id="horde-title"></h2>
     <p id="horde-summary"></p>
     <p id="horde-report"></p>

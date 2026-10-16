@@ -70,6 +70,8 @@ export interface GameState {
   readonly rules?: number;
   /** Command Cards variant (Solo and Pass & Play only): absent in ordinary, online and ranked battles. */
   readonly cards?: CardState;
+  /** The army on turn has already gained its momentum order this turn (see MOMENTUM_ORDERS). */
+  readonly momentum?: true;
 }
 
 export type CardId = 'march' | 'rally' | 'volley' | 'dig-in' | 'feint' | 'orders';
@@ -169,6 +171,12 @@ export interface AttackResult {
   readonly cornered?: string[];
   /** Attackers that may advance into the emptied target square this turn. */
   readonly advanceIds?: string[];
+  /** Losses among the attackers from the defenders that held the tile and fired back. */
+  readonly returnFire?: AttackResult['unitDamage'];
+  /** The attacking tile that took the return fire. */
+  readonly returnFireSquare?: Position;
+  /** Clearing the tile earned an extra attack order. */
+  readonly momentum?: boolean;
 }
 
 export type BonusType =
@@ -183,7 +191,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 // Constants
 export const GRID_COLS = 3;
@@ -237,6 +245,11 @@ export const FARMHOUSE_COVER = 8;
 /** Incoming damage per shot is reduced by the target square's cover. */
 export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 
+/** Return fire: damage per figure that defenders holding their tile deal back to the attackers beside it. */
+export const RETURN_FIRE_POWER = 12;
+/** Momentum: attack orders gained, once per turn, by clearing a tile of every enemy. */
+export const MOMENTUM_ORDERS = 1;
+
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
 export const CANISTER_POWER = 16;
 
@@ -266,6 +279,11 @@ export interface SquarePreview {
   readonly casualties?: number;
   readonly retreatCount?: number;
   readonly corneredCount?: number;
+  /** Figures and health the attackers lose to return fire. */
+  readonly returnLosses?: number;
+  readonly returnDamage?: number;
+  /** Clearing the tile would earn the momentum order. */
+  readonly momentum?: boolean;
   readonly healthDamage?: number;
   readonly terrainNotes?: string[];
   readonly roleNotes?: string[];

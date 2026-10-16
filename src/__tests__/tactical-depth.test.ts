@@ -59,7 +59,9 @@ describe('terrain and exact forecasts', () => {
   });
   test('repeated attacks retain partial wounds without RNG or mutating the original', () => {
     const defender = createUnit('infantry', 2, 2);
-    const initial = field([[0, 1, createUnit('infantry', 1, 1)], [0, 2, defender]]);
+    // Woods shelter the lone attacker from enough return fire to keep up the attack.
+    const attacker = createUnit('infantry', 1, 1);
+    const initial = field([[0, 1, attacker], [0, 2, defender]], [[0, 1, 'woods']]);
     const original = Math.random; Math.random = () => { throw Error('Unexpected RNG'); };
     try {
       let state: GameState = initial;
@@ -67,9 +69,12 @@ describe('terrain and exact forecasts', () => {
         const forecast = forecastAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
         const result = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
         expect(result.attackResult.unitDamage).toEqual(forecast.unitDamage);
+        expect(result.attackResult.returnFire).toEqual(forecast.returnFire);
         state = confirmHandoff(endTurn(confirmHandoff(endTurn(result.state))));
       }
       expect(state.grid[2]![0]!.units[0]).toMatchObject({ level: 1, wounds: 8 });
+      // Return fire: 6 per figure through the woods, from two figures, two, then one.
+      expect(state.grid[1]![0]!.units[0]).toMatchObject({ id: attacker.id, level: 1, wounds: 30 });
       expect(initial.grid[2]![0]!.units[0]).toEqual(defender);
       expect(defender.wounds).toBeUndefined();
     } finally { Math.random = original; }

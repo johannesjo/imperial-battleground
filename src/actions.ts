@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, MOMENTUM_ORDERS, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
@@ -219,8 +219,9 @@ export function endTurn(state: GameState): GameState {
 
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? (state.winner ?? checkWinCondition(state) ?? 1) : state.winner;
+  const { momentum: _, ...rest } = newState;
   return {
-    ...newState,
+    ...rest,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
@@ -425,6 +426,21 @@ export function attackSquare(
     cornered.push(unit.id);
   }
 
+  // Defenders that hold the tile unshaken fire back at the attacking tile beside it with the most
+  // figures in the assault (the first in grid order on a tie). Guns firing from further off, and attacks that break or clear the tile, escape it.
+  const fire = returnFire(newState, target, allAttackers.map(u => u.id), plan.attackerSquares);
+  if (fire) {
+    const ids = new Set(fire.damage.map(d => d.unitId));
+    newState = { ...newState, grid: mapGrid(newState, (sq, c, r) => r !== fire.from.row || c !== fire.from.col ? sq : {
+      ...sq, units: sq.units.flatMap(u => {
+        const hit = ids.has(u.id) && fire.damage.find(d => d.unitId === u.id)!;
+        return !hit ? [u] : hit.destroyed ? [] : [{ ...u, level: u.level - hit.damage, wounds: hit.wounds }];
+      }) }) };
+  }
+  // Momentum: the first tile an army clears each turn earns it another attack order.
+  const cleared = !getSquare(newState, target)?.units.length;
+  const momentum = cleared && !state.momentum;
+
   // Clearing the square lets the line troops that attacked it advance into it this turn.
   const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers
     .filter(u => u.type !== 'artillery' && canEnterTerrain(newState, target, u) && plan.attackerSquares.some(p => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 &&
@@ -434,7 +450,8 @@ export function attackSquare(
     ? { ...sq, units: sq.units.map(u => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
 
   return {
-    state: { ...newState, actionPoints: state.actionPoints - 1, ...state.cards ? { cards: afterAttackCards(state.cards) } : {} },
+    state: { ...newState, actionPoints: state.actionPoints - 1 + (momentum ? MOMENTUM_ORDERS : 0), ...momentum ? { momentum: true as const } : {},
+      ...state.cards ? { cards: afterAttackCards(state.cards) } : {} },
     attackResult: {
       attackerIds: allAttackers.map(u => u.id),
       attackerSquares: plan.attackerSquares,
@@ -448,11 +465,31 @@ export function attackSquare(
       retreatMoves,
       cornered,
       advanceIds,
+      ...fire ? { returnFire: fire.damage, returnFireSquare: fire.from } : {},
+      ...momentum ? { momentum } : {},
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },
   };
 }
+
+/** Return fire after an assault: the attacking tile next to the target that takes it, and the losses
+ *  there. Null when no unshaken defender holds the tile or no attacker stands beside it. */
+function returnFire(state: GameState, target: Position, attackerIds: string[], attackerSquares: Position[]) {
+  const square = getSquare(state, target);
+  const shooters = square?.units.filter(u => u.owner !== state.currentPlayer && !u.shaken) ?? [];
+  if (!shooters.length) return null;
+  const exposed = (from: Position) => getSquare(state, from)?.units.filter(u => attackerIds.includes(u.id)) ?? [];
+  const from = attackerSquares.filter(p => distance(p, target) === 1 && exposed(p).length)
+    // Ties go to the first tile in grid order, so the outcome never depends on the order regiments were picked.
+    .reduce<Position | null>((best, p) => !best || figures(exposed(p)) > figures(exposed(best))
+      || (figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0) ? p : best, null);
+  if (!from) return null;
+  const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? 'plain'] ?? 0;
+  const points = shooters.reduce((sum, u) => sum + u.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(u) - cover), 0);
+  return { from, damage: distributeDamage(points, exposed(from)) };
+}
+const figures = (units: Unit[]) => units.reduce((n, u) => n + u.level, 0);
 
 export interface ChargeApproach { via: Position; moved: GameState }
 export interface Ride { ids: string[]; from: Position; via: Position }

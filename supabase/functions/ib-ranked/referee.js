@@ -41,7 +41,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 2;
+var RULES_VERSION = 3;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -73,6 +73,8 @@ var WOODS_COVER = 6;
 var HILL_GUN_POWER = 8;
 var FARMHOUSE_COVER = 8;
 var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
+var RETURN_FIRE_POWER = 12;
+var MOMENTUM_ORDERS = 1;
 var CANISTER_POWER = 16;
 var SQUARE_CAVALRY_COVER = 12;
 var SQUARE_GUN_POWER = 10;
@@ -665,8 +667,9 @@ function endTurn(state) {
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? state.winner ?? checkWinCondition(state) ?? 1 : state.winner;
+  const { momentum: _, ...rest } = newState;
   return {
-    ...newState,
+    ...rest,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
@@ -889,11 +892,29 @@ function attackSquare(state, fromSquares, target, unitIds) {
     newState = level > 0 ? { ...newState, grid: mapGrid(newState, (sq, c, r) => r === target.row && c === target.col ? { ...sq, units: sq.units.map((u) => u.id === unit.id ? { ...marching(u), level, wounds: 0, shaken: true } : u) } : sq) } : removeUnitFromSquare(newState, target, unit.id);
     cornered.push(unit.id);
   }
+  const fire = returnFire(newState, target, allAttackers.map((u) => u.id), plan.attackerSquares);
+  if (fire) {
+    const ids = new Set(fire.damage.map((d) => d.unitId));
+    newState = { ...newState, grid: mapGrid(newState, (sq, c, r) => r !== fire.from.row || c !== fire.from.col ? sq : {
+      ...sq,
+      units: sq.units.flatMap((u) => {
+        const hit = ids.has(u.id) && fire.damage.find((d) => d.unitId === u.id);
+        return !hit ? [u] : hit.destroyed ? [] : [{ ...u, level: u.level - hit.damage, wounds: hit.wounds }];
+      })
+    }) };
+  }
+  const cleared = !getSquare(newState, target)?.units.length;
+  const momentum = cleared && !state.momentum;
   const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers.filter((u) => u.type !== "artillery" && canEnterTerrain(newState, target, u) && plan.attackerSquares.some((p) => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 && getSquare(newState, p)?.units.some((v) => v.id === u.id))).map((u) => u.id);
   if (advanceIds.length)
     newState = { ...newState, grid: mapGrid(newState, (sq) => sq.units.some((u) => advanceIds.includes(u.id)) ? { ...sq, units: sq.units.map((u) => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
   return {
-    state: { ...newState, actionPoints: state.actionPoints - 1, ...state.cards ? { cards: afterAttackCards(state.cards) } : {} },
+    state: {
+      ...newState,
+      actionPoints: state.actionPoints - 1 + (momentum ? MOMENTUM_ORDERS : 0),
+      ...momentum ? { momentum: true } : {},
+      ...state.cards ? { cards: afterAttackCards(state.cards) } : {}
+    },
     attackResult: {
       attackerIds: allAttackers.map((u) => u.id),
       attackerSquares: plan.attackerSquares,
@@ -907,11 +928,28 @@ function attackSquare(state, fromSquares, target, unitIds) {
       retreatMoves,
       cornered,
       advanceIds,
+      ...fire ? { returnFire: fire.damage, returnFireSquare: fire.from } : {},
+      ...momentum ? { momentum } : {},
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some((u) => u.type === "artillery")
     }
   };
 }
+function returnFire(state, target, attackerIds, attackerSquares) {
+  const square = getSquare(state, target);
+  const shooters = square?.units.filter((u) => u.owner !== state.currentPlayer && !u.shaken) ?? [];
+  if (!shooters.length)
+    return null;
+  const exposed = (from) => getSquare(state, from)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
+  const from = attackerSquares.filter((p) => distance(p, target) === 1 && exposed(p).length).reduce((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) || figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0 ? p : best, null);
+  if (!from)
+    return null;
+  const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? "plain"] ?? 0;
+  const points = shooters.reduce((sum, u) => sum + u.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(u) - cover), 0);
+  return { from, damage: distributeDamage(points, exposed(from)) };
+}
+var figures = (units) => units.reduce((n, u) => n + u.level, 0);
+var distance = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
 function checkWinCondition(state) {
   for (const player of [1, 2]) {
     const enemyHome = getHomeRow(player === 1 ? 2 : 1);
@@ -1124,8 +1162,10 @@ function planStep(state, profile, random, cards = true) {
       if (state.actionPoints > 0 && plan.totalShots > 0) {
         const hp = target.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
         const flagThreat = target.position.row === getHomeRow(state.currentPlayer) + (state.currentPlayer === 1 ? 1 : -1);
-        const action = () => attackSquare(state, group.sources, target.position, group.ids);
-        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08, action);
+        const resolved = attackSquare(state, group.sources, target.position, group.ids);
+        const action = () => resolved;
+        const losses = (resolved.attackResult.returnFire ?? []).reduce((sum, d) => sum + d.healthDamage, 0) / FIGURE_HP;
+        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08 - losses * 2.5 + (resolved.attackResult.momentum ? 1.5 : 0), action);
         attacks.set(action, { sources: group.sources, target: target.position, ids: group.ids });
       }
     }
@@ -1278,6 +1318,7 @@ function stateFingerprint(state) {
     ...opening,
     ...canister,
     ...state.holdTurns !== undefined ? [["hold", state.holdTurns]] : [],
+    ...state.momentum ? ["momentum"] : [],
     ...state.cards ? [cardsFingerprint(state.cards)] : [],
     state.grid.map((row) => row.map((sq) => [sq.position.col, sq.position.row, sq.terrain ?? "plain", sq.units.map(unit)])),
     state.p1Reserve.map(unit),
