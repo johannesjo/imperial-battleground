@@ -3,7 +3,6 @@ import { attackSquare, chargeApproach, moveUnit, moveUnits, planRides } from '..
 import { BattleRecording, replayBattle } from '../commands';
 import { createInitialState, createUnit } from '../game-state';
 import { getValidGroupMoves } from '../rules';
-import { MOMENTUM_ORDERS } from '../types';
 import type { GameState, GridRow, Position, Unit } from '../types';
 
 function place(state: GameState, units: Array<[Unit, Position]>): GameState {
@@ -69,9 +68,7 @@ describe('ride and charge', () => {
     expect(charge).not.toBeNull();
     const result = attackSquare(charge!.moved, [charge!.via, { col: 2, row: 1 }], { col: 1, row: 1 }, [foot.id, rider.id]);
     expect([...result.attackResult.attackerIds].sort()).toEqual([foot.id, rider.id].sort());
-    // Clearing the tile earns the momentum order back.
-    expect(result.attackResult.momentum).toBe(true);
-    expect(result.state.actionPoints).toBe(state.actionPoints - 1 + MOMENTUM_ORDERS);
+    expect(result.state.actionPoints).toBe(state.actionPoints - 1);
   });
 
   test('cavalry from several squares each ride one square and attack together in one order', () => {
@@ -90,9 +87,7 @@ describe('ride and charge', () => {
     const result = attackSquare(current, plan!.squares, { col: 1, row: 1 }, plan!.ids);
     recording.capture(current, result.state, result.attackResult);
     expect([...result.attackResult.attackerIds].sort()).toEqual([a.id, b.id].sort());
-    // Clearing the tile earns the momentum order back.
-    expect(result.attackResult.momentum).toBe(true);
-    expect(result.state.actionPoints).toBe(state.actionPoints - 1 + MOMENTUM_ORDERS);
+    expect(result.state.actionPoints).toBe(state.actionPoints - 1);
     expect(replayBattle(JSON.parse(JSON.stringify(recording.export())))).toHaveLength(4);
   });
 

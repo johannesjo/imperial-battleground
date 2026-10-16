@@ -41,7 +41,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 3;
+var RULES_VERSION = 4;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -73,7 +73,6 @@ var HILL_GUN_POWER = 8;
 var FARMHOUSE_COVER = 8;
 var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 var RETURN_FIRE_POWER = 12;
-var MOMENTUM_ORDERS = 1;
 var CANISTER_POWER = 16;
 var SQUARE_CAVALRY_COVER = 12;
 var SQUARE_GUN_POWER = 10;
@@ -666,9 +665,8 @@ function endTurn(state) {
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? state.winner ?? checkWinCondition(state) ?? 1 : state.winner;
-  const { momentum: _, ...rest } = newState;
   return {
-    ...rest,
+    ...newState,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
@@ -902,16 +900,13 @@ function attackSquare(state, fromSquares, target, unitIds) {
       })
     }) };
   }
-  const cleared = !getSquare(newState, target)?.units.length;
-  const momentum = cleared && !state.momentum;
   const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers.filter((u) => u.type !== "artillery" && canEnterTerrain(newState, target, u) && plan.attackerSquares.some((p) => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 && getSquare(newState, p)?.units.some((v) => v.id === u.id))).map((u) => u.id);
   if (advanceIds.length)
     newState = { ...newState, grid: mapGrid(newState, (sq) => sq.units.some((u) => advanceIds.includes(u.id)) ? { ...sq, units: sq.units.map((u) => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
   return {
     state: {
       ...newState,
-      actionPoints: state.actionPoints - 1 + (momentum ? MOMENTUM_ORDERS : 0),
-      ...momentum ? { momentum: true } : {},
+      actionPoints: state.actionPoints - 1,
       ...state.cards ? { cards: afterAttackCards(state.cards) } : {}
     },
     attackResult: {
@@ -928,7 +923,6 @@ function attackSquare(state, fromSquares, target, unitIds) {
       cornered,
       advanceIds,
       ...fire ? { returnFire: fire.damage, returnFireSquare: fire.from } : {},
-      ...momentum ? { momentum } : {},
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some((u) => u.type === "artillery")
     }
@@ -1164,7 +1158,7 @@ function planStep(state, profile, random, cards = true) {
         const resolved = attackSquare(state, group.sources, target.position, group.ids);
         const action = () => resolved;
         const losses = (resolved.attackResult.returnFire ?? []).reduce((sum, d) => sum + d.healthDamage, 0) / FIGURE_HP;
-        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08 - losses * 2.5 + (resolved.attackResult.momentum ? 1.5 : 0), action);
+        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08 - losses * 2.5, action);
         attacks.set(action, { sources: group.sources, target: target.position, ids: group.ids });
       }
     }
@@ -1317,7 +1311,6 @@ function stateFingerprint(state) {
     ...opening,
     ...canister,
     ...state.holdTurns !== undefined ? [["hold", state.holdTurns]] : [],
-    ...state.momentum ? ["momentum"] : [],
     ...state.cards ? [cardsFingerprint(state.cards)] : [],
     state.grid.map((row) => row.map((sq) => [sq.position.col, sq.position.row, sq.terrain ?? "plain", sq.units.map(unit)])),
     state.p1Reserve.map(unit),

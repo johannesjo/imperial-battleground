@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { attackSquare, confirmHandoff, endTurn } from '../actions';
-import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
+import { attackSquare } from '../actions';
+import { stateFingerprint } from '../commands';
 import { forecastAttack } from '../forecast';
 import { createInitialState, createUnit } from '../game-state';
-import { MOMENTUM_ORDERS, RETURN_FIRE_POWER, WOODS_COVER } from '../types';
+import { RETURN_FIRE_POWER, WOODS_COVER } from '../types';
 import type { GameState, GridRow, Square, Unit } from '../types';
 
 function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
@@ -68,35 +68,13 @@ describe('return fire', () => {
   });
 });
 
-describe('momentum', () => {
-  test('the first tile cleared each turn earns an attack order, and the next turn starts afresh', () => {
-    const a = createUnit('infantry', 1, 3), b = createUnit('infantry', 1, 3), c = createUnit('infantry', 1, 3);
-    const state = field([[0, 1, a], [1, 1, b], [2, 1, c], [0, 2, createUnit('infantry', 2, 1)], [1, 2, createUnit('infantry', 2, 1)],
-      [2, 2, createUnit('infantry', 2, 1)], [1, 3, createUnit('infantry', 2, 1)]]);
+describe('clearing a tile', () => {
+  test('earns no extra attack order', () => {
+    const a = createUnit('infantry', 1, 3), b = createUnit('infantry', 1, 3);
+    const state = field([[0, 1, a], [1, 1, b], [0, 2, createUnit('infantry', 2, 1)], [1, 2, createUnit('infantry', 2, 1)], [1, 3, createUnit('infantry', 2, 1)]]);
     const first = attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(first.attackResult.momentum).toBe(true);
-    expect(first.state).toMatchObject({ actionPoints: 2 - 1 + MOMENTUM_ORDERS, momentum: true });
-    const second = attackSquare(first.state, [{ col: 1, row: 1 }], { col: 1, row: 2 });
-    expect(second.attackResult.momentum).toBeUndefined();
-    expect(second.state.actionPoints).toBe(1);
-    const next = confirmHandoff(endTurn(second.state));
-    expect(next.momentum).toBeUndefined();
-  });
-
-  test('a turn with momentum records and replays', () => {
-    const a = createUnit('infantry', 1, 3), b = createUnit('infantry', 1, 3), c = createUnit('infantry', 1, 3);
-    let state = field([[0, 1, a], [1, 1, b], [2, 1, c], [0, 2, createUnit('infantry', 2, 1)], [1, 2, createUnit('infantry', 2, 1)],
-      [2, 2, createUnit('infantry', 2, 1)], [1, 3, createUnit('infantry', 2, 1)]]);
-    const recording = new BattleRecording();
-    for (const col of [0, 1, 2]) {
-      const result = attackSquare(state, [{ col, row: 1 }], { col, row: 2 });
-      recording.capture(state, result.state, result.attackResult);
-      state = result.state;
-    }
-    // Three attacks on two orders: the momentum order paid for the third.
-    expect(state.actionPoints).toBe(0);
-    const replay = recording.export();
-    expect(replay).not.toBeNull();
-    expect(replayBattle(replay).at(-1)!.actionPoints).toBe(0);
+    expect(first.state.grid[2]![0]!.units).toEqual([]);
+    expect(first.state.actionPoints).toBe(1);
+    expect(attackSquare(first.state, [{ col: 1, row: 1 }], { col: 1, row: 2 }).state.actionPoints).toBe(0);
   });
 });

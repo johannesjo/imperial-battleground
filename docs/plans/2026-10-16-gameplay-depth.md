@@ -12,10 +12,10 @@ The goal of this plan is to change those decisions: where to stand, when to comm
 attacking tile with the most figures in the assault. Guns at range 2–3 are out of reach. An assault that
 breaks or clears the tile takes no return fire.
 
-**Momentum.** The first assault each turn that clears its tile earns +1 attack order (`MOMENTUM_ORDERS`,
-tracked by `GameState.momentum`, cleared in `endTurn`).
+**Momentum** (removed in rules 4). The first assault each turn that cleared its tile earned +1 attack
+order. Removed: extra orders from kills snowballed the stronger side.
 
-Together they reward committing enough force to break a tile and punish chip attacks. Flanking (which
+Return fire rewards committing enough force to break a tile and punish chip attacks. Flanking (which
 spreads your figures over several tiles) and guns at range 2 matter more.
 
 AI vs AI, Veteran, 30 battles per scenario (`bun scripts/ai-sim.ts veteran 30`):
@@ -27,8 +27,8 @@ AI vs AI, Veteran, 30 battles per scenario (`bun scripts/ai-sim.ts veteran 30`):
 | Grand Assault | 24–6, 7.5 | 21–8 (1 draw), 8.0 | 8.1 | 1.8 |
 
 Return fire stays rare for the AI because it learned to avoid weak attacks; for a human player it's the
-cost of a careless one. Tuning knobs: `RETURN_FIRE_POWER` (8 felt invisible, 12 is ¾ of a line shot) and
-whether momentum should stay once per turn.
+cost of a careless one. Tuning knob: `RETURN_FIRE_POWER` (8 felt invisible, 12 is ¾ of a line shot). The table was
+recorded with momentum, before rules 4 removed it.
 
 ## Next: Overwatch
 
@@ -45,7 +45,7 @@ whether momentum should stay once per turn.
   happens; a broken mover falls back from where it arrived.
 - **Why it works here:** it makes the opponent's next turn something you plan around. It turns
   approach routes into a real decision without dice or hidden information, and it counters
-  momentum-driven rushes.
+  rushes.
 - **Code:** `moveUnit`/`moveUnits`/`deployUnit` need to return an `AttackResult` when overwatch fires,
   so `applyBattleCommand`, the controller and the animation handle a move that causes combat. That is
   the biggest change. Forecast: `forecastMove` adds "Overwatch at B3 fires: −1 figure". AI: count

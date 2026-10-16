@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, MOMENTUM_ORDERS, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
 import { getSquare, getHomeRow, getReserve } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
@@ -219,9 +219,8 @@ export function endTurn(state: GameState): GameState {
 
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? (state.winner ?? checkWinCondition(state) ?? 1) : state.winner;
-  const { momentum: _, ...rest } = newState;
   return {
-    ...rest,
+    ...newState,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
@@ -437,10 +436,6 @@ export function attackSquare(
         return !hit ? [u] : hit.destroyed ? [] : [{ ...u, level: u.level - hit.damage, wounds: hit.wounds }];
       }) }) };
   }
-  // Momentum: the first tile an army clears each turn earns it another attack order.
-  const cleared = !getSquare(newState, target)?.units.length;
-  const momentum = cleared && !state.momentum;
-
   // Clearing the square lets the line troops that attacked it advance into it this turn.
   const advanceIds = getSquare(newState, target)?.units.length ? [] : allAttackers
     .filter(u => u.type !== 'artillery' && canEnterTerrain(newState, target, u) && plan.attackerSquares.some(p => Math.abs(p.col - target.col) + Math.abs(p.row - target.row) === 1 &&
@@ -450,7 +445,7 @@ export function attackSquare(
     ? { ...sq, units: sq.units.map(u => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
 
   return {
-    state: { ...newState, actionPoints: state.actionPoints - 1 + (momentum ? MOMENTUM_ORDERS : 0), ...momentum ? { momentum: true as const } : {},
+    state: { ...newState, actionPoints: state.actionPoints - 1,
       ...state.cards ? { cards: afterAttackCards(state.cards) } : {} },
     attackResult: {
       attackerIds: allAttackers.map(u => u.id),
@@ -466,7 +461,6 @@ export function attackSquare(
       cornered,
       advanceIds,
       ...fire ? { returnFire: fire.damage, returnFireSquare: fire.from } : {},
-      ...momentum ? { momentum } : {},
       hasMelee: plan.lineShots > 0,
       hasArtillery: allAttackers.some(u => u.type === 'artillery'),
     },

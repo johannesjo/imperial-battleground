@@ -220,10 +220,9 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
         const flagThreat = target.position.row === getHomeRow(state.currentPlayer) + (state.currentPlayer === 1 ? 1 : -1);
         const resolved = attackSquare(state, group.sources, target.position, group.ids);
         const action: Action = () => resolved;
-        // Weigh the figures lost to return fire, and the extra order clearing the tile earns.
+        // Weigh the figures lost to return fire.
         const losses = (resolved.attackResult.returnFire ?? []).reduce((sum, d) => sum + d.healthDamage, 0) / FIGURE_HP;
-        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08 - losses * 2.5
-          + (resolved.attackResult.momentum ? 1.5 : 0), action);
+        offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08 - losses * 2.5, action);
         attacks.set(action, { sources: group.sources, target: target.position, ids: group.ids });
       }
     }
