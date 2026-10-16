@@ -939,7 +939,7 @@ function returnFire(state, target, attackerIds, attackerSquares) {
   const shooters = square?.units.filter((u) => u.owner !== state.currentPlayer && !u.shaken) ?? [];
   if (!shooters.length)
     return null;
-  const exposed = (from) => getSquare(state, from)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
+  const exposed = (from2) => getSquare(state, from2)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter((p) => distance(p, target) === 1 && exposed(p).length).reduce((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) || figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0 ? p : best, null);
   if (!from)
     return null;
@@ -1005,19 +1005,19 @@ var AI_PROFILES = {
 function coordinationValue(state) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
-  const distance = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+  const distance2 = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
   let value = 0;
   for (const sq of own) {
     if (sq.units.some((u) => u.type === "artillery")) {
       const screened = own.some((guard) => guard.units.some((u) => u.type === "infantry") && guard.position.col === sq.position.col && (guard.position.row === sq.position.row || guard.position.row === sq.position.row + (state.currentPlayer === 1 ? 1 : -1)));
-      const threatened = enemy.some((target) => target.units.some((u) => u.type !== "artillery") && distance(target.position, sq.position) <= 2);
+      const threatened = enemy.some((target) => target.units.some((u) => u.type !== "artillery") && distance2(target.position, sq.position) <= 2);
       value += screened ? threatened ? 2 : 0.6 : threatened ? -1 : 0;
     }
     if (sq.units.some((u) => u.type === "cavalry" || u.type === "warriors"))
       for (const target of enemy) {
-        if (distance(sq.position, target.position) !== 1)
+        if (distance2(sq.position, target.position) !== 1)
           continue;
-        const otherDirection = own.some((ally) => ally !== sq && distance(ally.position, target.position) === 1 && ally.units.some((u) => u.type !== "artillery"));
+        const otherDirection = own.some((ally) => ally !== sq && distance2(ally.position, target.position) === 1 && ally.units.some((u) => u.type !== "artillery"));
         if (otherDirection)
           value += 1.4;
         if (target.units.every((u) => u.type === "artillery"))
@@ -1177,8 +1177,8 @@ function planStep(state, profile, random, cards = true) {
         const moved = moveUnit(state, unit.id, square.position, to);
         if (checkWinCondition(moved) === state.currentPlayer)
           return { state: moved };
-        const distance = (pos) => artillery ? Math.min(3, ...enemy.map((sq) => Math.abs(sq.position.col - pos.col))) : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
-        const progress = distance(square.position) - distance(to);
+        const distance2 = (pos) => artillery ? Math.min(3, ...enemy.map((sq) => Math.abs(sq.position.col - pos.col))) : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
+        const progress = distance2(square.position) - distance2(to);
         const enemiesNearby = enemy.filter((sq) => Math.abs(sq.position.row - to.row) + Math.abs(sq.position.col - to.col) === 1);
         const support = getSquare(moved, to).units.reduce((sum, u) => sum + u.level, 0);
         const danger = enemiesNearby.reduce((sum, sq) => sum + sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), 0);
