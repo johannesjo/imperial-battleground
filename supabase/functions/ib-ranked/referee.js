@@ -940,7 +940,7 @@ function returnFire(state, target, attackerIds, attackerSquares) {
   if (!shooters.length)
     return null;
   const exposed = (from) => getSquare(state, from)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
-  const from = attackerSquares.filter((p) => distance(p, target) === 1 && exposed(p).length).reduce((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) ? p : best, null);
+  const from = attackerSquares.filter((p) => distance(p, target) === 1 && exposed(p).length).reduce((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) || figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0 ? p : best, null);
   if (!from)
     return null;
   const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? "plain"] ?? 0;

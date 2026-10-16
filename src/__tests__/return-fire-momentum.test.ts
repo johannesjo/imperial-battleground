@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { attackSquare, confirmHandoff, endTurn } from '../actions';
-import { BattleRecording, replayBattle } from '../commands';
+import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
 import { forecastAttack } from '../forecast';
 import { createInitialState, createUnit } from '../game-state';
 import { MOMENTUM_ORDERS, RETURN_FIRE_POWER, WOODS_COVER } from '../types';
@@ -31,6 +31,16 @@ describe('return fire', () => {
     expect(unitAt(after, 1, 1, front.id)).toMatchObject({ level: 2, wounds: 8 });
     expect(unitAt(after, 0, 2, flank.id)).toEqual(flank);
     expect(after.actionPoints).toBe(1);
+  });
+
+  test('on a tie the first tile in grid order takes the fire, whatever order the regiments were picked in', () => {
+    const left = createUnit('infantry', 1, 2), right = createUnit('infantry', 1, 2), enemy = createUnit('infantry', 2, 3);
+    // A farmhouse garrison holds, so it always fires back.
+    const state = field([[0, 2, left], [2, 2, right], [1, 2, enemy]], [[1, 2, 'farmhouse']]);
+    const a = attackSquare(state, [{ col: 2, row: 2 }, { col: 0, row: 2 }], { col: 1, row: 2 });
+    const b = attackSquare(state, [{ col: 0, row: 2 }, { col: 2, row: 2 }], { col: 1, row: 2 });
+    expect(a.attackResult.returnFireSquare).toEqual({ col: 0, row: 2 });
+    expect(stateFingerprint(a.state)).toBe(stateFingerprint(b.state));
   });
 
   test('cover on the attacking tile blunts return fire, and the forecast shows it', () => {

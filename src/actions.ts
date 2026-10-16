@@ -427,7 +427,7 @@ export function attackSquare(
   }
 
   // Defenders that hold the tile unshaken fire back at the attacking tile beside it with the most
-  // figures in the assault. Guns firing from further off, and attacks that break or clear the tile, escape it.
+  // figures in the assault (the first in grid order on a tie). Guns firing from further off, and attacks that break or clear the tile, escape it.
   const fire = returnFire(newState, target, allAttackers.map(u => u.id), plan.attackerSquares);
   if (fire) {
     const ids = new Set(fire.damage.map(d => d.unitId));
@@ -481,7 +481,9 @@ function returnFire(state: GameState, target: Position, attackerIds: string[], a
   if (!shooters.length) return null;
   const exposed = (from: Position) => getSquare(state, from)?.units.filter(u => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter(p => distance(p, target) === 1 && exposed(p).length)
-    .reduce<Position | null>((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) ? p : best, null);
+    // Ties go to the first tile in grid order, so the outcome never depends on the order regiments were picked.
+    .reduce<Position | null>((best, p) => !best || figures(exposed(p)) > figures(exposed(best))
+      || (figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0) ? p : best, null);
   if (!from) return null;
   const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? 'plain'] ?? 0;
   const points = shooters.reduce((sum, u) => sum + u.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(u) - cover), 0);
