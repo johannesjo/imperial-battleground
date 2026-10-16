@@ -3,6 +3,7 @@ var SCENARIOS = [
   {
     name: "Border Clash",
     description: "3 regiments a side · quick",
+    reserveOrders: 2,
     army: [
       { type: "infantry", level: 2 },
       { type: "cavalry", level: 2 },
@@ -12,6 +13,7 @@ var SCENARIOS = [
   {
     name: "Battle Lines",
     description: "7 regiments a side · reserves",
+    reserveOrders: 2,
     army: [
       { type: "infantry", level: 3 },
       { type: "infantry", level: 2 },
@@ -25,6 +27,7 @@ var SCENARIOS = [
   {
     name: "Grand Assault",
     description: "12 regiments a side · batteries",
+    reserveOrders: 1,
     army: [
       { type: "infantry", level: 3 },
       { type: "infantry", level: 3 },
@@ -46,7 +49,6 @@ var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
-var RESERVE_ORDERS = 2;
 var OPENING_TURNS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
@@ -1509,13 +1511,13 @@ function resetDeployment(state) {
     return state;
   return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
 }
-function createDeploymentState(scenario, options = {}) {
+function createDeploymentState(scenario) {
   let state = {
     ...createBattleState(scenario),
     phase: "deployment",
     deploymentReady: [],
     rules: RULES_VERSION,
-    ...options.reserve === false ? {} : { reserveOrders: { 2: RESERVE_ORDERS } }
+    ...scenario.reserveOrders ? { reserveOrders: { 2: scenario.reserveOrders } } : {}
   };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });

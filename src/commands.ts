@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, MOMENTUM_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, RESERVE_ORDERS, RULES_VERSION } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS, MOMENTUM_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
 import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
@@ -125,7 +125,7 @@ const validPerPlayer = (value: unknown, max: number) => value === undefined || (
 function validOrders(value: Record<string, unknown>): boolean {
   const extra = value.extraOrders as Record<string, number> | undefined, opening = value.openingOrders as Record<string, number> | undefined;
   const reserve = value.reserveOrders as Record<string, number> | undefined;
-  if (!validPerPlayer(extra, MAX_EXTRA_ORDERS) || !validPerPlayer(opening, OPENING_BARRAGE_ORDERS) || !validPerPlayer(reserve, RESERVE_ORDERS)) return false;
+  if (!validPerPlayer(extra, MAX_EXTRA_ORDERS) || !validPerPlayer(opening, OPENING_BARRAGE_ORDERS) || !validPerPlayer(reserve, MAX_RESERVE_ORDERS)) return false;
   if (value.canister !== undefined && (!Array.isArray(value.canister) || value.canister.length > 2
       || value.canister.some(player => player !== 1 && player !== 2))) return false;
   const player = value.currentPlayer as Player;

@@ -6,7 +6,9 @@ import { createCampaignBattle, startCampaign } from '../campaign';
 import { createHordeBattle, startHorde } from '../horde';
 import { createInitialState, createUnit, ordersText, reserveLeft } from '../game-state';
 import { isFairInitialState } from '../online-core';
-import { DEFAULT_AP, RESERVE_ORDERS, SCENARIOS, type GameState, type GridRow, type Unit } from '../types';
+import { DEFAULT_AP, MAX_RESERVE_ORDERS, SCENARIOS, type GameState, type GridRow, type Unit } from '../types';
+
+const RESERVE = SCENARIOS[1]!.reserveOrders!;
 
 /** Both armies deployed, Blue to move. */
 function battle(scenario = 1): GameState {
@@ -27,11 +29,11 @@ function redVolleys(reserve: number): GameState {
 describe('reserve orders', () => {
   test('scenario battles give Red, which moves second, the reserve on top of its two orders', () => {
     const blue = battle();
-    expect(blue.reserveOrders).toEqual({ 2: RESERVE_ORDERS });
+    expect(blue.reserveOrders).toEqual({ 2: RESERVE });
     expect([blue.currentPlayer, blue.actionPoints]).toEqual([1, DEFAULT_AP]);
     const red = confirmHandoff(endTurn(blue));
-    expect([red.actionPoints, reserveLeft(red)]).toEqual([DEFAULT_AP + RESERVE_ORDERS, RESERVE_ORDERS]);
-    expect(ordersText(red)).toBe(`${DEFAULT_AP} attack orders + ${RESERVE_ORDERS} reserve`);
+    expect([red.actionPoints, reserveLeft(red)]).toEqual([DEFAULT_AP + RESERVE, RESERVE]);
+    expect(ordersText(red)).toBe(`${DEFAULT_AP} attack orders + ${RESERVE} reserve`);
     expect(ordersText(blue)).toBe(`${DEFAULT_AP} attack orders`);
   });
 
@@ -39,18 +41,18 @@ describe('reserve orders', () => {
     let red = confirmHandoff(endTurn(battle()));
     red = { ...red, actionPoints: red.actionPoints - DEFAULT_AP };
     const next = confirmHandoff(endTurn(confirmHandoff(endTurn(red))));
-    expect(next.reserveOrders).toEqual({ 2: RESERVE_ORDERS });
-    expect(next.actionPoints).toBe(DEFAULT_AP + RESERVE_ORDERS);
+    expect(next.reserveOrders).toEqual({ 2: RESERVE });
+    expect(next.actionPoints).toBe(DEFAULT_AP + RESERVE);
   });
 
   test('a third attack spends a reserve order, which is gone for later turns', () => {
-    let red = redVolleys(RESERVE_ORDERS);
+    let red = redVolleys(RESERVE);
     for (const col of [0, 1, 2]) red = attackSquare(red, [{ col, row: 2 }], { col, row: 1 }).state;
     expect(red.momentum).toBeUndefined();
-    expect(reserveLeft(red)).toBe(RESERVE_ORDERS - 1);
+    expect(reserveLeft(red)).toBe(RESERVE - 1);
     const after = endTurn(red);
-    expect(after.reserveOrders).toEqual({ 2: RESERVE_ORDERS - 1 });
-    expect(confirmHandoff(endTurn(confirmHandoff(after))).maxActionPoints).toBe(DEFAULT_AP + RESERVE_ORDERS - 1);
+    expect(after.reserveOrders).toEqual({ 2: RESERVE - 1 });
+    expect(confirmHandoff(endTurn(confirmHandoff(after))).maxActionPoints).toBe(DEFAULT_AP + RESERVE - 1);
   });
 
   test('an empty reserve leaves the usual two orders', () => {
@@ -61,14 +63,14 @@ describe('reserve orders', () => {
 
   test('the reserve is part of the fingerprint, the replay check and the online starting state', () => {
     const start = battle();
-    expect(stateFingerprint(start)).not.toBe(stateFingerprint({ ...start, reserveOrders: { 2: RESERVE_ORDERS - 1 } }));
+    expect(stateFingerprint(start)).not.toBe(stateFingerprint({ ...start, reserveOrders: { 2: RESERVE - 1 } }));
     const initial = createDeploymentState(SCENARIOS[0]!);
     expect(isFairInitialState(initial, 0)).toBe(true);
     const { reserveOrders: _, ...noReserve } = initial;
     expect(isFairInitialState(noReserve, 0)).toBe(false);
     // A turn that spends a reserve order replays and verifies, and so does the turn after it.
     const recording = new BattleRecording();
-    let red = redVolleys(RESERVE_ORDERS);
+    let red = redVolleys(RESERVE);
     for (const col of [0, 1, 2]) {
       const { state, attackResult } = attackSquare(red, [{ col, row: 2 }], { col, row: 1 });
       recording.capture(red, state, attackResult);
@@ -81,7 +83,12 @@ describe('reserve orders', () => {
     const back = endTurn(blue);
     recording.capture(blue, back);
     const replayed = replayBattle(JSON.parse(JSON.stringify(recording.export()))).at(-1)!;
-    expect([replayed.reserveOrders, replayed.maxActionPoints]).toEqual([{ 2: RESERVE_ORDERS - 1 }, DEFAULT_AP + RESERVE_ORDERS - 1]);
+    expect([replayed.reserveOrders, replayed.maxActionPoints]).toEqual([{ 2: RESERVE - 1 }, DEFAULT_AP + RESERVE - 1]);
+  });
+
+  test('each scenario sets its own reserve, at most MAX_RESERVE_ORDERS', () => {
+    expect(SCENARIOS.map(s => createDeploymentState(s).reserveOrders)).toEqual([{ 2: 2 }, { 2: 2 }, { 2: 1 }]);
+    for (const scenario of SCENARIOS) expect(scenario.reserveOrders ?? 0).toBeLessThanOrEqual(MAX_RESERVE_ORDERS);
   });
 
   test('Horde and the Campaign set their own odds, without a reserve', () => {

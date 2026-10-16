@@ -1,5 +1,5 @@
 import { createBattleState, getHomeRow, getReserve, getSquare } from './game-state';
-import { RESERVE_ORDERS, RULES_VERSION } from './types';
+import { RULES_VERSION } from './types';
 import type { GameState, GridRow, Player, Position, Scenario, Unit } from './types';
 
 function editable(state: GameState): boolean {
@@ -18,11 +18,11 @@ export function resetDeployment(state: GameState): GameState {
   if (!editable(state)) return state;
   return updateFormation(state, army(state), units => units.filter(u => u.owner !== state.currentPlayer));
 }
-/** Every battle starts here. Red moves second, so scenario battles give it RESERVE_ORDERS; Horde and the
- *  Campaign set their own odds and leave them out (`reserve: false`). */
-export function createDeploymentState(scenario: Scenario, options: { reserve?: boolean } = {}): GameState {
+/** Every battle starts here. Red moves second, so a scenario may give it reserve orders; Horde and the
+ *  Campaign build their own scenarios without them. */
+export function createDeploymentState(scenario: Scenario): GameState {
   let state: GameState = { ...createBattleState(scenario), phase: 'deployment', deploymentReady: [], rules: RULES_VERSION,
-    ...options.reserve === false ? {} : { reserveOrders: { 2: RESERVE_ORDERS } } };
+    ...scenario.reserveOrders ? { reserveOrders: { 2: scenario.reserveOrders } } : {} };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };

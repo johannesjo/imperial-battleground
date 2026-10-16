@@ -352,7 +352,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const size = hordeEnemyRegiments(run, plan);
   const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
     description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Capture the enemy flag or destroy its army.',
-    army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }, { reserve: false }),
+    army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }),
   enemy.dugIn ? dugInTerrain(plan.terrain) : plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   const marshal = hordeMarshal(run)?.id;
