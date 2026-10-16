@@ -212,6 +212,10 @@ function createInitialState(scenario) {
 function reserveLeft(state) {
   return Math.min(state.reserveOrders?.[state.currentPlayer] ?? 0, state.actionPoints);
 }
+function ordersLeft(state) {
+  const reserve = reserveLeft(state);
+  return { regular: state.actionPoints - reserve, reserve };
+}
 function getSquare(state, pos) {
   const row = state.grid[pos.row];
   if (!row)
@@ -1052,7 +1056,7 @@ function cardOptions(state, risk) {
       let gain = 0;
       if (card === "rally")
         gain = strongestAttack(play) - attack;
-      else if (card === "orders" && state.actionPoints === 0)
+      else if (card === "orders" && ordersLeft(state).regular === 0)
         gain = strongestAttack(play);
       else if (card === "march") {
         const sq = play.grid.flat().find((s) => s.units.some((u) => u.id === target.id));

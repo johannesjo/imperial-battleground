@@ -8,7 +8,7 @@ import { IMPACT_TIME } from '../battle-animation';
 import { coordinate, armyName, poolName, selectionFeedback, unitName } from '../feedback';
 import type { Feedback } from '../feedback';
 import { replayBattle } from '../commands';
-import { getSquare } from '../game-state';
+import { getSquare, ordersLeft } from '../game-state';
 import { isFast } from '../rules';
 import { defenceOrder, isGuard, remainingHealth } from '../combat';
 import { armyTotals, flagExposed } from '../battle-summary';
@@ -170,6 +170,8 @@ function primaryAction(): PrimaryAction | null {
     const verb = assaultVerb(plan?.pools?.map(p => p.type) ?? []);
     if (state.actionPoints <= 0) return { label: 'NO ATTACK ORDERS LEFT', short: 'NO ORDERS', ready: false };
     if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE', ready: false };
+    // Spending a battle-long reserve order should never happen unnoticed.
+    if (!ordersLeft(state).regular) return { label: `${verb} · USES RESERVE ORDER`, short: `${verb} · RESERVE`, ready: true };
     return { label: `${verb} · ${plan.healthDamage ?? 0} DAMAGE`, short: verb, ready: true };
   }
   if (plannedMove && movePreview) {

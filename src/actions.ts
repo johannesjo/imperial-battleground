@@ -190,7 +190,8 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
-/** Opening orders apply on each army's first OPENING_TURNS turns; both armies' nth turns share a turn number. */
+/** Opening orders apply on each army's first OPENING_TURNS turns; both armies' nth turns share a turn number.
+ *  Any reserve orders left come on top, counted last (see reserveLeft). */
 export function ordersPerTurn(state: GameState, player: Player, turn = state.turnNumber): number {
   return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0)
     + (state.reserveOrders?.[player] ?? 0);

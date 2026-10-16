@@ -41,12 +41,22 @@ function seeded(seed: number): () => number {
   };
 }
 
+/** Fisher-Yates: every order equally likely. */
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
 /** A random legal home-row formation, so battles differ the way players' formations do. Regiments
  *  that find no room stay in reserve. */
 function randomDeployment(state: GameState, random: () => number): GameState {
   const row = getHomeRow(state.currentPlayer);
-  for (const unit of [...getReserve(state, state.currentPlayer)].sort(() => random() - 0.5)) {
-    for (const col of [0, 1, 2].sort(() => random() - 0.5)) {
+  for (const unit of shuffled(getReserve(state, state.currentPlayer), random)) {
+    for (const col of shuffled([0, 1, 2], random)) {
       const placed = placeDeployment(state, unit.id, { col, row });
       if (placed !== state) { state = placed; break; }
     }
@@ -64,7 +74,8 @@ function opening(scenario: number, seed: number, first: Player): GameState {
   // Past the handoff screen, Red deploys in turn.
   state = deploy({ ...state, phase: 'deployment' });
   if (first === 1) return confirmHandoff(state);
-  // Real battles always open with Blue; to let Red move first, the reserve orders go to Blue instead.
+  // Real battles always open with Blue; to let Red move first, the reserve orders go to Blue instead. The
+  // first mover never holds a reserve, so Blue's opening orders already suit Red.
   const reserve = state.reserveOrders?.[2];
   return { ...confirmHandoff(state), currentPlayer: 2, ...reserve !== undefined ? { reserveOrders: { 1: reserve } } : {} };
 }

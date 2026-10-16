@@ -77,10 +77,16 @@ export function reserveLeft(state: GameState): number {
   return Math.min(state.reserveOrders?.[state.currentPlayer] ?? 0, state.actionPoints);
 }
 
-/** "2 attack orders", or "1 attack order + 2 reserve" while reserve orders are left. */
+/** The army on turn's attack orders left, split into this turn's regular ones and its reserve. */
+export function ordersLeft(state: GameState): { regular: number; reserve: number } {
+  const reserve = reserveLeft(state);
+  return { regular: state.actionPoints - reserve, reserve };
+}
+
+/** "2 attack orders", or "1 attack order + 2 reserve orders" while reserve orders are left. */
 export function ordersText(state: GameState): string {
-  const reserve = reserveLeft(state), regular = state.actionPoints - reserve;
-  return `${regular} attack order${regular === 1 ? '' : 's'}${reserve ? ` + ${reserve} reserve` : ''}`;
+  const { regular, reserve } = ordersLeft(state);
+  return `${regular} attack order${regular === 1 ? '' : 's'}${reserve ? ` + ${reserve} reserve order${reserve === 1 ? '' : 's'}` : ''}`;
 }
 
 export function getSquare(state: GameState, pos: Position): Square | undefined {
