@@ -10,9 +10,9 @@ The goal of this plan is to change those decisions: where to stand, when to comm
 **Return fire.** Defenders that hold their tile unshaken fire back after an assault: 12 per figure
 (`RETURN_FIRE_POWER`, plus their rank and upgrade bonus, less the attacking tile's cover) at the adjacent
 attacking tile with the most figures in the assault. Guns at range 2–3 are out of reach. An assault that
-breaks or clears the tile takes no return fire.
+breaks or clears the tile takes no return fire. Since rules 4, defending guns never fire back.
 
-**Momentum** (removed in rules 4). The first assault each turn that cleared its tile earned +1 attack
+**Momentum** (removed in rules 6). The first assault each turn that cleared its tile earned +1 attack
 order. Removed: extra orders from kills snowballed the stronger side.
 
 Return fire rewards committing enough force to break a tile and punish chip attacks. Flanking (which
@@ -28,7 +28,7 @@ AI vs AI, Veteran, 30 battles per scenario (`bun scripts/ai-sim.ts veteran 30`):
 
 Return fire stays rare for the AI because it learned to avoid weak attacks; for a human player it's the
 cost of a careless one. Tuning knob: `RETURN_FIRE_POWER` (8 felt invisible, 12 is ¾ of a line shot). The table was
-recorded with momentum, before rules 4 removed it.
+recorded with momentum, before rules 6 removed it.
 
 ## Next: Overwatch
 

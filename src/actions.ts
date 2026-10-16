@@ -1,8 +1,8 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
-import { getSquare, getHomeRow, getReserve } from './game-state';
+import { getSquare, getHomeRow, getReserve, reserveLeft } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
 import { afterAttackCards, dugIn, nextTurnCards, volleyBonus } from './cards';
@@ -190,9 +190,11 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
   return { ...state, grid };
 }
 
-/** Opening orders apply on turn one only; both armies' first turns share that number. */
+/** Opening orders apply on each army's first OPENING_TURNS turns; both armies' nth turns share a turn number.
+ *  Any reserve orders left come on top, counted last (see reserveLeft). */
 export function ordersPerTurn(state: GameState, player: Player, turn = state.turnNumber): number {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn === 1 ? state.openingOrders?.[player] ?? 0 : 0);
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0)
+    + (state.reserveOrders?.[player] ?? 0);
 }
 
 /** Shaken regiments recover once their own turn has passed; unused advances lapse. */
@@ -216,11 +218,15 @@ export function endTurn(state: GameState): GameState {
 
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
+  // Whatever reserve the finished turn did not reach stays for later turns.
+  const reserveOrders = state.reserveOrders?.[state.currentPlayer] !== undefined
+    ? { reserveOrders: { ...state.reserveOrders, [state.currentPlayer]: reserveLeft(state) } } : {};
 
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? (state.winner ?? checkWinCondition(state) ?? 1) : state.winner;
   return {
     ...newState,
+    ...reserveOrders,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
@@ -425,7 +431,7 @@ export function attackSquare(
     cornered.push(unit.id);
   }
 
-  // Defenders that hold the tile unshaken fire back at the attacking tile beside it with the most
+  // Defenders other than guns that hold the tile unshaken fire back at the attacking tile beside it with the most
   // figures in the assault (the first in grid order on a tie). Guns firing from further off, and attacks that break or clear the tile, escape it.
   const fire = returnFire(newState, target, allAttackers.map(u => u.id), plan.attackerSquares);
   if (fire) {
@@ -468,10 +474,11 @@ export function attackSquare(
 }
 
 /** Return fire after an assault: the attacking tile next to the target that takes it, and the losses
- *  there. Null when no unshaken defender holds the tile or no attacker stands beside it. */
+ *  there. Null when no unshaken defender other than a gun holds the tile or no attacker stands beside it. */
 function returnFire(state: GameState, target: Position, attackerIds: string[], attackerSquares: Position[]) {
   const square = getSquare(state, target);
-  const shooters = square?.units.filter(u => u.owner !== state.currentPlayer && !u.shaken) ?? [];
+  // Guns cannot be turned and reloaded in time, so only line troops fire back.
+  const shooters = square?.units.filter(u => u.owner !== state.currentPlayer && !u.shaken && u.type !== 'artillery') ?? [];
   if (!shooters.length) return null;
   const exposed = (from: Position) => getSquare(state, from)?.units.filter(u => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter(p => distance(p, target) === 1 && exposed(p).length)

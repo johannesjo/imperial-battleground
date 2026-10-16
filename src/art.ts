@@ -73,17 +73,26 @@ export const MUSKET_FLIGHT = 0.045;
 // Muskets fire a coordinated salvo; slower cannonballs launch earlier to arrive with it.
 export const volleyTime = (regiment: number, figure: number, type: UnitType) => type === 'infantry' || type === 'warriors'
   ? IMPACT_TIME - MUSKET_FLIGHT : 0.18 + (regiment % 3) * 0.025 + figure * 0.015;
+// Defenders that hold their tile answer once the assault has landed, before anyone moves off.
+export const RETURN_VOLLEY = 0.585;
+export const RETURN_IMPACT = RETURN_VOLLEY + MUSKET_FLIGHT;
+/** A short ripple along the defending line; each ball still lands one musket flight after its shot. */
+export const returnVolleyTime = (regiment: number, figure: number) => RETURN_VOLLEY + (regiment % 3) * 0.008 + figure * 0.003;
 export type TroopFacing = 'north' | 'south' | 'east' | 'west';
-export interface FigureMotion { kind: 'march' | 'attack'; progress: number; volleyIndex: number }
+/** `return`: a defender firing back after the assault. */
+export interface FigureMotion { kind: 'march' | 'attack' | 'return'; progress: number; volleyIndex: number }
+/** When a figure in a firing motion pulls the trigger. */
+export const shotTime = (motion: FigureMotion, figure: number, type: UnitType) => motion.kind === 'return'
+  ? returnVolleyTime(motion.volleyIndex, figure) : volleyTime(motion.volleyIndex, figure, type);
 
 /** Shared frame selection keeps each moving figure and its cast shadow in step. */
 export function figureFrame(type: UnitType, motion: FigureMotion | undefined, figure: number, facing: TroopFacing = 'west'): number {
   if (!motion || motion.progress <= 0 || motion.progress >= 1) return 0;
   const t = motion.progress;
   if (motion.kind === 'march') return 2 + Math.floor(t * 4 + figure * 0.5) % 2;
-  if (type === 'cavalry') return t > 0.18 && t < 0.62
+  if (type === 'cavalry') return motion.kind === 'attack' && t > 0.18 && t < 0.62
     ? (facing === 'north' || facing === 'south' ? 2 : 0) + Math.floor(t * 12 + figure * 0.5) % 2 : 0;
-  return t - volleyTime(motion.volleyIndex, figure, type) > 0.1 && t < 0.94 ? 1 : 0;
+  return t - shotTime(motion, figure, type) > 0.1 && t < 0.94 ? 1 : 0;
 }
 
 function load(image: HTMLImageElement, path: string): Promise<void> {
@@ -394,12 +403,12 @@ export function drawRegiment(ctx: CanvasRenderingContext2D, type: UnitType, owne
         const lift = type === 'artillery' ? 0.006 : type === 'cavalry' ? 0.025 : 0.018;
         ctx.translate(0, -Math.abs(stride) * size * lift);
       } else if (type === 'cavalry') {
-        if (t > 0.18 && t < 0.62) {
+        if (motion.kind === 'attack' && t > 0.18 && t < 0.62) {
           const envelope = Math.min(1, (t - 0.18) / 0.06, (0.62 - t) / 0.06);
           ctx.translate(0, -Math.abs(Math.sin(t * Math.PI * 12 + i)) * size * 0.035 * envelope);
         }
       } else {
-        const sinceShot = t - volleyTime(motion.volleyIndex, i, type);
+        const sinceShot = t - shotTime(motion, i, type);
         if (sinceShot >= 0 && sinceShot < 0.1) {
           const recoil = Math.sin(sinceShot / 0.1 * Math.PI) * size * (type === 'artillery' ? 0.08 : 0.04);
           ctx.translate(view ? 0 : recoil, view ? recoil * (facing === 'north' ? 1 : -1) : 0);

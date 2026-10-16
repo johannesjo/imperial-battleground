@@ -1,7 +1,7 @@
 import { forecastAttack } from './forecast';
 import { CARDS, feinting, forcedMarch, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
-import { getSquare } from './game-state';
+import { getSquare, ordersLeft } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
 import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
@@ -109,10 +109,12 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     const hit = plan.returnFire.map(d => { const unit = getSquare(state, plan.returnFireSquare!)?.units.find(u => u.id === d.unitId);
       return unit ? `${unitName(unit)} ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `, ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}` : ''; }).filter(Boolean);
     reasons.push(`Return fire: the defenders hold and fire back at ${coordinate(plan.returnFireSquare)}, ${RETURN_FIRE_POWER} damage per figure less cover: ${hit.join('; ')}.`);
-  } else if (plan.totalShots) reasons.push(`No return fire: only defenders that hold their tile unshaken fire back (${RETURN_FIRE_POWER} per figure), and only at attackers beside it.`);
+  } else if (plan.totalShots) reasons.push(`No return fire: only musketeers, cavalry and warriors that hold their tile unshaken fire back (${RETURN_FIRE_POWER} per figure), never guns, and only at attackers beside it.`);
   reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
+  const orders = ordersLeft(state);
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
+  else if (!orders.regular) reasons.unshift(`Uses a reserve order: ${orders.reserve - 1} left for the battle. End the turn instead to save it.`);
   return { title: `Assault on ${coordinate(target)} · 1 attack order`,
     summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`].filter(Boolean).join(' · ') || 'no fallback'}${
       plan.returnDamage ? ` · return fire ${plan.returnDamage} damage${plan.returnLosses ? `, ${plan.returnLosses} of ours lost` : ''}` : ''}`,

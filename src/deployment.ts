@@ -18,8 +18,11 @@ export function resetDeployment(state: GameState): GameState {
   if (!editable(state)) return state;
   return updateFormation(state, army(state), units => units.filter(u => u.owner !== state.currentPlayer));
 }
+/** Every battle starts here. Red moves second, so a scenario may give it reserve orders; Horde and the
+ *  Campaign build their own scenarios without them. */
 export function createDeploymentState(scenario: Scenario): GameState {
-  let state: GameState = { ...createBattleState(scenario), phase: 'deployment', deploymentReady: [], rules: RULES_VERSION };
+  let state: GameState = { ...createBattleState(scenario), phase: 'deployment', deploymentReady: [], rules: RULES_VERSION,
+    ...scenario.reserveOrders ? { reserveOrders: { 2: scenario.reserveOrders } } : {} };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };

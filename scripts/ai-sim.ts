@@ -17,7 +17,8 @@ for (const [index, scenario] of SCENARIOS.entries()) {
     const random = seeded(g * 7919 + index);
     let state: GameState = withTerrain(createDeploymentState(scenario), randomTerrain({ symmetric: true }, random));
     state = readyDeployment(quickDeployment(state));
-    state = readyDeployment(quickDeployment(state));
+    // Past the handoff screen, Red deploys in turn.
+    state = readyDeployment(quickDeployment({ ...state, phase: 'deployment' }));
     state = confirmHandoff(state);
     const aiRandom = seeded(g * 31 + 1);
     let steps = 0;

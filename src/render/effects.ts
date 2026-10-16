@@ -1,9 +1,9 @@
 // src/render/effects.ts
 // Battle effects while an attack resolves: muzzle flashes, powder smoke, shot, impacts and damage labels.
-import { troopPoses, IMPACT_TIME } from '../battle-animation';
+import { troopPoses, returnFireShooters, IMPACT_TIME, RETURN_IMPACT } from '../battle-animation';
 import type { BattleAnimation, TroopPose } from '../battle-animation';
 import { boardToScreen } from '../battlefield-view';
-import { figureSlot, figureFacing, volleyTime, MUSKET_FLIGHT } from '../art';
+import { figureSlot, figureFacing, volleyTime, returnVolleyTime, MUSKET_FLIGHT } from '../art';
 import { monoFont } from '../theme';
 import type { RenderContext } from './context';
 
@@ -69,6 +69,58 @@ function renderCannonImpact(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.restore();
 }
 
+/** Where one figure's muzzle is, on screen, for a regiment drawn at `center`. */
+function muzzleOf(rc: RenderContext, pose: TroopPose, center: { x: number; y: number }, figure: number) {
+  const { cellSize } = rc;
+  const slot = figureSlot(figure, pose.unit.square), facing = figureFacing(figure, pose.facing, pose.unit.square);
+  const facesRight = facing === 'east', vertical = facing === 'north' || facing === 'south';
+  const x = center.x + slot[0] * pose.size * cellSize * rc.unitScale;
+  const y = center.y + slot[1] * pose.size * cellSize * rc.unitScale;
+  const muzzleScale = pose.size * cellSize * rc.unitScale * 0.55;
+  const north = facing === 'north', gun = pose.unit.type === 'artillery';
+  return { x, y,
+    muzzleX: x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34)),
+    muzzleY: y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18) };
+}
+
+interface Shot { muzzleX: number; muzzleY: number; smokeX: number; smokeY: number; landX: number; landY: number;
+  aimX: number; aimY: number; shotAt: number; arrival: number; cannon: boolean }
+/** One figure's shot: muzzle flash, powder smoke, the ball in flight and where it lands. */
+function renderShot(rc: RenderContext, shot: Shot, t: number, effectScale: number): void {
+  const { ctx, cellSize } = rc;
+  const { muzzleX, muzzleY, landX, landY, shotAt, arrival, cannon } = shot;
+  const dx = shot.aimX - muzzleX, dy = shot.aimY - muzzleY, length = Math.hypot(dx, dy) || 1;
+  if (t >= shotAt && t < shotAt + 0.035) {
+    const fade = 1 - (t - shotAt) / 0.035;
+    ctx.save(); ctx.globalAlpha *= fade;
+    drawSoftParticle(ctx, 'flash', muzzleX, muzzleY, (cannon ? 17 : 9) * effectScale);
+    ctx.translate(muzzleX, muzzleY); ctx.rotate(Math.atan2(dy, dx));
+    ctx.fillStyle = '#fff1b1'; ctx.beginPath();
+    ctx.moveTo(-2, -2 * effectScale); ctx.lineTo((cannon ? 16 : 9) * effectScale, 0);
+    ctx.lineTo(-2, 2 * effectScale); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  renderPowderSmoke(ctx, shot.smokeX, shot.smokeY, (t - shotAt) / (0.98 - shotAt), effectScale, cannon);
+  if (cannon) renderCannonImpact(ctx, landX, landY, (t - arrival) / (1 - arrival), effectScale);
+  const firing = (t - shotAt) / (arrival - shotAt);
+  if (!cannon && firing > 1 && firing < 1.7) {
+    ctx.save(); ctx.globalAlpha = (1.7 - firing) / 0.7;
+    ctx.fillStyle = '#d6c9a0';
+    ctx.beginPath(); ctx.arc(landX, landY, (2 + (firing - 1) * 5) * effectScale, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  if (firing >= 0 && firing <= 1) {
+    const px = muzzleX + (landX - muzzleX) * firing;
+    const py = muzzleY + (landY - muzzleY) * firing - (cannon ? Math.sin(firing * Math.PI) * cellSize * 0.16 : 0);
+    if (cannon) {
+      ctx.fillStyle = '#20231f'; ctx.beginPath(); ctx.arc(px, py, 2.5 * effectScale, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#777967'; ctx.beginPath(); ctx.arc(px - effectScale, py - effectScale, effectScale, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.strokeStyle = '#fff3b9'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx / length * 12, py - dy / length * 12); ctx.stroke();
+    }
+  }
+}
+
 /** Gunfire comes from participating regiments, never every unit in the source square. */
 export function renderBattleEffects(rc: RenderContext, animation: BattleAnimation, t: number, gridTop: number, flipped: boolean, poses: TroopPose[]): void {
   const { ctx, cellSize, gridOffsetX } = rc;
@@ -87,19 +139,8 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
     const start = before.get(id) ?? pose;
     const origin = boardToScreen(rc, start.x, start.y);
     for (let figure = 0; figure < pose.unit.level; figure++) {
-      const slot = figureSlot(figure, pose.unit.square), facing = figureFacing(figure, pose.facing, pose.unit.square);
-      const facesRight = facing === 'east', vertical = facing === 'north' || facing === 'south';
-      const x = center.x + slot[0] * pose.size * cellSize * rc.unitScale;
-      const y = center.y + slot[1] * pose.size * cellSize * rc.unitScale;
-      const dx = tx - x, dy = ty - y, length = Math.hypot(dx, dy) || 1;
-      const muzzleScale = pose.size * cellSize * rc.unitScale * 0.55;
-      const north = facing === 'north', gun = pose.unit.type === 'artillery';
-      const muzzleX = x + muzzleScale * (vertical ? (gun ? -0.075 : north ? -0.1 : 0) : (facesRight ? 0.34 : -0.34));
-      const muzzleY = y + muzzleScale * (vertical ? (gun ? north ? -0.18 : 0.055 : north ? -0.4 : -0.19) : gun ? -0.1 : -0.18);
+      const { x, y, muzzleX, muzzleY } = muzzleOf(rc, pose, center, figure);
       const shotAt = volleyTime(index, figure, pose.unit.type);
-      // Musket balls cross the field in about 100 ms at normal playback speed.
-      const travelTime = pose.unit.type === 'infantry' ? MUSKET_FLIGHT : IMPACT_TIME - shotAt;
-      const firing = (t - shotAt) / travelTime;
       if (pose.unit.type === 'cavalry') {
         if (t > 0.25 && t < 0.55) {
           ctx.strokeStyle = '#fff2bc'; ctx.lineWidth = 2;
@@ -108,37 +149,29 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
         continue;
       }
       const cannon = pose.unit.type === 'artillery';
-      if (t >= shotAt && t < shotAt + 0.035) {
-        const fade = 1 - (t - shotAt) / 0.035;
-        ctx.save(); ctx.globalAlpha *= fade;
-        drawSoftParticle(ctx, 'flash', muzzleX, muzzleY, (cannon ? 17 : 9) * effectScale);
-        ctx.translate(muzzleX, muzzleY); ctx.rotate(Math.atan2(dy, dx));
-        ctx.fillStyle = '#fff1b1'; ctx.beginPath();
-        ctx.moveTo(-2, -2 * effectScale); ctx.lineTo((cannon ? 16 : 9) * effectScale, 0);
-        ctx.lineTo(-2, 2 * effectScale); ctx.closePath(); ctx.fill(); ctx.restore();
-      }
-      renderPowderSmoke(ctx, muzzleX + origin.x - center.x, muzzleY + origin.y - center.y, (t - shotAt) / (0.98 - shotAt), effectScale, cannon);
       // Each ball has its own fixed landing point, shared by its trajectory and impact.
-      const landX = tx + (cannon ? ((figure + index) % 5 - 2) * cellSize * 0.035 : 0);
-      const landY = ty + (cannon ? (figure % 3 - 1) * cellSize * 0.035 : 0);
-      if (cannon) renderCannonImpact(ctx, landX, landY, (t - IMPACT_TIME) / (1 - IMPACT_TIME), effectScale);
-      if (!cannon && firing > 1 && firing < 1.7) {
-        ctx.save(); ctx.globalAlpha = (1.7 - firing) / 0.7;
-        ctx.fillStyle = '#d6c9a0';
-        ctx.beginPath(); ctx.arc(landX, landY, (2 + (firing - 1) * 5) * effectScale, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-      if (firing >= 0 && firing <= 1) {
-        const px = muzzleX + (landX - muzzleX) * firing;
-        const py = muzzleY + (landY - muzzleY) * firing - (cannon ? Math.sin(firing * Math.PI) * cellSize * 0.16 : 0);
-        if (cannon) {
-          ctx.fillStyle = '#20231f'; ctx.beginPath(); ctx.arc(px, py, 2.5 * effectScale, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#777967'; ctx.beginPath(); ctx.arc(px - effectScale, py - effectScale, effectScale, 0, Math.PI * 2); ctx.fill();
-        } else {
-          ctx.strokeStyle = '#fff3b9'; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx / length * 12, py - dy / length * 12); ctx.stroke();
-        }
-      }
+      // Musket balls cross the field in about 100 ms at normal playback speed.
+      renderShot(rc, { muzzleX, muzzleY, smokeX: muzzleX + origin.x - center.x, smokeY: muzzleY + origin.y - center.y,
+        landX: tx + (cannon ? ((figure + index) % 5 - 2) * cellSize * 0.035 : 0), landY: ty + (cannon ? (figure % 3 - 1) * cellSize * 0.035 : 0),
+        aimX: tx, aimY: ty, shotAt, arrival: pose.unit.type === 'infantry' ? shotAt + MUSKET_FLIGHT : IMPACT_TIME, cannon }, t, effectScale);
+    }
+  }
+  // Return fire: the defenders that held fire back at the attacking tile, each ball landing among the regiments it hits.
+  const victims = (result.returnFire ?? []).map(d => moving.get(d.unitId) ?? before.get(d.unitId)).filter(p => !!p);
+  if (victims.length) for (const [index, shooter] of returnFireShooters(animation).entries()) {
+    const pose = moving.get(shooter.id);
+    if (!pose) continue;
+    const center = boardToScreen(rc, pose.x, pose.y);
+    for (let figure = 0; figure < pose.unit.level; figure++) {
+      const shotAt = returnVolleyTime(index, figure);
+      if (t < shotAt || t > 1) continue;
+      const { muzzleX, muzzleY } = muzzleOf(rc, pose, center, figure);
+      const victim = victims[(figure + index) % victims.length]!;
+      const aim = boardToScreen(rc, victim.x, victim.y);
+      const spread = victim.size * cellSize * rc.unitScale * 0.18;
+      renderShot(rc, { muzzleX, muzzleY, smokeX: muzzleX, smokeY: muzzleY, aimX: aim.x, aimY: aim.y,
+        landX: aim.x + ((figure * 7 + index * 3) % 5 - 2) * spread * 0.5, landY: aim.y + ((figure * 5 + index) % 3 - 1) * spread * 0.4,
+        shotAt, arrival: shotAt + MUSKET_FLIGHT, cannon: false }, t, effectScale);
     }
   }
   if (t >= IMPACT_TIME) {
@@ -164,22 +197,27 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
       ctx.fillStyle = damage.destroyed ? '#ffb9a0' : '#fff0c1'; ctx.fillText(text, x, labelY);
       ctx.restore();
     }
-    // The defenders' return fire follows the main impact.
-    const late = (impact - 0.12) / 0.88;
-    const label = (text: string, x: number, y: number, color: string) => {
-      ctx.save(); ctx.globalAlpha *= Math.max(0, Math.min(1, late / 0.06, (1 - late) / 0.18));
+    // Return fire is named as its volley lands.
+    const late = (impact - 0.12) / 0.88, answered = (t - RETURN_IMPACT) / (1 - RETURN_IMPACT);
+    const label = (text: string, x: number, y: number, color: string, age: number) => {
+      ctx.save(); ctx.globalAlpha *= Math.max(0, Math.min(1, age / 0.06, (1 - age) / 0.18));
       ctx.font = monoFont(12, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(text).width + 8;
       ctx.fillStyle = '#231c17e8'; ctx.fillRect(x - w / 2, y - 9, w, 18);
       ctx.fillStyle = color; ctx.fillText(text, x, y);
       ctx.restore();
     };
-    if (late > 0) for (const damage of result.returnFire ?? []) {
-      const pose = before.get(damage.unitId);
+    if (answered > 0) for (const damage of result.returnFire ?? []) {
+      const pose = moving.get(damage.unitId) ?? before.get(damage.unitId);
       if (!pose) continue;
       const { x, y } = boardToScreen(rc, pose.x, pose.y);
+      if (answered < 0.3) for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3 + 0.4;
+        ctx.fillStyle = '#d6c9a0';
+        ctx.fillRect(x + Math.cos(angle) * answered * 70, y + Math.sin(angle) * answered * 70, 3, 3);
+      }
       label(damage.destroyed ? 'RETURN FIRE · DESTROYED' : damage.damage ? `RETURN FIRE −${damage.damage}` : `RETURN FIRE −${damage.healthDamage} HP`,
-        x, y - pose.size * cellSize * rc.unitScale * 0.4 - late * 10, '#ffb9a0');
+        x, y - pose.size * cellSize * rc.unitScale * 0.4 - answered * 10, '#ffb9a0', answered);
     }
   }
   ctx.restore();

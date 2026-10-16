@@ -3,7 +3,7 @@ import { chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBatt
 import { placeDeployment } from '../deployment';
 import { confirmHandoff, endTurn, ordersPerTurn } from '../actions';
 import { BattleRecording, replayBattle } from '../commands';
-import { CANISTER_POWER, DEFAULT_AP, OPENING_BARRAGE_ORDERS, type GameState } from '../types';
+import { CANISTER_POWER, DEFAULT_AP, OPENING_BARRAGE_ORDERS, OPENING_TURNS, type GameState } from '../types';
 import type { TerrainMap } from '../terrain';
 
 const OPEN: TerrainMap = Array.from({ length: 4 }, () => ['plain', 'plain', 'plain'] as const);
@@ -28,14 +28,15 @@ describe('enemy army archetypes', () => {
     expect(HORDE_ARMIES.siege.description).toContain(`${CANISTER_POWER}`);
   });
 
-  test('the Raiding Party is mostly cavalry with extra orders on red\'s first turn only', () => {
+  test('the Raiding Party is mostly cavalry with extra orders on red\'s opening turns only', () => {
     const state = battle('raiders');
     const types = state.p2Reserve.map(unit => unit.type);
     expect(types.filter(type => type === 'cavalry').length).toBeGreaterThan(types.length / 2);
     expect(state.openingOrders).toEqual({ 2: OPENING_BARRAGE_ORDERS });
     expect(state.actionPoints).toBe(DEFAULT_AP);
     expect(ordersPerTurn(state, 2, 1)).toBe(DEFAULT_AP + OPENING_BARRAGE_ORDERS);
-    expect(ordersPerTurn(state, 2, 2)).toBe(DEFAULT_AP);
+    expect(ordersPerTurn(state, 2, OPENING_TURNS)).toBe(DEFAULT_AP + OPENING_BARRAGE_ORDERS);
+    expect(ordersPerTurn(state, 2, OPENING_TURNS + 1)).toBe(DEFAULT_AP);
   });
 
   test('a raiding party led by the Hammer keeps one opening edge, so its replay still verifies', () => {
