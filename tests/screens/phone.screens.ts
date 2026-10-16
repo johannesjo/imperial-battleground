@@ -151,6 +151,8 @@ test('horde camp', async ({ page }) => {
   await expect(camp).toBeInViewport({ ratio: 1 });
   // The camp opens at its top: the heading must show, not be scrolled away by focusing the first card.
   await expectUnobstructed(page.locator('#horde-title'));
+  await expect(page.locator('[data-horde-mode="daily"]')).toHaveAttribute('aria-checked', 'true');
+  await expectUnobstructed(page.locator('[data-horde-mode="free"]'));
   // Cards and buttons below may need a scroll on short screens, but must be reachable and uncovered.
   for (const control of [page.locator('#horde-cards > button').first(), page.locator('#horde-leave')]) {
     await control.scrollIntoViewIfNeeded();
@@ -168,7 +170,10 @@ test('horde final stats', async ({ page }) => {
   await page.reload();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
+  // Play Horde opens on today's Daily March; the saved free run resumes from the switch.
   await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  await page.locator('[data-horde-mode="free"]').tap();
   await settle(page, 1000);
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#horde-leave').tap();
@@ -192,6 +197,8 @@ test('horde route', async ({ page }) => {
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
   await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  await page.locator('[data-horde-mode="free"]').tap();
   await settle(page, 1000);
   await expect(page.locator('#horde-camp')).toHaveAttribute('data-screen', 'route');
   await expectScreen(page, 'horde-route');

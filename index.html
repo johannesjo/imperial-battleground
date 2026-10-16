@@ -216,6 +216,15 @@
     #horde-army[hidden] { display: none; }
     #horde-army strong { color: #dfe9f6; font-weight: bold; }
     #horde-army span { color: #c8d3c0; }
+    #horde-mode { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+    #horde-mode button { display: grid; align-content: center; gap: 1px; min-height: 52px; padding: 6px 10px; border-radius: 0; line-height: 1.25; }
+    #horde-mode button:first-child { border-radius: 6px 0 0 6px; }
+    #horde-mode button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+    #horde-mode strong { font-size: 15px; }
+    #horde-mode small { font-size: 12px; color: #c9b98e; }
+    #horde-mode button[aria-checked="true"] { background: #c9b17a; border-color: #c9b17a; color: #18221b; }
+    #horde-mode button[aria-checked="true"] strong { color: #18221b; }
+    #horde-mode button[aria-checked="true"] small { color: #3a3320; }
     #horde-options { display: grid; gap: 6px; margin: 8px 0 4px; }
     #horde-options[hidden], #horde-options [hidden] { display: none; }
     .horde-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #c9b98e; }
@@ -324,6 +333,7 @@
     #horde-camp[data-screen="commander"] #horde-report,
     #horde-camp:not([data-screen="reward"], [data-screen="route"]) #horde-army,
     #horde-camp:not([data-screen="commander"]) #horde-options,
+    #horde-camp:not([data-screen="commander"]) #horde-mode,
     #horde-camp:not([data-screen="final"], [data-screen="defeat"]) #horde-retry { display: none; }
     #horde-camp:is([data-screen="commander"], [data-screen="final"]) #horde-camp-pause { display: none; }
     #horde-camp[data-screen="final"] #horde-result { padding-bottom: 8px; }
@@ -869,10 +879,6 @@
       <span class="mode-text"><strong>Multiplayer</strong><span>Invite a friend online</span></span>
       <span id="online-waiting-badge" class="mode-badge" hidden></span>
     </button>
-    <button id="start-daily" class="mode-card daily">
-      <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M10 15l1.5 1.5L15 13"/></svg>
-      <span class="mode-text"><strong>Daily March</strong><span>One shared run a day · leaderboard</span></span>
-    </button>
     <button id="start-campaign" class="mode-card daily campaign">
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>
       <span class="mode-text"><strong>Campaign</strong><span>5 linked battles · your army carries over</span></span>
@@ -1015,7 +1021,7 @@
     </details>
     <details class="rules-section">
       <summary>Daily March, Campaign &amp; Puzzles</summary>
-      <p><strong>Daily March:</strong> one Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Glory and Command Cards are off. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared, then by fewest retries (waves fought again after a defeat or after leaving a battle under way), then by fewest regiments lost over the whole run; runs from older app versions report no retries and rank after those that do; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
+      <p><strong>Daily March:</strong> Play Horde opens on it each day until your board run is in; switch to Free run at the top of the commander screen for your own opponent level, Glory and Command Cards. One Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Glory and Command Cards are off. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared, then by fewest retries (waves fought again after a defeat or after leaving a battle under way), then by fewest regiments lost over the whole run; runs from older app versions report no retries and rank after those that do; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
       <p><strong>Campaign:</strong> five linked battles along the Valmont Road, each with its own fixed armies, ground and goal. Your army carries over: after a victory survivors heal and gain experience, the fallen stay lost, and new regiments join. A lost or conceded battle can be retried with the army you marched in with. Progress autosaves; Save &amp; exit continues later from the start of the battle.</p>
       <p><strong>Puzzles:</strong> fixed positions where you must win in this one turn, by taking the red flag on B4 or destroying every red regiment. Red never moves. Combat has no dice, so every puzzle has an exact answer. Hint shows the next step of an answer from where your regiments stand, or tells you there is no win left; Retry starts over, and so does ending your turn. Solved puzzles are remembered on this device.</p>
     </details>
@@ -1145,6 +1151,10 @@
     </div>
   </dialog>
   <dialog id="horde-camp" aria-labelledby="horde-title">
+    <div id="horde-mode" role="radiogroup" aria-label="Run">
+      <button role="radio" data-horde-mode="daily" aria-checked="true"><strong>Daily March</strong><small></small></button>
+      <button role="radio" data-horde-mode="free" aria-checked="false"><strong>Free run</strong><small></small></button>
+    </div>
     <h2 id="horde-title"></h2>
     <p id="horde-summary"></p>
     <p id="horde-report"></p>

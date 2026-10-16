@@ -76,6 +76,8 @@ function openHorde(daily: boolean) {
   setOpponent(save.difficulty);
   hideBoard();
   if (save.stage === 'battle') {
+    // Switching runs from the commander screen goes straight back into battle.
+    hordeCamp.close();
     // A battle that had begun is fought again from its start: after a defeat, or after leaving it.
     if (save.begun) {
       // Capped like the save check and the board, so a long run never writes a save it then rejects.
@@ -122,13 +124,29 @@ function pauseHorde() {
   hordeCamp.close(); clearHordeRun();
   returnToMenu(); draw();
 }
+/** Play Horde opens the Daily March: one in progress, or today's while its board run is still open; otherwise a free run. */
+const opensDaily = () => !!savedDaily || dailyCounts(dailyKey());
+/** The Daily March / Free run switch atop the commander screen; a run's autosave resumes when switched to. */
+function syncHordeMode() {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-horde-mode]')) {
+    const daily = button.dataset.hordeMode === 'daily', save = daily ? savedDaily : savedHorde;
+    button.setAttribute('aria-checked', String(daily === !!dailyDay));
+    button.querySelector('small')!.textContent = save ? `Saved · wave ${save.run.wave}`
+      : daily ? dailyCounts(dailyKey()) ? 'Today · leaderboard' : 'Practice today' : 'Any level · Glory';
+    button.onclick = () => {
+      if (hordeCamp.dataset.screen !== 'commander' || daily === !!dailyDay) return;
+      openHorde(daily);
+    };
+  }
+}
 /** Opens the commander choice for a new run; a daily run seeds it with today's date. */
 function showHordeCommanders(daily: boolean) {
   dailyDay = daily ? dailyKey() : null;
   horde = null;
   const seed = dailyDay ? dailySeed(dailyDay) : undefined, practice = !!dailyDay && !dailyCounts(dailyDay);
   hordeCamp.dataset.screen = 'commander';
-  document.getElementById('horde-title')!.textContent = dailyDay ? `Daily March · ${dailyDay}` : 'Choose your commander';
+  // The switch above already names the run.
+  document.getElementById('horde-title')!.textContent = 'Choose your commander';
   document.getElementById('horde-summary')!.textContent = !dailyDay
     ? 'Your commander sets your starting army and how it grows. Enemy marshals lead the 5th and final waves.'
     : practice
@@ -136,6 +154,7 @@ function showHordeCommanders(daily: boolean) {
     : 'Everyone faces the same commanders, battles and Veteran opponent today. Retried waves show on the board. Saved until you finish or end it.';
   document.getElementById('horde-choice')!.textContent = `Choose a commander → Wave 1${practice ? ' · practice run' : dailyDay ? ' · counts for the board' : ''}`;
   hordeMarshalNote.hidden = true;
+  syncHordeMode();
   syncHordeOptions();
   commanderOffer = chooseHordeCommanders(seed);
   renderCommanders(seed);
@@ -485,13 +504,13 @@ export function syncHordeControls() {
   const save = dailyDay ? savedDaily : savedHorde;
   if (horde && !waveSettled && save?.stage === 'battle' && !save.begun && ['playing', 'handoff'].includes(state.phase)) checkpointHorde('battle', true);
   // Short titles: on a phone a long one wraps and strands its last word. The details go in the line below.
-  hordeButton.querySelector('strong')!.textContent = savedHorde ? 'Continue Horde' : 'Play Horde';
-  hordeButton.querySelector('.mode-text > span')!.textContent = savedHorde
-    ? `Wave ${savedHorde.run.wave} · ${savedHorde.stage === 'battle' ? 'resumes at the start of the wave' : 'choose your next upgrade or battle'}`
+  const daily = opensDaily();
+  hordeButton.querySelector('strong')!.textContent = savedDaily || (savedHorde && !daily) ? 'Continue Horde' : 'Play Horde';
+  hordeButton.querySelector('.mode-text > span')!.textContent = savedDaily
+    ? `Daily March · wave ${savedDaily.run.wave} · autosaved`
+    : daily ? `Today's Daily March · ${savedHorde ? 'free run saved' : 'leaderboard'}`
+    : savedHorde ? `Wave ${savedHorde.run.wave} · ${savedHorde.stage === 'battle' ? 'resumes at the start of the wave' : 'choose your next upgrade or battle'}`
     : `Survive ${HORDE_FINAL_WAVE} waves · upgrade after every win`;
-  document.querySelector('#start-daily strong')!.textContent = savedDaily ? 'Continue Daily March' : 'Daily March';
-  document.querySelector('#start-daily .mode-text > span')!.textContent = savedDaily
-    ? `${savedDaily.dailyDay} · wave ${savedDaily.run.wave} · autosaved` : 'One shared run a day · leaderboard';
   for (const id of ['horde-pause', 'horde-abort']) {
     const button = document.getElementById(id) as HTMLButtonElement;
     button.hidden = !(horde || (campaign && id === 'horde-pause')) || state.phase === 'game-over' || state.phase === 'scenario-select';
@@ -513,8 +532,7 @@ export function setupHordeCamp() {
     waveSettled = true;
     showHordeFinal(horde.wave - 1, state.phase === 'deployment' ? horde.lost ?? 0 : hordeRunLosses(horde, state));
   };
-  hordeButton.onclick = () => openHorde(false);
-  document.getElementById('start-daily')!.onclick = () => openHorde(true);
+  hordeButton.onclick = () => openHorde(opensDaily());
   document.getElementById('horde-retry')!.onclick = () => {
     if (hordeCamp.dataset.screen === 'defeat') { hordeCamp.close(); openHorde(!!dailyDay); }
     else showHordeCommanders(!!dailyDay);
