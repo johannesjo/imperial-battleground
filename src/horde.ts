@@ -186,7 +186,7 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   // Short one-liners: route cards must fit a 360px-wide phone.
   siege: { id: 'siege', title: 'Siege Train', description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
     pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', experience: 1, canister: true },
-  raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} orders on their first ${OPENING_TURNS} turns.`,
+  raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on first ${OPENING_TURNS} turns.`,
     pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', experience: 1, openingOrders: OPENING_BARRAGE_ORDERS },
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,
     pattern: ['infantry', 'infantry', 'artillery', 'infantry', 'cavalry'], experience: 1, dugIn: true },
@@ -275,7 +275,7 @@ const CARDS: readonly HordeCard[] = [
   { id: 'figures', title: 'Expanded Regiments', description: '+1 figure for every regiment, new recruits too. Max 5 figures.' },
   { id: 'infantry-reinforcements', title: 'Fresh Musketeers', description: '2 musketeer regiments join.' },
   { id: 'combined-reinforcements', title: 'Specialist Reinforcements', description: '1 cavalry and 1 field gun join.' },
-  { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn. Max ${DEFAULT_AP + MAX_EXTRA_ORDERS} per turn.` },
+  { id: 'orders', title: 'Staff Officers', description: `+1 attack order every turn, up to +${MAX_EXTRA_ORDERS}.` },
   { id: 'guard-cavalry', title: 'Guard Cuirassiers', description: 'An Elite heavy cavalry regiment joins. Once per run.' },
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
   { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure musketeer regiments join. Numbers, not quality.' },

@@ -12,7 +12,7 @@
  * A fair scenario has the first mover winning about half the decided battles. With 100 battles per
  * side the margin is roughly ±7 points, so treat smaller differences as noise.
  */
-import { checkWinCondition, confirmHandoff, endTurn, ordersPerTurn } from '../src/actions';
+import { checkWinCondition, confirmHandoff, endTurn } from '../src/actions';
 import { computerStep, type AIDifficulty } from '../src/ai';
 import { createDeploymentState, placeDeployment, quickDeployment, readyDeployment } from '../src/deployment';
 import { getHomeRow, getReserve } from '../src/game-state';
@@ -30,9 +30,15 @@ const only = arg('scenario', '');
 const formations = arg('formations', 'random');
 const MAX_TURNS = 30;
 
+/** mulberry32: neighbouring seeds give unrelated streams from the first draw on. */
 function seeded(seed: number): () => number {
-  let s = seed % 2147483647 || 1;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** A random legal home-row formation, so battles differ the way players' formations do. Regiments
@@ -57,27 +63,33 @@ function opening(scenario: number, seed: number, first: Player): GameState {
   state = deploy(state);
   // Past the handoff screen, Red deploys in turn.
   state = deploy({ ...state, phase: 'deployment' });
-  if (first === 1) return confirmHandoff(state);
-  // Real battles always open with Blue; to let Red move first, swap any opening orders too.
-  const openingOrders = { 1: state.openingOrders?.[2] ?? 0, 2: state.openingOrders?.[1] ?? 0 };
-  const playing: GameState = { ...confirmHandoff(state), currentPlayer: 2, openingOrders };
-  const orders = ordersPerTurn(playing, 2);
-  return { ...playing, actionPoints: orders, maxActionPoints: orders };
+  // Real battles always open with Blue. Scenarios carry no opening orders, so Red can simply take the first move.
+  return { ...confirmHandoff(state), currentPlayer: first };
 }
 
+/** Plays to the end. `turns` counts the first mover's turns, so both sides get MAX_TURNS each. */
 function play(state: GameState, random: () => number): { winner: Player | null; turns: number; flag: boolean } {
+  const first = state.currentPlayer;
+  let turns = 1;
   for (let steps = 0, inTurn = 0; steps < 4000; steps++) {
     const winner = state.winner ?? checkWinCondition(state);
-    if (winner || state.turnNumber > MAX_TURNS) {
-      const flag = !!winner && !!state.grid[winner === 1 ? 3 : 0]![1]!.units.some(u => u.owner === winner);
-      return { winner, turns: state.turnNumber, flag };
+    if (winner || turns > MAX_TURNS) {
+      // The standard is taken when the winner holds the enemy's central home square while the enemy still stands.
+      const loserStands = state.grid.flat().some(sq => sq.units.some(u => u.owner !== winner)) || (winner === 1 ? state.p2Reserve : state.p1Reserve).length > 0;
+      const flag = !!winner && loserStands && !!state.grid[winner === 1 ? 3 : 0]![1]!.units.some(u => u.owner === winner);
+      return { winner, turns, flag };
     }
-    if (state.phase === 'handoff') { state = confirmHandoff(state); inTurn = 0; continue; }
+    if (state.phase === 'handoff') {
+      state = confirmHandoff(state);
+      if (state.currentPlayer === first) turns++;
+      inTurn = 0;
+      continue;
+    }
     const next = inTurn++ < 40 ? computerStep(state, difficulty, random) : null;
     if (next) state = next.state;
     else { state = endTurn(state); inTurn = 0; }
   }
-  return { winner: null, turns: state.turnNumber, flag: false };
+  return { winner: null, turns, flag: false };
 }
 
 console.log(`${games} battles per side · ${difficulty} · ${terrainMode} terrain · ${formations} formations`);
