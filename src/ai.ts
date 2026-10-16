@@ -1,6 +1,6 @@
 import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, previewAttack, endTurn, confirmHandoff, squareFormers } from './actions';
 import { remainingHealth } from './combat';
-import { getHomeRow, getReserve, getSquare } from './game-state';
+import { getHomeRow, getReserve, getSquare, ordersLeft } from './game-state';
 import { canDeploy, getValidMoves } from './rules';
 import { cardTargets, hand, playCard } from './cards';
 import type { CardId } from './cards';
@@ -110,8 +110,8 @@ function cardOptions(state: GameState, risk: (s: GameState) => number): Array<{ 
       let gain = 0;
       // A Volley is played just before the attack it strengthens; see volleyFirst.
       if (card === 'rally') gain = strongestAttack(play) - attack;
-      // Saved for when the orders run out: the extra order then goes to the best attack left.
-      else if (card === 'orders' && state.actionPoints === 0) gain = strongestAttack(play);
+      // Saved for when this turn's orders run out, before any reserve: the extra order then goes to the best attack left.
+      else if (card === 'orders' && ordersLeft(state).regular === 0) gain = strongestAttack(play);
       else if (card === 'march') {
         const sq = play.grid.flat().find(s => s.units.some(u => u.id === target.id))!;
         const unit = sq.units.find(u => u.id === target.id)!;

@@ -8,7 +8,7 @@ import {
   createHordeBattle, dailySeed, HORDE_COMMANDERS, hordeExperience, HORDE_FINAL_WAVE, HORDE_MARSHALS, hordeMarshal, hordeRandom, hordeSpoils,
   MARSHAL_POWER, MARSHAL_WAVES, startHorde, troopRank, type HordeCommanderId, type HordeMarshalId, type HordeRun,
 } from '../horde';
-import { DEFAULT_AP, OPENING_BARRAGE_ORDERS, type GameState } from '../types';
+import { DEFAULT_AP, OPENING_BARRAGE_ORDERS, OPENING_TURNS, type GameState } from '../types';
 
 const victory = (state: GameState): GameState => ({ ...state, phase: 'game-over', winner: 1 });
 const withMarshal = (run: HordeRun, marshal: HordeMarshalId): HordeRun => ({ ...run, wave: MARSHAL_WAVES[0], marshals: [marshal, marshal] });
@@ -114,9 +114,15 @@ describe('horde marshals', () => {
     const hammer = playing(createHordeBattle(withMarshal(run, 'hammer')));
     expect(hammer.openingOrders).toEqual({ 1: OPENING_BARRAGE_ORDERS, 2: OPENING_BARRAGE_ORDERS });
     expect(hammer.extraOrders).toEqual({ 1: 1 });
-    const red = confirmHandoff(endTurn(hammer));
-    expect(red.actionPoints).toBe(DEFAULT_AP + OPENING_BARRAGE_ORDERS);
-    expect(confirmHandoff(endTurn(red)).actionPoints).toBe(DEFAULT_AP + 1);
+    // Both openings last OPENING_TURNS turns, then only Staff Officers remain.
+    let red = confirmHandoff(endTurn(hammer));
+    for (let turn = 1; turn <= OPENING_TURNS; turn++) {
+      expect(red.actionPoints).toBe(DEFAULT_AP + OPENING_BARRAGE_ORDERS);
+      const blue = confirmHandoff(endTurn(red));
+      expect(blue.actionPoints).toBe(DEFAULT_AP + 1 + (turn < OPENING_TURNS ? OPENING_BARRAGE_ORDERS : 0));
+      red = confirmHandoff(endTurn(blue));
+    }
+    expect(red.actionPoints).toBe(DEFAULT_AP);
 
     const anvil = playing(createHordeBattle(withMarshal(run, 'gunner')));
     expect(anvil.canister).toEqual([1, 2]);
