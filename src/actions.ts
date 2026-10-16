@@ -432,7 +432,7 @@ export function attackSquare(
     cornered.push(unit.id);
   }
 
-  // Defenders that hold the tile unshaken fire back at the attacking tile beside it with the most
+  // Defenders other than guns that hold the tile unshaken fire back at the attacking tile beside it with the most
   // figures in the assault (the first in grid order on a tie). Guns firing from further off, and attacks that break or clear the tile, escape it.
   const fire = returnFire(newState, target, allAttackers.map(u => u.id), plan.attackerSquares);
   if (fire) {
@@ -480,10 +480,11 @@ export function attackSquare(
 }
 
 /** Return fire after an assault: the attacking tile next to the target that takes it, and the losses
- *  there. Null when no unshaken defender holds the tile or no attacker stands beside it. */
+ *  there. Null when no unshaken defender other than a gun holds the tile or no attacker stands beside it. */
 function returnFire(state: GameState, target: Position, attackerIds: string[], attackerSquares: Position[]) {
   const square = getSquare(state, target);
-  const shooters = square?.units.filter(u => u.owner !== state.currentPlayer && !u.shaken) ?? [];
+  // Guns cannot be turned and reloaded in time, so only line troops fire back.
+  const shooters = square?.units.filter(u => u.owner !== state.currentPlayer && !u.shaken && u.type !== 'artillery') ?? [];
   if (!shooters.length) return null;
   const exposed = (from: Position) => getSquare(state, from)?.units.filter(u => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter(p => distance(p, target) === 1 && exposed(p).length)

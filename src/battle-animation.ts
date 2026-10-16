@@ -1,5 +1,5 @@
 import { movementRoute } from './rules';
-import { regimentLayout, IMPACT_TIME, volleyTime } from './art';
+import { regimentLayout, IMPACT_TIME, RETURN_IMPACT, RETURN_VOLLEY, volleyTime } from './art';
 import type { FigureMotion, TroopFacing } from './art';
 import type { AttackResult, GameState, Unit } from './types';
 
@@ -20,7 +20,7 @@ export interface TroopPose {
   motion?: FigureMotion;
   facing: TroopFacing;
 }
-export { IMPACT_TIME } from './art';
+export { IMPACT_TIME, RETURN_IMPACT } from './art';
 export const BATTLE_DURATION = 2400;
 export const MOVE_DURATION = 650;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -52,6 +52,14 @@ export function troopPoses(state: GameState, flipped: boolean): Map<string, Troo
   return poses;
 }
 
+/** The defenders that fire back after an assault: those still holding the tile unshaken, never guns. */
+export function returnFireShooters(animation: BattleAnimation): Unit[] {
+  const attack = animation.attack;
+  if (!attack?.returnFire?.length) return [];
+  return animation.after.grid[attack.targetSquare.row]![attack.targetSquare.col]!.units
+    .filter(u => u.owner !== animation.before.currentPlayer && !u.shaken && u.type !== 'artillery');
+}
+
 export function battlePhase(animation: BattleAnimation, progress: number): string {
   if (!animation.attack) return 'Maneuvering';
   const attackers = animation.before.grid.flat().flatMap(sq => sq.units).filter(u => animation.attack!.attackerIds.includes(u.id));
@@ -60,6 +68,7 @@ export function battlePhase(animation: BattleAnimation, progress: number): strin
   // Name what actually happens: who strikes, and whether anyone falls back afterwards.
   const melee = attackers.some(u => u.type === 'cavalry' || u.type === 'warriors'), fire = attackers.some(u => u.type === 'infantry' || u.type === 'artillery');
   if (progress < IMPACT_TIME) return melee && fire ? 'Volley & charge' : melee ? 'Charge' : 'Volley';
+  if (animation.attack.returnFire?.length && progress >= RETURN_VOLLEY - 0.03 && progress < 0.8) return 'Return fire';
   if (progress < 0.67) return 'Impact';
   return animation.attack.retreatMoves?.length || animation.attack.retreats?.length ? 'Fallback' : 'Reload';
 }
@@ -77,7 +86,11 @@ function prepareAnimation(animation: BattleAnimation, flipped: boolean) {
     const via = movementRoute(animation.before, pose.unit, from, to)[1];
     if (via) corners.set(id, { x: (flipped ? 2 - via.col : via.col) + 0.5, y: (flipped ? via.row : 3 - via.row) + 0.5 });
   }
-  return { before, after, fromSquares, toSquares, corners, ids: [...new Set([...before.keys(), ...after.keys()])] };
+  const shooters = animation.attack ? returnFireShooters(animation).map(u => u.id) : [];
+  const fireSquare = animation.attack?.returnFireSquare;
+  const fireAt = fireSquare && { x: (flipped ? 2 - fireSquare.col : fireSquare.col) + 0.5, y: (flipped ? fireSquare.row : 3 - fireSquare.row) + 0.5 };
+  const returnHits = new Set(animation.attack?.returnFire?.map(d => d.unitId));
+  return { before, after, fromSquares, toSquares, corners, shooters, fireAt, returnHits, ids: [...new Set([...before.keys(), ...after.keys()])] };
 }
 const preparedAnimations = new WeakMap<BattleAnimation, Map<boolean, ReturnType<typeof prepareAnimation>>>();
 
@@ -87,7 +100,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
   if (!orientations) preparedAnimations.set(animation, orientations = new Map());
   let prepared = orientations.get(flipped);
   if (!prepared) orientations.set(flipped, prepared = prepareAnimation(animation, flipped));
-  const { before, after, fromSquares, toSquares, corners, ids } = prepared;
+  const { before, after, fromSquares, toSquares, corners, shooters, fireAt, returnHits, ids } = prepared;
   const t = clamp(progress);
   const attack = animation.attack;
   const targetX = attack ? (flipped ? 2 - attack.targetSquare.col : attack.targetSquare.col) + 0.5 : 0;
@@ -102,7 +115,10 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const start = oldPose ?? reserveStart ?? { ...fallback, y: (fallback.unit.owner === 1) !== flipped ? 4.3 : -0.3, opacity: 0 };
     const end = newPose ?? start;
     const killed = !newPose;
-    const opacity = killed ? 1 - clamp((t - IMPACT_TIME) / 0.28) : oldPose || reserveStart ? 1 : clamp(t * 3);
+    // Attackers caught by return fire keep their figures until the defenders' shot lands.
+    const struck = returnHits.has(id);
+    const hitAt = struck ? RETURN_IMPACT : IMPACT_TIME;
+    const opacity = killed ? 1 - clamp((t - hitAt) / 0.28) : oldPose || reserveStart ? 1 : clamp(t * 3);
     if (opacity <= 0) continue;
     let dx = end.x - start.x, dy = end.y - start.y;
     let x = start.x + (end.x - start.x) * travel;
@@ -134,7 +150,13 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
       const reaction = Math.sin((t - IMPACT_TIME) / 0.1 * Math.PI) * (attack.hasArtillery ? 0.035 : 0.018);
       x += dx / length * reaction; y += dy / length * reaction;
     }
-    const unit = attack && t < IMPACT_TIME ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
+    if (struck && t >= RETURN_IMPACT && t < RETURN_IMPACT + 0.1) {
+      // Flinch away from the defenders' volley.
+      const dx = start.x - targetX, dy = start.y - targetY, length = Math.hypot(dx, dy) || 1;
+      const reaction = Math.sin((t - RETURN_IMPACT) / 0.1 * Math.PI) * 0.018;
+      x += dx / length * reaction; y += dy / length * reaction;
+    }
+    const unit = attack && t < hitAt ? start.unit : killed ? { ...start.unit, level: 0 } : end.unit;
     const losses = start.unit.level - unit.level;
     const fromSquare = fromSquares.get(id);
     const toSquare = toSquares.get(id);
@@ -142,10 +164,15 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;
     const returning = start.unit.type === 'cavalry' && t > IMPACT_TIME && t < 0.62 ? -1 : 1;
+    // Defenders that hold turn on the attacking tile once the assault has landed, then fire back.
+    const shooter = shooters.indexOf(id);
+    const answering = shooter >= 0 && fireAt && t >= IMPACT_TIME + 0.04 && t < 1;
     result.push({ ...start, unit, x, y, facing: attack?.attackerIds.includes(id) ? troopFacing((targetX - start.x) * returning, (targetY - start.y) * returning, start.facing)
+      : answering ? troopFacing(fireAt.x - x, fireAt.y - y, start.facing)
       : marching ? troopFacing(dx, dy, start.facing) : t >= 1 ? end.facing : start.facing, size: start.size + (end.size - start.size) * travel, opacity,
-      casualties: losses > 0 ? { count: losses, progress: clamp((t - IMPACT_TIME) / 0.28) } : undefined,
+      casualties: losses > 0 ? { count: losses, progress: clamp((t - hitAt) / 0.28) } : undefined,
       motion: attack?.attackerIds.includes(id) ? { kind: 'attack', progress: t, volleyIndex: attack.attackerIds.indexOf(id) }
+        : shooter >= 0 && !marching ? { kind: 'return', progress: t, volleyIndex: shooter }
         : marching ? { kind: 'march', progress: marchProgress, volleyIndex: 0 } : undefined });
   }
   return result;

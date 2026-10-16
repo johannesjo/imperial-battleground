@@ -111,7 +111,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     const hit = plan.returnFire.map(d => { const unit = getSquare(state, plan.returnFireSquare!)?.units.find(u => u.id === d.unitId);
       return unit ? `${unitName(unit)} ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `, ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}` : ''; }).filter(Boolean);
     reasons.push(`Return fire: the defenders hold and fire back at ${coordinate(plan.returnFireSquare)}, ${RETURN_FIRE_POWER} damage per figure less cover: ${hit.join('; ')}.`);
-  } else if (plan.totalShots) reasons.push(`No return fire: only defenders that hold their tile unshaken fire back (${RETURN_FIRE_POWER} per figure), and only at attackers beside it.`);
+  } else if (plan.totalShots) reasons.push(`No return fire: only musketeers, cavalry and warriors that hold their tile unshaken fire back (${RETURN_FIRE_POWER} per figure), never guns, and only at attackers beside it.`);
   reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   const orders = ordersLeft(state);

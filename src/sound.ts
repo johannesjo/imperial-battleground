@@ -1,5 +1,5 @@
-import { IMPACT_TIME, volleyTime } from './art';
-import { troopPoses } from './battle-animation';
+import { IMPACT_TIME, RETURN_IMPACT, returnVolleyTime, volleyTime } from './art';
+import { returnFireShooters, troopPoses } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import type { UnitType } from './types';
 
@@ -32,6 +32,16 @@ export function battleSoundEvents(animation: BattleAnimation, flipped: boolean):
     if (attack.attackerIds.some(id => before.get(id)?.unit.type === 'cavalry'))
       events.push({ kind: 'clash', at: seconds * IMPACT_TIME, pan: pan(x), gain: 0.65 });
     if (attack.damagePoints) events.push({ kind: attack.hasArtillery ? 'blast' : 'impact', at: seconds * IMPACT_TIME, pan: pan(x), gain: 1 });
+    // The defenders that held answer with their own volley.
+    const shooters = returnFireShooters(animation), struck = attack.returnFireSquare;
+    if (shooters.length && struck) {
+      const gain = 0.8 / Math.sqrt(shooters.length);
+      shooters.forEach((unit, regiment) => {
+        for (let figure = 0; figure < unit.level; figure++)
+          events.push({ kind: 'musket', at: seconds * returnVolleyTime(regiment, figure), pan: pan(x), gain: gain / Math.sqrt(unit.level) });
+      });
+      events.push({ kind: 'impact', at: seconds * RETURN_IMPACT, pan: pan((flipped ? 2 - struck.col : struck.col) + 0.5), gain: 0.7 });
+    }
   }
   const moving = [...after.values()].filter(p => {
     const old = before.get(p.unit.id);

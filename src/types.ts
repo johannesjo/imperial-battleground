@@ -199,7 +199,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 
 // Constants
 export const GRID_COLS = 3;
@@ -257,7 +257,7 @@ export const FARMHOUSE_COVER = 8;
 /** Incoming damage per shot is reduced by the target square's cover. */
 export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 
-/** Return fire: damage per figure that defenders holding their tile deal back to the attackers beside it. */
+/** Return fire: damage per figure that defenders (not guns) holding their tile deal back to the attackers beside it. */
 export const RETURN_FIRE_POWER = 12;
 /** Momentum: attack orders gained, once per turn, by clearing a tile of every enemy. */
 export const MOMENTUM_ORDERS = 1;
