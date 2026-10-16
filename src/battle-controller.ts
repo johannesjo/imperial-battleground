@@ -7,7 +7,7 @@ import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } 
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
 import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
-import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, battlePhase } from './battle-animation';
+import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, RETURN_IMPACT, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
 import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
@@ -448,6 +448,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
   clearSelection();
   battleSound.battle(activeAnimation, isFlipped());
   if (attack) battleHaptics.buzz(attack.unitDamage.some(u => u.destroyed) ? 'destroyed' : 'hit', activeAnimation.duration * IMPACT_TIME / 1000);
+  if (attack?.returnFire?.length) battleHaptics.buzz(attack.returnFire.some(u => u.destroyed) ? 'destroyed' : 'hit', activeAnimation.duration * RETURN_IMPACT / 1000);
   finishAction();
   recordTransition(before, state, attack);
   if (online && !remote && state.phase === 'game-over') sendOnlineTurn();

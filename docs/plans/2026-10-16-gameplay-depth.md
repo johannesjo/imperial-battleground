@@ -10,7 +10,7 @@ The goal of this plan is to change those decisions: where to stand, when to comm
 **Return fire.** Defenders that hold their tile unshaken fire back after an assault: 12 per figure
 (`RETURN_FIRE_POWER`, plus their rank and upgrade bonus, less the attacking tile's cover) at the adjacent
 attacking tile with the most figures in the assault. Guns at range 2–3 are out of reach. An assault that
-breaks or clears the tile takes no return fire.
+breaks or clears the tile takes no return fire. Since rules 4, defending guns never fire back.
 
 **Momentum.** The first assault each turn that clears its tile earns +1 attack order (`MOMENTUM_ORDERS`,
 tracked by `GameState.momentum`, cleared in `endTurn`).

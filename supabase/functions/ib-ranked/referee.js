@@ -41,7 +41,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 3;
+var RULES_VERSION = 4;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -936,7 +936,7 @@ function attackSquare(state, fromSquares, target, unitIds) {
 }
 function returnFire(state, target, attackerIds, attackerSquares) {
   const square = getSquare(state, target);
-  const shooters = square?.units.filter((u) => u.owner !== state.currentPlayer && !u.shaken) ?? [];
+  const shooters = square?.units.filter((u) => u.owner !== state.currentPlayer && !u.shaken && u.type !== "artillery") ?? [];
   if (!shooters.length)
     return null;
   const exposed = (from2) => getSquare(state, from2)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
