@@ -3,7 +3,7 @@ import { CARDS, feinting, forcedMarch, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
 import { getSquare } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
-import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, MOMENTUM_ORDERS, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
@@ -105,11 +105,19 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     : 'No fallback: a regiment falls back only after losing two figures (one under bombardment) with room behind it. Elites and farmhouse garrisons always hold.');
   if (plan.corneredCount) reasons.push(`Cornered: ${plan.corneredCount} regiment${plan.corneredCount === 1 ? ' has' : 's have'} no room to fall back, so ${plan.corneredCount === 1 ? 'it loses' : 'each loses'} one more figure.`);
   if (plan.advanceIds.length) reasons.push('The tile is cleared: the adjacent attacking musketeers and cavalry may advance into it this turn.');
+  if (plan.momentum) reasons.push(`Momentum: clearing the tile earns +${MOMENTUM_ORDERS} attack order this turn (once per turn).`);
+  else if (plan.cleared && state.actionPoints) reasons.push('Momentum already gained this turn.');
+  if (plan.returnFireSquare) {
+    const hit = plan.returnFire.map(d => { const unit = getSquare(state, plan.returnFireSquare!)?.units.find(u => u.id === d.unitId);
+      return unit ? `${unitName(unit)} ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `, ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}` : ''; }).filter(Boolean);
+    reasons.push(`Return fire: the defenders hold and fire back at ${coordinate(plan.returnFireSquare)}, ${RETURN_FIRE_POWER} damage per figure less cover: ${hit.join('; ')}.`);
+  } else if (plan.totalShots) reasons.push(`No return fire: only defenders that hold their tile unshaken fire back (${RETURN_FIRE_POWER} per figure), and only at attackers beside it.`);
   reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   return { title: `Assault on ${coordinate(target)} · 1 attack order`,
-    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`].filter(Boolean).join(' · ') || 'no fallback'}`,
+    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`].filter(Boolean).join(' · ') || 'no fallback'}${
+      plan.momentum ? ` · +${MOMENTUM_ORDERS} order` : plan.returnDamage ? ` · return fire ${plan.returnDamage} damage${plan.returnLosses ? `, ${plan.returnLosses} of ours lost` : ''}` : ''}`,
     reasons, tags };
 }
 
@@ -134,7 +142,12 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       const retreated = destination && coordinate(destination.position) !== coordinate(result.targetSquare);
       return `${unitName(unit)}: ${remainingHealth(unit)} → ${d.remainingHealth} health; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : retreated ? `; fell back to ${coordinate(destination.position)}` : ''}${result.cornered?.includes(d.unitId) ? '; cornered with no room to fall back' : ''}`;
     });
-    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: details.join(' · ') || 'No damage dealt.' };
+    const returned = result.returnFire?.map(d => {
+      const unit = oldUnits.find(u => u.id === d.unitId)!;
+      return `${unitName(unit)} hit by return fire: ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}`;
+    }) ?? [];
+    if (result.momentum) returned.push(`Tile cleared: +${MOMENTUM_ORDERS} attack order`);
+    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: [...details, ...returned].join(' · ') || 'No damage dealt.' };
   }
   const card = !before.cards?.played ? playedCard(after) : null;
   if (card) {
