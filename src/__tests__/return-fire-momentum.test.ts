@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { attackSquare, confirmHandoff, endTurn } from '../actions';
+import { animatedTroops, battlePhase, returnFireShooters, BATTLE_DURATION, IMPACT_TIME, RETURN_IMPACT } from '../battle-animation';
+import { battleSoundEvents } from '../sound';
 import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
 import { forecastAttack } from '../forecast';
 import { createInitialState, createUnit } from '../game-state';
@@ -66,6 +68,15 @@ describe('return fire', () => {
     const shaken = attackSquare(field([[1, 1, attacker], [1, 2, { ...enemy, shaken: true }]]), [{ col: 1, row: 1 }], { col: 1, row: 2 });
     expect(shaken.attackResult.returnFire).toBeUndefined();
   });
+
+  test('defending guns never fire back; line troops beside them still do', () => {
+    const attacker = createUnit('infantry', 1, 1), guns = createUnit('artillery', 2, 5), line = createUnit('infantry', 2, 1);
+    const alone = attackSquare(field([[1, 1, attacker], [1, 2, guns]]), [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    expect(alone.attackResult.returnFire).toBeUndefined();
+    expect(unitAt(alone.state, 1, 1, attacker.id)).toBeDefined();
+    const mixed = attackSquare(field([[1, 1, attacker], [1, 2, guns], [1, 2, line]]), [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    expect(mixed.attackResult.returnFire?.[0]?.healthDamage).toBe(RETURN_FIRE_POWER);
+  });
 });
 
 describe('momentum', () => {
@@ -98,5 +109,43 @@ describe('momentum', () => {
     const replay = recording.export();
     expect(replay).not.toBeNull();
     expect(replayBattle(replay).at(-1)!.actionPoints).toBe(0);
+  });
+});
+
+describe('return fire animation', () => {
+  test('defenders turn and fire back, and the attackers fall only when that volley lands', () => {
+    const front = createUnit('infantry', 1, 3), enemy = createUnit('infantry', 2, 5);
+    const before = field([[1, 1, front], [1, 2, enemy]]);
+    const { state: after, attackResult } = attackSquare(before, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    expect(attackResult.returnFire).toEqual([expect.objectContaining({ unitId: front.id, damage: 1 })]);
+    const animation = { before, after, attack: attackResult, startedAt: 0, duration: BATTLE_DURATION };
+    expect(returnFireShooters(animation).map(u => u.id)).toEqual([enemy.id]);
+    const at = (t: number, id: string) => animatedTroops(animation, t, false).find(p => p.unit.id === id)!;
+    expect(at(IMPACT_TIME + 0.01, front.id).unit.level).toBe(3);
+    expect(at(RETURN_IMPACT - 0.001, front.id).unit.level).toBe(3);
+    expect(at(RETURN_IMPACT, front.id)).toMatchObject({ unit: { level: 2 }, casualties: { count: 1, progress: 0 } });
+    // Blue is below red on the board: red turns south to face it and fires in the return motion.
+    expect(at(RETURN_IMPACT, enemy.id)).toMatchObject({ facing: 'south', motion: { kind: 'return' } });
+    expect(battlePhase(animation, RETURN_IMPACT)).toBe('Return fire');
+    const shots = battleSoundEvents(animation, false).filter(e => e.kind === 'musket' && e.at > IMPACT_TIME * BATTLE_DURATION / 1000);
+    expect(shots).toHaveLength(after.grid[2]![1]!.units[0]!.level);
+  });
+
+  test('a regiment destroyed by return fire fades out after the volley, not at the first impact', () => {
+    const attacker = createUnit('infantry', 1, 1), enemy = createUnit('infantry', 2, 5);
+    const before = field([[1, 1, attacker], [1, 2, enemy]]);
+    const { state: after, attackResult } = attackSquare(before, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    const animation = { before, after, attack: attackResult, startedAt: 0, duration: BATTLE_DURATION };
+    expect(animatedTroops(animation, RETURN_IMPACT - 0.001, false).find(p => p.unit.id === attacker.id)).toMatchObject({ opacity: 1, unit: { level: 1 } });
+    expect(animatedTroops(animation, 1, false).find(p => p.unit.id === attacker.id)).toBeUndefined();
+  });
+
+  test('defending guns stay silent', () => {
+    const attacker = createUnit('infantry', 1, 1), guns = createUnit('artillery', 2, 3);
+    const before = field([[1, 1, attacker], [1, 2, guns]]);
+    const { state: after, attackResult } = attackSquare(before, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    const animation = { before, after, attack: attackResult, startedAt: 0, duration: BATTLE_DURATION };
+    expect(returnFireShooters(animation)).toEqual([]);
+    expect(animatedTroops(animation, RETURN_IMPACT, false).find(p => p.unit.id === guns.id)?.motion).toBeUndefined();
   });
 });

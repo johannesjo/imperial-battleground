@@ -94,8 +94,8 @@ describe('computer difficulty levels', () => {
   });
 
   test('stronger levels win more battles against weaker ones', () => {
-    // Pinned seeds: Marshal won about 3 in 4 such battles against Veteran, and Recruit about 2 in 5.
-    const marshal = record('marshal', 'veteran', 1, 4), recruit = record('recruit', 'veteran', 2, 4);
+    // Pinned seeds (rules 4): Marshal won 11 of 15 decided battles against Veteran, and Recruit 3 of 12.
+    const marshal = record('marshal', 'veteran', 0, 8), recruit = record('recruit', 'veteran', 1, 6);
     expect(marshal.wins).toBeGreaterThan(marshal.losses);
     expect(recruit.wins).toBeLessThan(recruit.losses);
   }, 30000);
