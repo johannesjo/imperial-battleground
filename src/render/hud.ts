@@ -4,6 +4,7 @@ import type { GameState, Player, SquarePreview } from '../types';
 import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
 import { GROUND_SCALE } from '../battlefield-view';
 import { canReadyDeployment } from '../deployment';
+import { reserveLeft } from '../game-state';
 import { COLORS, monoFont, playerColorLight, roundRect } from '../theme';
 import { animTime, clamp, coachFocus, primaryAction, type PrimaryAction, type RenderContext } from './context';
 import { barSpan, battleButtons } from './layout';
@@ -11,6 +12,12 @@ import { barSpan, battleButtons } from './layout';
 // --- Status Bar ---
 
 /** An online opponent's name, and picture once it has loaded, shown on their army's status bar in place of "RED ARMY". */
+/** "2 ATTACK ORDERS LEFT", or "1 ORDER + 2 RESERVE" while reserve orders are left. */
+function ordersStatus(state: GameState): string {
+  const reserve = reserveLeft(state), regular = state.actionPoints - reserve;
+  return reserve ? `${regular} ORDER${regular === 1 ? '' : 'S'} + ${reserve} RESERVE` : `${regular} ATTACK ORDER${regular === 1 ? '' : 'S'} LEFT`;
+}
+
 export interface ArmyBadge { name: string; picture: HTMLImageElement | null }
 let armyBadges: Partial<Record<Player, ArmyBadge>> = {};
 export function setArmyBadges(badges: Partial<Record<Player, ArmyBadge>>): void { armyBadges = badges; }
@@ -34,7 +41,7 @@ export function renderStatusBar(rc: RenderContext, state: GameState, player: Pla
   ctx.fillStyle = '#c9b17a26'; ctx.fillRect(left, y + rc.statusBarHeight - 1, right - left, 1);
   const mid = y + rc.statusBarHeight / 2;
   ctx.fillStyle = playerColorLight(player); ctx.fillRect(left, mid - 6, 5, 12);
-  const status = state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? `${state.actionPoints} ATTACK ORDER${state.actionPoints === 1 ? '' : 'S'} LEFT` : `TURN ${state.turnNumber}`;
+  const status = state.phase === 'deployment' ? (current ? 'DEPLOY YOUR ARMY' : 'FORMATION HIDDEN') : current ? ordersStatus(state) : `TURN ${state.turnNumber}`;
   ctx.textBaseline = 'middle';
   ctx.font = monoFont(11);
   const statusWidth = ctx.measureText(status).width;

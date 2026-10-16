@@ -89,7 +89,7 @@ export function createCampaignBattle(run: CampaignRun): GameState {
   const battle = currentCampaignBattle(run);
   if (!battle) throw new Error('The campaign is already complete');
   const state = withTerrain(createDeploymentState({ name: battle.title, description: battle.story,
-    army: battle.enemy.map(({ type, level }) => ({ type, level })) }), battle.terrain);
+    army: battle.enemy.map(({ type, level }) => ({ type, level })) }, { reserve: false }), battle.terrain);
   return { ...state, p1Reserve: run.army.map(rested),
     ...battle.objective === 'hold' ? { holdTurns: battle.holdTurns } : {},
     p2Reserve: battle.enemy.map(({ type, level, xp }) => ({ ...createUnit(type, 2, level), maxLevel: level, ...xp ? { experience: xp } : {} })) };

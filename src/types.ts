@@ -55,6 +55,9 @@ export interface GameState {
   readonly extraOrders?: Partial<Record<Player, number>>;
   /** Attack orders an army gains on each of its first OPENING_TURNS turns (Horde Opening Barrage card, Red's opening edges). */
   readonly openingOrders?: Partial<Record<Player, number>>;
+  /** Reserve attack orders an army has left for the whole battle (RESERVE_ORDERS for Red, which moves
+   *  second). Its turns count them in actionPoints after the regular orders, so they are spent last. */
+  readonly reserveOrders?: Partial<Record<Player, number>>;
   /** Armies whose guns fire canister at point-blank range (Horde Canister Shot card). */
   readonly canister?: readonly Player[];
   /** Horde defence objective: Blue wins after this many complete enemy turns. */
@@ -191,7 +194,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 // Constants
 export const GRID_COLS = 3;
@@ -201,6 +204,9 @@ export const MAX_UNITS_PER_SQUARE = 3;
 export const DEFAULT_AP = 2;
 export const MAX_EXTRA_ORDERS = 2;
 export const OPENING_BARRAGE_ORDERS = 2;
+/** Red moves second, so it holds this many reserve attack orders for the whole battle, to spend on any
+ *  turn once its regular orders are used: moving first otherwise wins more often (scripts/balance.ts). */
+export const RESERVE_ORDERS = 2;
 /** Opening orders last this many turns per army: the armies rarely meet before their second turn. */
 export const OPENING_TURNS = 2;
 export const BASE_POWER = 16;

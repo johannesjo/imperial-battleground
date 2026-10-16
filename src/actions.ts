@@ -2,7 +2,7 @@
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
 import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, MOMENTUM_ORDERS, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
-import { getSquare, getHomeRow, getReserve } from './game-state';
+import { getSquare, getHomeRow, getReserve, reserveLeft } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
 import { afterAttackCards, dugIn, nextTurnCards, volleyBonus } from './cards';
@@ -192,7 +192,8 @@ function resetPlayerUnits(state: GameState, player: Player): GameState {
 
 /** Opening orders apply on each army's first OPENING_TURNS turns; both armies' nth turns share a turn number. */
 export function ordersPerTurn(state: GameState, player: Player, turn = state.turnNumber): number {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0);
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0)
+    + (state.reserveOrders?.[player] ?? 0);
 }
 
 /** Shaken regiments recover once their own turn has passed; unused advances lapse. */
@@ -216,12 +217,16 @@ export function endTurn(state: GameState): GameState {
 
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
+  // Whatever reserve the finished turn did not reach stays for later turns.
+  const reserveOrders = state.reserveOrders?.[state.currentPlayer] !== undefined
+    ? { reserveOrders: { ...state.reserveOrders, [state.currentPlayer]: reserveLeft(state) } } : {};
 
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? (state.winner ?? checkWinCondition(state) ?? 1) : state.winner;
   const { momentum: _, ...rest } = newState;
   return {
     ...rest,
+    ...reserveOrders,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,

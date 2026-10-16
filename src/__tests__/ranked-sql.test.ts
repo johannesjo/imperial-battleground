@@ -392,6 +392,10 @@ test.skipIf(!enabled)('a casual host can seal before the guest joins; only seate
   await sql(`begin; ${await Bun.file('supabase/migrations/0007_hold_objective_rules.sql').text()} commit;`);
   expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id like 'bump%';`)).toBe('bumpaa:abandoned,bumpbb:abandoned,bumpcc:abandoned,bumpee:open,bumpff:abandoned');
   expect(await sql(`select count(*) from public.ib_ranked_results where match_id like 'bump%';`)).toBe('0');
+  // Later bumps retire the previous version in turn and keep their own.
+  await sql(`insert into public.ib_matches(id,host_player,scenario,initial_state) values('bumpgg','${one}',0,'{"rules":4}');`);
+  await sql(`begin; ${await Bun.file('supabase/migrations/0016_reserve_orders_rules.sql').text()} commit;`);
+  expect(await sql(`select string_agg(id || ':' || status, ',' order by id) from public.ib_matches where id in ('bumpee','bumpgg');`)).toBe('bumpee:abandoned,bumpgg:open');
   // Without the setting, the ranked write guard would refuse the migration.
   await sql(service(mutate('create', one, 'bumpdd', '{"scenario":2,"initial":{}}')));
   expect(await sql(`update public.ib_matches set status='abandoned' where status in ('open','active');`, true)).toContain('require the referee');

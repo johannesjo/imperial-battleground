@@ -63,8 +63,10 @@ function opening(scenario: number, seed: number, first: Player): GameState {
   state = deploy(state);
   // Past the handoff screen, Red deploys in turn.
   state = deploy({ ...state, phase: 'deployment' });
-  // Real battles always open with Blue. Scenarios carry no opening orders, so Red can simply take the first move.
-  return { ...confirmHandoff(state), currentPlayer: first };
+  if (first === 1) return confirmHandoff(state);
+  // Real battles always open with Blue; to let Red move first, the reserve orders go to Blue instead.
+  const reserve = state.reserveOrders?.[2];
+  return { ...confirmHandoff(state), currentPlayer: 2, ...reserve !== undefined ? { reserveOrders: { 1: reserve } } : {} };
 }
 
 /** Plays to the end. `turns` counts the first mover's turns, so both sides get MAX_TURNS each. */

@@ -41,11 +41,12 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 3;
+var RULES_VERSION = 4;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
 var DEFAULT_AP = 2;
+var RESERVE_ORDERS = 2;
 var OPENING_TURNS = 2;
 var BASE_POWER = 16;
 var MIN_POWER = 2;
@@ -205,6 +206,9 @@ function createInitialState(scenario) {
     winner: null,
     combatLog: []
   };
+}
+function reserveLeft(state) {
+  return Math.min(state.reserveOrders?.[state.currentPlayer] ?? 0, state.actionPoints);
 }
 function getSquare(state, pos) {
   const row = state.grid[pos.row];
@@ -644,7 +648,7 @@ function resetPlayerUnits(state, player) {
   return { ...state, grid };
 }
 function ordersPerTurn(state, player, turn = state.turnNumber) {
-  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0);
+  return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0) + (state.reserveOrders?.[player] ?? 0);
 }
 function recoverPlayerUnits(state, player) {
   if (!state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === player && (u.shaken || u.advance)))))
@@ -665,11 +669,13 @@ function endTurn(state) {
   const nextTurn = nextPlayer === 1 ? state.turnNumber + 1 : state.turnNumber;
   const newState = resetPlayerUnits(recoverPlayerUnits(state, state.currentPlayer), nextPlayer);
   const orders = ordersPerTurn(state, nextPlayer, nextTurn);
+  const reserveOrders = state.reserveOrders?.[state.currentPlayer] !== undefined ? { reserveOrders: { ...state.reserveOrders, [state.currentPlayer]: reserveLeft(state) } } : {};
   const held = state.holdTurns !== undefined && nextPlayer === 1 && nextTurn > state.holdTurns;
   const winner = held ? state.winner ?? checkWinCondition(state) ?? 1 : state.winner;
   const { momentum: _, ...rest } = newState;
   return {
     ...rest,
+    ...reserveOrders,
     winner,
     currentPlayer: nextPlayer,
     actionPoints: orders,
@@ -1307,6 +1313,7 @@ function stateFingerprint(state) {
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [["opening", state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
   const canister = state.canister?.length ? [["canister", ...[...state.canister].sort()]] : [];
+  const reserve = state.reserveOrders ? [["reserve", state.reserveOrders[1] ?? 0, state.reserveOrders[2] ?? 0]] : [];
   const data = JSON.stringify([
     state.currentPlayer,
     state.turnNumber,
@@ -1317,6 +1324,7 @@ function stateFingerprint(state) {
     ...extra,
     ...opening,
     ...canister,
+    ...reserve,
     ...state.holdTurns !== undefined ? [["hold", state.holdTurns]] : [],
     ...state.momentum ? ["momentum"] : [],
     ...state.cards ? [cardsFingerprint(state.cards)] : [],
@@ -1501,8 +1509,14 @@ function resetDeployment(state) {
     return state;
   return updateFormation(state, army(state), (units) => units.filter((u) => u.owner !== state.currentPlayer));
 }
-function createDeploymentState(scenario) {
-  let state = { ...createBattleState(scenario), phase: "deployment", deploymentReady: [], rules: RULES_VERSION };
+function createDeploymentState(scenario, options = {}) {
+  let state = {
+    ...createBattleState(scenario),
+    phase: "deployment",
+    deploymentReady: [],
+    rules: RULES_VERSION,
+    ...options.reserve === false ? {} : { reserveOrders: { 2: RESERVE_ORDERS } }
+  };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };

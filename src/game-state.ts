@@ -72,6 +72,17 @@ export function createInitialState(scenario?: Scenario): GameState {
   };
 }
 
+/** Reserve orders still unspent this turn: the regular orders go first, so they are the last ones left. */
+export function reserveLeft(state: GameState): number {
+  return Math.min(state.reserveOrders?.[state.currentPlayer] ?? 0, state.actionPoints);
+}
+
+/** "2 attack orders", or "1 attack order + 2 reserve" while reserve orders are left. */
+export function ordersText(state: GameState): string {
+  const reserve = reserveLeft(state), regular = state.actionPoints - reserve;
+  return `${regular} attack order${regular === 1 ? '' : 's'}${reserve ? ` + ${reserve} reserve` : ''}`;
+}
+
 export function getSquare(state: GameState, pos: Position): Square | undefined {
   const row = state.grid[pos.row];
   if (!row) return undefined;

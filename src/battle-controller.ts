@@ -3,7 +3,7 @@
 // replay recording and the running animation. Every order from the board, the command panel or the
 // keyboard goes through handleAction; other screens change the battle only through the functions here.
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
-import { createInitialState, getSquare, getReserve, getHomeRow, sortedReserve } from './game-state';
+import { createInitialState, getSquare, getReserve, getHomeRow, ordersText, sortedReserve } from './game-state';
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
 import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
 import type { Ride } from './actions';
@@ -258,7 +258,7 @@ export function computeSquarePreviews(): void {
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
-    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: ['Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${ordersText(state)} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -442,7 +442,7 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
   const event = battleEvent(before, after, attack);
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [];
   state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
-  lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${state.actionPoints} attack order${state.actionPoints === 1 ? '' : 's'} left`] };
+  lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${ordersText(state)} left`] };
   activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? attackDuration(BATTLE_DURATION, settings.quickBattles) : MOVE_DURATION) / playbackSpeed };
   animationPhase = '';
   clearSelection();
