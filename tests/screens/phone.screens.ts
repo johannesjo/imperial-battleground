@@ -147,6 +147,10 @@ test('horde camp', async ({ page }) => {
   await settle(page, 1000);
   const camp = page.locator('#horde-camp');
   await expect(camp).toBeVisible();
+  // Play Horde opens on the Daily March, whose board fails offline at a moment set by the network, not the clock.
+  const boardNote = page.locator('#horde-board .board-note');
+  for (let i = 0; i < 60 && await boardNote.textContent() === 'Loading…'; i++) await settle(page, 1000);
+  await expect(boardNote).toHaveText('The board is out of reach. Check your connection.');
   await expectScreen(page, 'horde-camp');
   await expect(camp).toBeInViewport({ ratio: 1 });
   // The camp opens at its top: the heading must show, not be scrolled away by focusing the first card.
