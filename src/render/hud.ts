@@ -114,7 +114,11 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
       : preview.terrainNotes?.some(n => n.startsWith('Dug in')) ? `Dug in −${WOODS_COVER} dmg`
       : preview.terrainNotes?.some(n => n.startsWith('Hill')) ? `Hill +${HILL_GUN_POWER} dmg`
       : preview.bonuses?.some(b => b.startsWith('flanking')) ? 'Flanking bonus' : '';
-    if (note && !planned) lines.push(note);
+    // Clearing the tile earns an order back; failing to break it draws return fire.
+    const consequence = preview.momentum ? '+1 ORDER' : preview.returnLosses ? `RETURN FIRE −${preview.returnLosses}`
+      : preview.returnDamage ? `RETURN FIRE ${preview.returnDamage} DMG` : '';
+    if (consequence) lines.push(consequence);
+    if (note && !planned && !consequence) lines.push(note);
     // Lines far too wide for the tile split at their separators while the rows still fit its height;
     // the rest shrink to 9px before fillText squeezes them.
     let fontSize = Math.max(9, Math.min(11, cellSize / 10));
@@ -130,7 +134,7 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
     ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     rows.forEach((row, i) => {
-      ctx.fillStyle = row.headline ? '#fff1ca' : '#ddc898';
+      ctx.fillStyle = row.text.startsWith('RETURN FIRE') ? '#ffb9a0' : row.text === '+1 ORDER' ? '#b9eba2' : row.headline ? '#fff1ca' : '#ddc898';
       ctx.fillText(row.text, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), limit);
     });
   } else if (preview.type === 'selected') {

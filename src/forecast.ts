@@ -19,7 +19,11 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
     healthDamage: outcome.damagePoints,
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
     retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [],
-    corneredCount: outcome.cornered?.length ?? 0, advanceIds: outcome.advanceIds ?? [] };
+    corneredCount: outcome.cornered?.length ?? 0, advanceIds: outcome.advanceIds ?? [],
+    returnFire: outcome.returnFire ?? [], returnFireSquare: outcome.returnFireSquare,
+    returnLosses: (outcome.returnFire ?? []).reduce((n, d) => n + d.damage, 0),
+    returnDamage: (outcome.returnFire ?? []).reduce((n, d) => n + d.healthDamage, 0), momentum: !!outcome.momentum,
+    cleared: !!outcome.totalShots && !getSquare(resolved.state, target)?.units.length };
 }
 
 /** Simulate the actual order without mutating the battle, including group capacity. */
