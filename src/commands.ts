@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
 import { getSquare } from './game-state';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, MOMENTUM_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, RULES_VERSION } from './types';
+import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
 import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
@@ -63,7 +63,7 @@ export function stateFingerprint(state: GameState): string {
   const canister = state.canister?.length ? [['canister', ...[...state.canister].sort()]] : [];
   const reserve = state.reserveOrders ? [['reserve', state.reserveOrders[1] ?? 0, state.reserveOrders[2] ?? 0]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
-    ...opening, ...canister, ...reserve, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []), ...(state.momentum ? ['momentum'] : []),
+    ...opening, ...canister, ...reserve, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []),
     // Command Cards are appended only when present, so fingerprints of ordinary battles are unchanged.
     ...(state.cards ? [cardsFingerprint(state.cards)] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
@@ -133,10 +133,7 @@ function validOrders(value: Record<string, unknown>): boolean {
     + Number(reserve?.[player] ?? 0);
   // An Extra Orders card played this turn adds one order above the usual number.
   const card = value.cards !== undefined && playedCard(value as unknown as GameState) === 'orders' ? 1 : 0;
-  // So does clearing a tile, once per turn.
-  if (value.momentum !== undefined && value.momentum !== true) return false;
-  const momentum = value.momentum ? MOMENTUM_ORDERS : 0;
-  return value.maxActionPoints === max && integer(value.actionPoints, 0, max + card + momentum);
+  return value.maxActionPoints === max && integer(value.actionPoints, 0, max + card);
 }
 
 function validSnapshot(value: unknown): value is GameState {
