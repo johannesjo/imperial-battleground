@@ -266,12 +266,12 @@ describe('doctrine and conscript cards', () => {
     const state = { ...base, phase: 'playing' as const, canister: [1] as const, grid: base.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
       units: placements.filter(([col, rr]) => col === c && rr === r).map(([, , u]) => u) }))) as unknown as GridRow[] };
     const plan = previewAttack(state, [{ col: 0, row: 1 }], { col: 0, row: 2 });
-    expect(plan.pools[0]).toMatchObject({ power: 16, modifiers: ['canister 16'] });
-    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(32);
-    expect(previewAttack({ ...state, canister: undefined }, [{ col: 0, row: 1 }], { col: 0, row: 2 }).pools[0]!.power).toBe(6);
+    expect(plan.pools[0]).toMatchObject({ power: 20, modifiers: ['canister 20'] });
+    expect(attackSquare(state, [{ col: 0, row: 1 }], { col: 0, row: 2 }).attackResult.damagePoints).toBe(40);
+    expect(previewAttack({ ...state, canister: undefined }, [{ col: 0, row: 1 }], { col: 0, row: 2 }).pools[0]!.power).toBe(12);
     // Red guns gain nothing from blue's doctrine.
     const red = { ...state, currentPlayer: 2 as const };
-    expect(previewAttack(red, [{ col: 1, row: 2 }], { col: 1, row: 1 }).pools[0]!.power).toBe(6);
+    expect(previewAttack(red, [{ col: 1, row: 2 }], { col: 1, row: 1 }).pools[0]!.power).toBe(12);
   });
 });
 

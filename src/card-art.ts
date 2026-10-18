@@ -22,7 +22,7 @@ const PICTURES: Record<string, CardPicture> = {
   'guard-cavalry': { regiments: [{ type: 'cavalry', flair: 'guard' }], badge: '♛' },
   'conscript-reinforcements': { regiments: [{ type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }, { type: 'infantry', strength: 1 }], badge: '+3' },
   barrage: { regiments: [{ type: 'artillery' }, { type: 'artillery' }], badge: '+2 ✉' },
-  canister: { regiments: [{ type: 'artillery' }], badge: '16 ⚔' },
+  canister: { regiments: [{ type: 'artillery' }], badge: `${CANISTER_POWER} ⚔` },
 };
 
 /** Commanders show their starting army; the seal follows their rules, so it stays true when they change. */

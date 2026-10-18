@@ -82,8 +82,8 @@ describe('predictable assault resolution', () => {
     const state = battlefield([[0, 0, createUnit('artillery', 1, 2)], [0, 1, createUnit('artillery', 1, 2)], [2, 0, createUnit('infantry', 1, 3)], [0, 2, createUnit('infantry', 2, 5)]]);
     const plan = previewAttack(state, [{ col: 0, row: 0 }, { col: 0, row: 1 }, { col: 2, row: 0 }], { col: 0, row: 2 });
     expect(plan.totalShots).toBe(4);
-    expect(plan.damage).toBeCloseTo(1.3);
-    expect(plan.damagePoints).toBe(52);
+    expect(plan.damage).toBeCloseTo(1.6);
+    expect(plan.damagePoints).toBe(64);
     expect(plan.power).toBeLessThanOrEqual(MAX_POWER);
   });
   test('a surviving regiment falls back after losing two strength', () => {

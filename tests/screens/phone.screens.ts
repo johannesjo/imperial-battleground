@@ -98,6 +98,26 @@ test('pinned regiment and the enemy line', async ({ page }) => {
   await expectBoardTargetClear(page, { type: 'endTurn' });
 });
 
+test('an assault that loses more than it deals', async ({ page }) => {
+  await startSoloBattle(page);
+  // Two Blue figures at B2 fire into three Red figures in the woods at B3: 20 damage dealt, 36 back.
+  await page.evaluate(() => {
+    const s = (window as unknown as { __ibScreens: { state: () => any } }).__ibScreens.state();
+    const all = s.grid.flat().flatMap((sq: any) => sq.units);
+    const pick = (owner: number, type: string) => all.find((u: any) => u.owner === owner && u.type === type);
+    for (const sq of s.grid.flat()) { sq.units = []; sq.terrain = 'open'; }
+    s.grid[2][1].terrain = 'woods';
+    for (const [owner, level, col, row] of [[1, 2, 1, 1], [2, 3, 1, 2], [2, 1, 0, 3]] as const)
+      s.grid[row][col].units.push({ ...pick(owner, 'infantry'), id: `infantry-${owner}-${col}${row}`, level, wounds: 0, hasMoved: false, hasAttacked: false });
+  });
+  await tapTile(page, 1, 1, 0);
+  await expectScreen(page, 'losing-trade');
+  await tapTile(page, 1, 2, 0);
+  await expect(page.getByText(/^Assault on B3 · 1 attack order$/)).toBeVisible();
+  await expectScreen(page, 'losing-trade-planned');
+  await expectBoardTargetClear(page, { type: 'primary' }); // Fire, with the warning
+});
+
 test('attack forecast', async ({ page }) => {
   await startSoloBattle(page);
   const guns = await find(page, 1, 'artillery'), target = await find(page, 2, 'infantry');

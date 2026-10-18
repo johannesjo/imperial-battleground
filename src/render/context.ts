@@ -15,7 +15,8 @@ export interface CoachFocus { readonly tiles: readonly Position[]; readonly unit
 export let coachFocus: CoachFocus | null = null;
 export function setCoachFocus(focus: CoachFocus | null): void { coachFocus = focus; }
 /** While an attack or move is lined up, the main button under the thumb carries it out instead of ending the turn. */
-export interface PrimaryAction { readonly label: string; readonly short: string; readonly ready: boolean }
+/** `warn`: the order is ready but costs more than it gains, such as an assault that loses more than it deals. */
+export interface PrimaryAction { readonly label: string; readonly short: string; readonly ready: boolean; readonly warn?: boolean }
 export let primaryAction: PrimaryAction | null = null;
 export function setPrimaryAction(action: PrimaryAction | null): void { primaryAction = action; }
 

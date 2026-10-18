@@ -73,6 +73,13 @@ export const isBrave = (unit: Unit) => unit.type === 'cavalry' && unit.id.starts
 /** Native troops, warriors and mounted braves, are never pinned by an enemy line. */
 export const isNative = (unit: Unit) => unit.type === 'warriors' || isBrave(unit);
 
+/** After an assault only the regiment at the front of the tile fires back (damage lands on the front first; if
+ *  that regiment fell or fell back, the next one has taken its place): not when it stands shaken, and never a gun. */
+export function returnFireShooter(defenders: readonly Unit[]): Unit | undefined {
+  const front = defenceOrder(defenders)[0];
+  return front && !front.shaken && front.type !== 'artillery' ? front : undefined;
+}
+
 export const remainingHealth = (unit: Unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 
 /** Apply integer health damage to the front regiment, spilling over only on destruction. */
