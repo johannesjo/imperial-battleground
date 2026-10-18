@@ -13,7 +13,7 @@ import { gridCellScreen } from './layout';
 const cellXY = (pos: Position, flipped: boolean) => ({ x: flipped ? 2 - pos.col : pos.col, y: flipped ? pos.row : 3 - pos.row });
 
 function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number, angle = 0, halt = false): void {
-  // Arrow, pointing up unless turned along a withdrawal
+  // Arrow, pointing up unless turned along the move
   const cx = x + cellSize / 2;
   const cy = y + cellSize / 2;
   const s = cellSize * 0.12;
@@ -103,11 +103,11 @@ let groundBuffer: HTMLCanvasElement | null = null;
 let projectedGround: HTMLCanvasElement | null = null;
 let groundCacheKey = '';
 
-/** What the enemy line means for the selected regiments: the ground it holds, move tiles where a ride ends, and the tile they are pinned on. */
-export interface EnemyLineView { control: Position[]; halts: Position[]; pinnedFrom: Position | null }
+/** What the enemy line means for the selected regiments: the ground it holds beside them, and move tiles where a ride ends. */
+export interface EnemyLineView { control: Position[]; halts: Position[] }
 
 /** Cache static terrain at device resolution; draw animated overlays directly on screen. */
-export function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, enemyLine: EnemyLineView | null = null): void {
+export function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, enemyLine: EnemyLineView | null = null, moveFrom: Position | null = null): void {
   const dpr = rc.canvas.width / rc.width;
   const key = JSON.stringify([rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY,
     rc.reserveHeight, rc.groundScale, flipped, artRevision, state.grid.map(row => row.map(sq => sq.terrain))]);
@@ -151,9 +151,9 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
   rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
   if (enemyLine) renderEnemyLine(rc, state, enemyLine.control, flipped);
-  // From a pinned tile every move is a withdrawal: its arrow points along it, away from the enemy line.
-  const pinned = enemyLine?.pinnedFrom && cellXY(enemyLine.pinnedFrom, flipped);
-  const from = pinned && boardToScreen(rc, pinned.x + 0.5, pinned.y + 0.5);
+  // Each arrow points the way the move goes, from the selected tile; from a pinned tile that is away from the enemy line.
+  const origin = moveFrom && cellXY(moveFrom, flipped);
+  const from = origin && boardToScreen(rc, origin.x + 0.5, origin.y + 0.5);
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
       const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;

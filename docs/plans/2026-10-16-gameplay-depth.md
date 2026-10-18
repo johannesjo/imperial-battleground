@@ -10,7 +10,10 @@ The goal of this plan is to change those decisions: where to stand, when to comm
 **Return fire.** Defenders that hold their tile unshaken fire back after an assault: 12 per figure
 (`RETURN_FIRE_POWER`, plus their rank and upgrade bonus, less the attacking tile's cover) at the adjacent
 attacking tile with the most figures in the assault. Guns at range 2–3 are out of reach. An assault that
-breaks or clears the tile takes no return fire. Since rules 4, defending guns never fire back.
+breaks or clears the tile takes no return fire. Since rules 4, defending guns never fire back. Since rules 7,
+only the front regiment fires back, matching the damage, which also lands on the front regiment first:
+playtesters (kids aged 7–9) found that firing into a full woods tile cost "ten times" what it dealt, and it did
+(10 dealt, up to 108 back).
 
 **Momentum** (removed in rules 6). The first assault each turn that cleared its tile earned +1 attack
 order. Removed: extra orders from kills snowballed the stronger side.

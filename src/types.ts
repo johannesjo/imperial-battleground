@@ -195,7 +195,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 6;
+export const RULES_VERSION = 7;
 
 // Constants
 export const GRID_COLS = 3;
@@ -230,9 +230,10 @@ export const UNIT_STACK_COST: Record<UnitType, number> = {
   warriors: 1,
 };
 
-// Fixed artillery damage per figure at ranges one, two, and three.
+// Fixed artillery damage per figure at ranges one, two, and three. Two tiles out is the sweet spot; point-blank
+// guns still hurt, while long-range fire stays weak, or opening barrages favour the army moving first.
 export const ARTILLERY_POWER: Record<number, number> = {
-  1: 6,
+  1: 12,
   2: 20,
   3: 6,
 };
@@ -257,7 +258,7 @@ export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, numbe
 export const RETURN_FIRE_POWER = 12;
 
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
-export const CANISTER_POWER = 16;
+export const CANISTER_POWER = 20;
 
 /** Infantry square: each rider deals less damage, each gun more. Forming one costs an attack order. */
 export const SQUARE_CAVALRY_COVER = 12;
@@ -294,6 +295,6 @@ export interface SquarePreview {
   readonly unitDamage?: AttackResult['unitDamage'];
   readonly retreatMoves?: Array<{ unitId: string; to: Position }>;
   readonly retreatGhosts?: Array<{ unit: Unit; to: Position; slotIndex: number; formationSize: number }>;
-  readonly pools?: Array<{ unitId: string; type: UnitType; brave?: true; shots: number; power: number; modifiers: string[] }>;
+  readonly pools?: Array<{ unitId: string; type: UnitType; brave?: true; shots: number; power: number; distance?: number; modifiers: string[] }>;
   readonly damagePoints?: number;
 }

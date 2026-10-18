@@ -3,7 +3,8 @@ import { attackSquare } from '../actions';
 import { animatedTroops, battlePhase, returnFireShooters, BATTLE_DURATION, IMPACT_TIME, RETURN_IMPACT } from '../battle-animation';
 import { battleSoundEvents } from '../sound';
 import { stateFingerprint } from '../commands';
-import { forecastAttack } from '../forecast';
+import { forecastAttack, losingTrade } from '../forecast';
+import { assaultFeedback } from '../feedback';
 import { createInitialState, createUnit } from '../game-state';
 import { RETURN_FIRE_POWER, WOODS_COVER } from '../types';
 import type { GameState, GridRow, Square, Unit } from '../types';
@@ -77,6 +78,25 @@ describe('return fire', () => {
     const mixed = attackSquare(field([[1, 1, attacker], [1, 2, guns], [1, 2, line]]), [{ col: 1, row: 1 }], { col: 1, row: 2 });
     expect(mixed.attackResult.returnFire?.[0]?.healthDamage).toBe(RETURN_FIRE_POWER);
   });
+
+  test('only the front regiment fires back: a full tile in woods hits no harder than its front', () => {
+    const attacker = createUnit('infantry', 1, 3), front = createUnit('infantry', 2, 2);
+    const before = field([[1, 1, attacker], [1, 2, front], [1, 2, createUnit('infantry', 2, 3)], [1, 2, createUnit('cavalry', 2, 3)]], [[1, 2, 'woods']]);
+    const { state: after, attackResult } = attackSquare(before, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    // 3 × (16 − 6) = 30 to the front regiment; it alone fires back, 2 × 12, not 8 × 12 from the whole tile.
+    expect(attackResult.unitDamage).toEqual([expect.objectContaining({ unitId: front.id, healthDamage: 30 })]);
+    expect(attackResult.returnFire).toEqual([expect.objectContaining({ unitId: attacker.id, healthDamage: 2 * RETURN_FIRE_POWER })]);
+    const animation = { before, after, attack: attackResult, startedAt: 0, duration: BATTLE_DURATION };
+    expect(returnFireShooters(animation).map(u => u.id)).toEqual([front.id]);
+  });
+
+  test('when the front regiment falls, the next one takes its place and fires back', () => {
+    const attacker = createUnit('infantry', 1, 3), front = createUnit('infantry', 2, 1), next = createUnit('infantry', 2, 2);
+    // 48 damage: 40 destroys the front, 8 wounds the next regiment, which holds and fires 2 × 12.
+    const { attackResult } = attackSquare(field([[1, 1, attacker], [1, 2, front], [1, 2, next]]), [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    expect(attackResult.unitDamage).toEqual([expect.objectContaining({ unitId: front.id, destroyed: true }), expect.objectContaining({ unitId: next.id, healthDamage: 8 })]);
+    expect(attackResult.returnFire).toEqual([expect.objectContaining({ unitId: attacker.id, healthDamage: 2 * RETURN_FIRE_POWER })]);
+  });
 });
 
 describe('clearing a tile', () => {
@@ -125,5 +145,21 @@ describe('return fire animation', () => {
     const animation = { before, after, attack: attackResult, startedAt: 0, duration: BATTLE_DURATION };
     expect(returnFireShooters(animation)).toEqual([]);
     expect(animatedTroops(animation, RETURN_IMPACT, false).find(p => p.unit.id === guns.id)?.motion).toBeUndefined();
+  });
+});
+
+describe('losing trades', () => {
+  test('an assault that takes more health back than it deals is flagged and explained', () => {
+    const attacker = createUnit('infantry', 1, 2), enemy = createUnit('infantry', 2, 3);
+    // Into woods: 2 × (16 − 6) = 20 dealt, 3 × 12 = 36 back.
+    const woods = field([[1, 1, attacker], [1, 2, enemy]], [[1, 2, 'woods']]);
+    const forecast = forecastAttack(woods, [{ col: 1, row: 1 }], { col: 1, row: 2 });
+    expect([forecast.healthDamage, forecast.returnDamage]).toEqual([20, 36]);
+    expect(losingTrade(forecast)).toBe(true);
+    expect(assaultFeedback(woods, [{ col: 1, row: 1 }], { col: 1, row: 2 }, [attacker.id]).reasons[0]).toStartWith('You lose more than you deal');
+    // In the open against two figures: 32 dealt, 24 back, no warning.
+    const open = field([[1, 1, attacker], [1, 2, createUnit('infantry', 2, 2)]]);
+    expect(losingTrade(forecastAttack(open, [{ col: 1, row: 1 }], { col: 1, row: 2 }))).toBe(false);
+    expect(assaultFeedback(open, [{ col: 1, row: 1 }], { col: 1, row: 2 }, [attacker.id]).reasons.join(' ')).not.toContain('You lose more');
   });
 });

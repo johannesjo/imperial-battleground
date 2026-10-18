@@ -1,7 +1,7 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
 import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
-import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave } from './combat';
+import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave, returnFireShooter } from './combat';
 import { getSquare, getHomeRow, getReserve, reserveLeft } from './game-state';
 import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
@@ -431,7 +431,7 @@ export function attackSquare(
     cornered.push(unit.id);
   }
 
-  // Defenders other than guns that hold the tile unshaken fire back at the attacking tile beside it with the most
+  // The front regiment, if it holds unshaken and is not a gun, fires back at the attacking tile beside it with the most
   // figures in the assault (the first in grid order on a tie). Guns firing from further off, and attacks that break or clear the tile, escape it.
   const fire = returnFire(newState, target, allAttackers.map(u => u.id), plan.attackerSquares);
   if (fire) {
@@ -474,12 +474,11 @@ export function attackSquare(
 }
 
 /** Return fire after an assault: the attacking tile next to the target that takes it, and the losses
- *  there. Null when no unshaken defender other than a gun holds the tile or no attacker stands beside it. */
+ *  there. Null when the front regiment broke or is a gun, or no attacker stands beside the tile. */
 function returnFire(state: GameState, target: Position, attackerIds: string[], attackerSquares: Position[]) {
-  const square = getSquare(state, target);
-  // Guns cannot be turned and reloaded in time, so only line troops fire back.
-  const shooters = square?.units.filter(u => u.owner !== state.currentPlayer && !u.shaken && u.type !== 'artillery') ?? [];
-  if (!shooters.length) return null;
+  // Guns cannot be turned and reloaded in time; regiments behind the front cannot fire through it.
+  const shooter = returnFireShooter(getSquare(state, target)?.units.filter(u => u.owner !== state.currentPlayer) ?? []);
+  if (!shooter) return null;
   const exposed = (from: Position) => getSquare(state, from)?.units.filter(u => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter(p => distance(p, target) === 1 && exposed(p).length)
     // Ties go to the first tile in grid order, so the outcome never depends on the order regiments were picked.
@@ -487,7 +486,7 @@ function returnFire(state: GameState, target: Position, attackerIds: string[], a
       || (figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0) ? p : best, null);
   if (!from) return null;
   const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? 'plain'] ?? 0;
-  const points = shooters.reduce((sum, u) => sum + u.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(u) - cover), 0);
+  const points = shooter.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(shooter) - cover);
   return { from, damage: distributeDamage(points, exposed(from)) };
 }
 const figures = (units: Unit[]) => units.reduce((n, u) => n + u.level, 0);

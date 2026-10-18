@@ -8,6 +8,7 @@ import { IMPACT_TIME } from '../battle-animation';
 import { coordinate, armyName, poolName, selectionFeedback, unitName } from '../feedback';
 import type { Feedback } from '../feedback';
 import { replayBattle } from '../commands';
+import { losingTrade } from '../forecast';
 import { getSquare, ordersLeft } from '../game-state';
 import { isFast } from '../rules';
 import { defenceOrder, isGuard, remainingHealth } from '../combat';
@@ -172,6 +173,7 @@ function primaryAction(): PrimaryAction | null {
     if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE', ready: false };
     // Spending a battle-long reserve order should never happen unnoticed.
     if (!ordersLeft(state).regular) return { label: `${verb} · USES RESERVE ORDER`, short: `${verb} · RESERVE`, ready: true };
+    if (losingTrade(plan)) return { label: `${verb} · YOU LOSE MORE`, short: `${verb} · LOSE MORE`, ready: true, warn: true };
     return { label: `${verb} · ${plan.healthDamage ?? 0} DAMAGE`, short: verb, ready: true };
   }
   if (plannedMove && movePreview) {

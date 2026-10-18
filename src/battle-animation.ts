@@ -1,4 +1,5 @@
 import { movementRoute } from './rules';
+import { returnFireShooter } from './combat';
 import { regimentLayout, IMPACT_TIME, RETURN_IMPACT, RETURN_VOLLEY, volleyTime } from './art';
 import type { FigureMotion, TroopFacing } from './art';
 import type { AttackResult, GameState, Unit } from './types';
@@ -52,12 +53,13 @@ export function troopPoses(state: GameState, flipped: boolean): Map<string, Troo
   return poses;
 }
 
-/** The defenders that fire back after an assault: those still holding the tile unshaken, never guns. */
+/** The defenders that fire back after an assault: the front regiment, if it holds unshaken and is not a gun. */
 export function returnFireShooters(animation: BattleAnimation): Unit[] {
   const attack = animation.attack;
   if (!attack?.returnFire?.length) return [];
-  return animation.after.grid[attack.targetSquare.row]![attack.targetSquare.col]!.units
-    .filter(u => u.owner !== animation.before.currentPlayer && !u.shaken && u.type !== 'artillery');
+  const shooter = returnFireShooter(animation.after.grid[attack.targetSquare.row]![attack.targetSquare.col]!.units
+    .filter(u => u.owner !== animation.before.currentPlayer));
+  return shooter ? [shooter] : [];
 }
 
 export function battlePhase(animation: BattleAnimation, progress: number): string {

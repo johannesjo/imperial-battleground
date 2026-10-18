@@ -192,9 +192,9 @@ describe('combined arms with selective attackers', () => {
 });
 
 describe('getArtilleryPower', () => {
-  test('distance 1 (adjacent): 6 damage per gun', () => {
-    expect(getArtilleryPower(1)).toBe(6);
-    expect(getArtilleryPower(1) / FIGURE_HP).toBeCloseTo(0.15);
+  test('distance 1 (adjacent): 12 damage per gun', () => {
+    expect(getArtilleryPower(1)).toBe(12);
+    expect(getArtilleryPower(1) / FIGURE_HP).toBeCloseTo(0.3);
   });
 
   test('distance 2: 20 damage per gun', () => {
