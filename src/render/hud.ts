@@ -4,6 +4,7 @@ import type { GameState, Player, SquarePreview } from '../types';
 import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
 import { GROUND_SCALE } from '../battlefield-view';
 import { canReadyDeployment } from '../deployment';
+import { LOSING_TRADE, losingTrade } from '../forecast';
 import { ordersLeft } from '../game-state';
 import { COLORS, monoFont, playerColorLight, roundRect } from '../theme';
 import { animTime, clamp, coachFocus, primaryAction, type PrimaryAction, type RenderContext } from './context';
@@ -117,11 +118,17 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
     const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'STANDS'}`;
-    // Once attackers are chosen, the target itself says how to carry the assault out.
+    // An assault that costs more than it deals says so plainly, in place of the routine "No fallback".
+    const losing = losingTrade(preview);
+    const fallback = [preview.retreatCount && `${preview.retreatCount} fall back`, preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ');
+    // Once attackers are chosen, the target itself says how to carry the assault out; the main button carries the warning
+    // then, unless its label is taken by another one (a reserve order).
     const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
-      : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, [preview.retreatCount && `${preview.retreatCount} fall back`,
-        preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ') || 'No fallback'];
-    const note = preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
+      : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, ...fallback ? [fallback] : losing ? [] : ['No fallback']];
+    // Guns firing from the far end of the column are told the shot is weak: they hit hardest two tiles out.
+    const longGuns = !!preview.pools?.length && preview.pools.every(p => p.type === 'artillery' && p.distance === 3);
+    const note = longGuns ? 'Long range: weak'
+      : preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
       : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? `Cover −${FARMHOUSE_COVER} dmg`
       : preview.terrainNotes?.some(n => n.startsWith('Dug in')) ? `Dug in −${WOODS_COVER} dmg`
@@ -131,6 +138,7 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     const consequence = preview.returnLosses ? `RETURN FIRE −${preview.returnLosses}`
       : preview.returnDamage ? `RETURN FIRE ${preview.returnDamage} DMG` : '';
     if (consequence) lines.push(consequence);
+    if (losing && !(planned && primaryAction?.label.endsWith(LOSING_TRADE))) lines.push(LOSING_TRADE);
     if (note && !planned && !consequence) lines.push(note);
     // Lines far too wide for the tile split at their separators while the rows still fit its height;
     // the rest shrink to 9px before fillText squeezes them.
@@ -144,10 +152,10 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     const widest = Math.max(...rows.map(row => ctx.measureText(row.text).width));
     if (widest > limit) fontSize = Math.max(9, fontSize * limit / widest);
     const h = rows.length * (fontSize + 3) + 4;
-    ctx.fillStyle = '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
+    ctx.fillStyle = losing ? '#3d1712ee' : '#17211aee'; ctx.fillRect(x + 3, y + cellSize - h - 2, cellSize - 6, h);
     ctx.font = monoFont(fontSize, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     rows.forEach((row, i) => {
-      ctx.fillStyle = row.text.startsWith('RETURN FIRE') ? '#ffb9a0' : row.headline ? '#fff1ca' : '#ddc898';
+      ctx.fillStyle = row.text === LOSING_TRADE ? '#ff9a7a' : row.text.startsWith('RETURN FIRE') ? '#ffb9a0' : row.headline ? '#fff1ca' : '#ddc898';
       ctx.fillText(row.text, x + cellSize / 2, y + cellSize - h + i * (fontSize + 3), limit);
     });
   } else if (preview.type === 'selected') {
@@ -219,18 +227,19 @@ export function renderButtons(rc: RenderContext, state: GameState, locked: strin
   ctx.restore();
 }
 
-/** The main button while an order is lined up: battle-red when it will fire, dimmed while attackers are still missing. */
+/** The main button while an order is lined up: battle-red when it will fire, dark and still when it costs more than it
+ *  gains, dimmed while attackers are still missing. */
 function renderPrimaryButton(rc: RenderContext, action: PrimaryAction, buttons: ReturnType<typeof battleButtons>): void {
   const { ctx } = rc;
   const { x, y, endWidth: w, height: h } = buttons;
   ctx.save();
   if (!action.ready) ctx.globalAlpha = 0.6;
   const fill = ctx.createLinearGradient(0, y, 0, y + h);
-  fill.addColorStop(0, action.ready ? '#e2804f' : '#8a6a52'); fill.addColorStop(1, action.ready ? '#a8432a' : '#5d4637');
+  fill.addColorStop(0, action.warn ? '#8e3a2c' : action.ready ? '#e2804f' : '#8a6a52'); fill.addColorStop(1, action.warn ? '#541b14' : action.ready ? '#a8432a' : '#5d4637');
   ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = '#ffd2a866'; ctx.fillRect(x, y, w, 2);
   ctx.fillStyle = '#5a2216'; ctx.fillRect(x, y + h - 3, w, 3);
-  if (action.ready) {
+  if (action.ready && !action.warn) {
     ctx.save();
     ctx.globalAlpha = 0.5 + 0.5 * Math.sin(animTime * 5);
     ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);

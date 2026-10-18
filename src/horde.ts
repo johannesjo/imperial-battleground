@@ -2,7 +2,7 @@ import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
-import { CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
+import { ARTILLERY_POWER, CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
 import { withCards } from './cards';
 import type { HordeStats } from './horde-stats';
@@ -280,7 +280,7 @@ const CARDS: readonly HordeCard[] = [
   { id: 'artillery-reinforcements', title: 'Grand Battery', description: '2 field guns join.' },
   { id: 'conscript-reinforcements', title: 'Conscription', description: '3 one-figure musketeer regiments join. Numbers, not quality.' },
   { id: 'barrage', title: 'Opening Barrage', description: `+${OPENING_BARRAGE_ORDERS} attack orders on each of your first ${OPENING_TURNS} turns of every battle.` },
-  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from 6.` },
+  { id: 'canister', title: 'Canister Shot', description: `Guns deal ${CANISTER_POWER} damage per figure at range 1, up from ${ARTILLERY_POWER[1]}.` },
 ];
 
 /** Doctrine cards are taken once per run and recorded as a buff flag of the same name. */

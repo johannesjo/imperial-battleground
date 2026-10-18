@@ -1,4 +1,5 @@
 import { movementRoute } from './rules';
+import { returnFireShooter } from './combat';
 import { regimentLayout, IMPACT_TIME, RETURN_IMPACT, RETURN_VOLLEY, volleyTime } from './art';
 import type { FigureMotion, TroopFacing } from './art';
 import type { AttackResult, GameState, Unit } from './types';
@@ -52,12 +53,13 @@ export function troopPoses(state: GameState, flipped: boolean): Map<string, Troo
   return poses;
 }
 
-/** The defenders that fire back after an assault: those still holding the tile unshaken, never guns. */
+/** The defenders that fire back after an assault: the front regiment, if it holds unshaken and is not a gun. */
 export function returnFireShooters(animation: BattleAnimation): Unit[] {
   const attack = animation.attack;
   if (!attack?.returnFire?.length) return [];
-  return animation.after.grid[attack.targetSquare.row]![attack.targetSquare.col]!.units
-    .filter(u => u.owner !== animation.before.currentPlayer && !u.shaken && u.type !== 'artillery');
+  const shooter = returnFireShooter(animation.after.grid[attack.targetSquare.row]![attack.targetSquare.col]!.units
+    .filter(u => u.owner !== animation.before.currentPlayer));
+  return shooter ? [shooter] : [];
 }
 
 export function battlePhase(animation: BattleAnimation, progress: number): string {
@@ -164,7 +166,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;
     const returning = start.unit.type === 'cavalry' && t > IMPACT_TIME && t < 0.62 ? -1 : 1;
-    // Defenders that hold turn on the attacking tile once the assault has landed, then fire back.
+    // The front defender, if it holds, turns on the attacking tile once the assault has landed, then fires back.
     const shooter = shooters.indexOf(id);
     const answering = shooter >= 0 && fireAt && t >= IMPACT_TIME + 0.04 && t < 1;
     result.push({ ...start, unit, x, y, facing: attack?.attackerIds.includes(id) ? troopFacing((targetX - start.x) * returning, (targetY - start.y) * returning, start.facing)

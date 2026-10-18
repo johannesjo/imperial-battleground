@@ -44,7 +44,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 6;
+var RULES_VERSION = 7;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -61,7 +61,7 @@ var ELITE_POWER = 10;
 var VETERAN_FIGURE_HP = 5;
 var ELITE_FIGURE_HP = 20;
 var ARTILLERY_POWER = {
-  1: 6,
+  1: 12,
   2: 20,
   3: 6
 };
@@ -77,7 +77,7 @@ var HILL_GUN_POWER = 8;
 var FARMHOUSE_COVER = 8;
 var TERRAIN_COVER = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 var RETURN_FIRE_POWER = 12;
-var CANISTER_POWER = 16;
+var CANISTER_POWER = 20;
 var SQUARE_CAVALRY_COVER = 12;
 var SQUARE_GUN_POWER = 10;
 var AMBUSH_POWER = 8;
@@ -126,6 +126,10 @@ var isElite = (unit) => (unit.experience ?? 0) >= ELITE_XP;
 var BRAVE_ID_PREFIX = "brave-";
 var isBrave = (unit) => unit.type === "cavalry" && unit.id.startsWith(BRAVE_ID_PREFIX);
 var isNative = (unit) => unit.type === "warriors" || isBrave(unit);
+function returnFireShooter(defenders) {
+  const front = defenceOrder(defenders)[0];
+  return front && !front.shaken && front.type !== "artillery" ? front : undefined;
+}
 var remainingHealth = (unit) => unit.level * figureHp(unit) - (unit.wounds ?? 0);
 function distributeDamage(points, defenders) {
   let remaining = points;
@@ -942,16 +946,15 @@ function attackSquare(state, fromSquares, target, unitIds) {
   };
 }
 function returnFire(state, target, attackerIds, attackerSquares) {
-  const square = getSquare(state, target);
-  const shooters = square?.units.filter((u) => u.owner !== state.currentPlayer && !u.shaken && u.type !== "artillery") ?? [];
-  if (!shooters.length)
+  const shooter = returnFireShooter(getSquare(state, target)?.units.filter((u) => u.owner !== state.currentPlayer) ?? []);
+  if (!shooter)
     return null;
   const exposed = (from2) => getSquare(state, from2)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter((p) => distance(p, target) === 1 && exposed(p).length).reduce((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) || figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0 ? p : best, null);
   if (!from)
     return null;
   const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? "plain"] ?? 0;
-  const points = shooters.reduce((sum, u) => sum + u.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(u) - cover), 0);
+  const points = shooter.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(shooter) - cover);
   return { from, damage: distributeDamage(points, exposed(from)) };
 }
 var figures = (units) => units.reduce((n, u) => n + u.level, 0);
