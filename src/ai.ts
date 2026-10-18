@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, previewAttack, endTurn, confirmHandoff, squareFormers } from './actions';
 import { remainingHealth } from './combat';
 import { getHomeRow, getReserve, getSquare, ordersLeft } from './game-state';
-import { canAttack, canDeploy, getValidMoves } from './rules';
+import { canAttack, canDeploy, getValidMoves, isFast } from './rules';
 import { cardTargets, hand, playCard } from './cards';
 import type { CardId } from './cards';
 import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
@@ -17,13 +17,36 @@ function cached(measure: (state: GameState) => number): (state: GameState) => nu
   };
 }
 
-const strongestAttack = cached(state => {
-  if (!state.actionPoints) return 0;
+/** The side to move's strongest attack on each tile, in figures (0 where none reaches). */
+const tileAttacks = new WeakMap<GameState, number[]>();
+
+/** If `state` is `step.before` with one regiment moved from `step.from` to `step.to`, only attacks on tiles beside
+ *  either end, or in the column it left, can differ, so the others are taken from `before`. */
+function attacksByTile(state: GameState, step?: { before: GameState; from: Position; to: Position }): number[] {
+  let values = tileAttacks.get(state);
+  if (values) return values;
   const squares = state.grid.flat();
   const sources = squares.filter(sq => sq.units.some(u => u.owner === state.currentPlayer)).map(sq => sq.position);
-  return Math.max(0, ...squares.filter(sq => inReach(state, sources, sq.position)).map(sq =>
-    Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
-});
+  const before = step && attacksByTile(step.before);
+  const near = (a: Position, b: Position) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row) <= 1;
+  values = squares.map((sq, i) => {
+    if (!state.actionPoints) return 0;
+    if (step && before && sq.position.col !== step.from.col && !near(sq.position, step.from) && !near(sq.position, step.to)) return before[i]!;
+    return inReach(state, sources, sq.position)
+      ? Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage) : 0;
+  });
+  tileAttacks.set(state, values);
+  return values;
+}
+
+const strongestAttack = (state: GameState) => Math.max(0, ...attacksByTile(state));
+
+/** moveUnit, with the attacks it leaves worked out from those before it. */
+function moveTracked(state: GameState, id: string, from: Position, to: Position): GameState {
+  const moved = moveUnit(state, id, from, to);
+  attacksByTile(moved, { before: state, from, to });
+  return moved;
+}
 
 /** Whether any of the side to move's regiments at `sources` (only `ids`, if given) can attack `target`. */
 function inReach(state: GameState, sources: Position[], target: Position, ids?: string[]): boolean {
@@ -49,7 +72,10 @@ const replyRisk = cached(state => {
       for (const to of getValidMoves(reply, unit, sq.position)) {
         const moved = moveUnit(reply, unit.id, sq.position, to);
         if (checkWinCondition(moved) === reply.currentPlayer) return 1000;
-        risk = Math.max(risk, strongestAttack(moved));
+        // Only a one-tile ride leaves a regiment able to attack: any other move just takes it out of the fight.
+        if (isFast(unit) && Math.abs(to.col - sq.position.col) + Math.abs(to.row - sq.position.row) === 1) {
+          risk = Math.max(risk, ...attacksByTile(moved, { before: reply, from: sq.position, to }));
+        }
       }
     }
   }
@@ -69,7 +95,8 @@ export interface AIProfile {
   readonly coordination: boolean;
   /** Leading options (ending the turn included) played out to the end of the turn before choosing. */
   readonly rollouts: number;
-  /** Leading options played out through the end of the turn, the enemy's whole reply and our next turn before choosing. */
+  /** Leading options played out through the end of the turn, the enemy's whole reply and our next turn before choosing,
+   *  counting the worst of the enemy's leading replies. */
   readonly foresight?: number;
 }
 
@@ -202,7 +229,8 @@ function volleyFirst(state: GameState, attack: { sources: Position[]; target: Po
   return damage(play) - damage(state) >= CARD_THRESHOLD ? play : null;
 }
 
-function planStep(state: GameState, profile: AIProfile, random?: () => number, cards = true): { state: GameState; attackResult?: AttackResult } | null {
+/** Plan the next order. `leading`, if given, receives where each examined order leaves the turn, best first. */
+function planStep(state: GameState, profile: AIProfile, random?: () => number, cards = true, leading?: GameState[]): { state: GameState; attackResult?: AttackResult } | null {
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
@@ -230,6 +258,8 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
       ...own.flatMap(sq => sq.units.map(unit => ({ sources: [sq.position], ids: [unit.id] })))];
     const considered = new Set<string>();
     for (const group of groups) {
+      // A group out of reach fires no shots and is never offered.
+      if (!inReach(state, group.sources, target.position, group.ids)) continue;
       const plan = previewAttack(state, group.sources, target.position, group.ids);
       const key = plan.pools.map(p => p.unitId).sort().join(',');
       if (considered.has(key)) continue;
@@ -252,7 +282,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
       const artillery = unit.type === 'artillery';
       const previousPotential = artillery ? artilleryPotential(state, unit.id, square.position) : 0;
       for (const to of getValidMoves(state, unit, square.position)) {
-        const moved = moveUnit(state, unit.id, square.position, to);
+        const moved = moveTracked(state, unit.id, square.position, to);
         if (checkWinCondition(moved) === state.currentPlayer) return { state: moved };
         const distance = (pos: Position) => artillery
           ? Math.min(3, ...enemy.map(sq => Math.abs(sq.position.col - pos.col)))
@@ -301,6 +331,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
     ranked.push({ score, action: candidate.action, projected });
     if (score > bestScore + 0.01) { bestScore = score; chosen = candidate.action; }
   }
+  if (leading) for (const option of [...ranked].sort((a, b) => b.score - a.score)) if (option.projected) leading.push(option.projected);
   // A winning order needs no second thought; otherwise compare where each leading option leaves the turn.
   if (profile.rollouts && ranked.length > 1 && bestScore < 500) {
     let best = -Infinity;
@@ -334,11 +365,12 @@ function standing(state: GameState, player: number): number {
 }
 
 /** Give quick orders until the side to move has none left worth giving. At most one per regiment and per
- *  attack order, as `counted` (by default where the playout starts) has them; never rollouts or foresight within these. */
-function playOut(state: GameState, profile: AIProfile, counted = state): GameState {
+ *  attack order, as `counted` (by default where the playout starts) has them, `given` of them already given;
+ *  never rollouts or foresight within these. */
+function playOut(state: GameState, profile: AIProfile, counted = state, given = 0): GameState {
   const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === counted.currentPlayer).length, 0)
     + getReserve(counted, counted.currentPlayer).length;
-  for (let i = 0; i < orders && !state.winner && !checkWinCondition(state); i++) {
+  for (let i = given; i < orders && !state.winner && !checkWinCondition(state); i++) {
     const step = planStep(state, profile, undefined, false);
     if (!step) break;
     state = step.state;
@@ -359,8 +391,13 @@ function turnOutcome(next: GameState | null, start: GameState): number {
 /** Emperor's playouts: Veteran's sense of flanks and screens, without its costly check of every reply. */
 const PLAYOUT: AIProfile = { candidates: 12, replies: false, coordination: true, rollouts: 0 };
 
+/** Enemy replies Emperor plays out: the quick playout's own, then the ones opening with its next-best orders. */
+const ENEMY_OPENINGS = 3;
+
 /** Finish this turn from here (null: end it now), then play out the enemy's whole reply and our next turn,
- *  and value where that leaves us: figures on both sides, less the enemy's strongest immediate reply. */
+ *  and value where that leaves us: figures on both sides, less the enemy's strongest immediate reply. A player
+ *  finds the reply that hurts most, not just the one the quick playout favours, so Emperor counts the worst of
+ *  the enemy's leading openings. */
 function foresightOutcome(next: GameState | null, start: GameState): number {
   const me = start.currentPlayer;
   const result = (state: GameState) => {
@@ -372,10 +409,19 @@ function foresightOutcome(next: GameState | null, start: GameState): number {
   if (outcome) return outcome;
   // The quick playout may overlook a breakthrough that the full reply check sees.
   if (replyRisk(state) >= 1000) return -1000;
-  // The enemy's reply, then our next turn.
-  for (let turn = 0; turn < 2; turn++) {
-    state = playOut(confirmHandoff(endTurn(state)), PLAYOUT);
-    if ((outcome = result(state))) return outcome;
+  // Each of the enemy's replies, then our next turn.
+  const reply = confirmHandoff(endTurn(state));
+  const openings: GameState[] = [];
+  const first = planStep(reply, PLAYOUT, undefined, false, openings)?.state;
+  let worst = Infinity;
+  // null: the enemy gives no further order.
+  for (const opening of [first ?? null, ...openings.filter(o => o !== first).slice(0, ENEMY_OPENINGS - 1)]) {
+    let line = opening ? playOut(opening, PLAYOUT, reply, 1) : reply;
+    if (!(outcome = result(line))) {
+      line = playOut(confirmHandoff(endTurn(line)), PLAYOUT);
+      outcome = result(line) || standing(line, me) * 3 - replyRisk(line) * 1.2;
+    }
+    worst = Math.min(worst, outcome);
   }
-  return standing(state, me) * 3 - replyRisk(state) * 1.2;
+  return worst;
 }

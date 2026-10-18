@@ -104,8 +104,8 @@ describe('computer difficulty levels', () => {
   }, 30000);
 
   test('Emperor clearly outplays Marshal', () => {
-    // Pinned seeds: Emperor won all 6 battles; over 48 seeded battles on every scenario it won 43 and lost 5.
-    const emperor = record('emperor', 'marshal', 1, 3);
+    // Pinned seeds: Emperor won 12 of 16 battles and lost 4; over 48 seeded battles on every scenario it won 32 and lost 14.
+    const emperor = record('emperor', 'marshal', 1, 8);
     expect(emperor.wins).toBeGreaterThan(emperor.losses * 2);
   }, 60000);
 });

@@ -957,13 +957,31 @@ function cached(measure) {
     return value;
   };
 }
-var strongestAttack = cached((state) => {
-  if (!state.actionPoints)
-    return 0;
+var tileAttacks = new WeakMap;
+function attacksByTile(state, step) {
+  let values = tileAttacks.get(state);
+  if (values)
+    return values;
   const squares = state.grid.flat();
   const sources = squares.filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer)).map((sq) => sq.position);
-  return Math.max(0, ...squares.filter((sq) => inReach(state, sources, sq.position)).map((sq) => Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
-});
+  const before = step && attacksByTile(step.before);
+  const near = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row) <= 1;
+  values = squares.map((sq, i) => {
+    if (!state.actionPoints)
+      return 0;
+    if (step && before && sq.position.col !== step.from.col && !near(sq.position, step.from) && !near(sq.position, step.to))
+      return before[i];
+    return inReach(state, sources, sq.position) ? Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage) : 0;
+  });
+  tileAttacks.set(state, values);
+  return values;
+}
+var strongestAttack = (state) => Math.max(0, ...attacksByTile(state));
+function moveTracked(state, id, from, to) {
+  const moved = moveUnit(state, id, from, to);
+  attacksByTile(moved, { before: state, from, to });
+  return moved;
+}
 function inReach(state, sources, target, ids) {
   return sources.some((from) => getSquare(state, from).units.some((u) => u.owner === state.currentPlayer && (!ids || ids.includes(u.id)) && canAttack(state, u, from, target)));
 }
@@ -984,7 +1002,9 @@ var replyRisk = cached((state) => {
         const moved = moveUnit(reply, unit.id, sq.position, to);
         if (checkWinCondition(moved) === reply.currentPlayer)
           return 1000;
-        risk = Math.max(risk, strongestAttack(moved));
+        if (isFast(unit) && Math.abs(to.col - sq.position.col) + Math.abs(to.row - sq.position.row) === 1) {
+          risk = Math.max(risk, ...attacksByTile(moved, { before: reply, from: sq.position, to }));
+        }
       }
     }
   }
@@ -1121,7 +1141,7 @@ function volleyFirst(state, attack) {
   const damage = (s) => Math.min(hp, previewAttack(s, attack.sources, attack.target, attack.ids).damage);
   return damage(play) - damage(state) >= CARD_THRESHOLD ? play : null;
 }
-function planStep(state, profile, random, cards = true) {
+function planStep(state, profile, random, cards = true, leading) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
   const sources = own.map((sq) => sq.position);
@@ -1147,6 +1167,8 @@ function planStep(state, profile, random, cards = true) {
     ];
     const considered = new Set;
     for (const group of groups) {
+      if (!inReach(state, group.sources, target.position, group.ids))
+        continue;
       const plan = previewAttack(state, group.sources, target.position, group.ids);
       const key = plan.pools.map((p) => p.unitId).sort().join(",");
       if (considered.has(key))
@@ -1168,7 +1190,7 @@ function planStep(state, profile, random, cards = true) {
       const artillery = unit.type === "artillery";
       const previousPotential = artillery ? artilleryPotential(state, unit.id, square.position) : 0;
       for (const to of getValidMoves(state, unit, square.position)) {
-        const moved = moveUnit(state, unit.id, square.position, to);
+        const moved = moveTracked(state, unit.id, square.position, to);
         if (checkWinCondition(moved) === state.currentPlayer)
           return { state: moved };
         const distance2 = (pos) => artillery ? Math.min(3, ...enemy.map((sq) => Math.abs(sq.position.col - pos.col))) : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
@@ -1217,6 +1239,11 @@ function planStep(state, profile, random, cards = true) {
       chosen = candidate.action;
     }
   }
+  if (leading) {
+    for (const option of [...ranked].sort((a, b) => b.score - a.score))
+      if (option.projected)
+        leading.push(option.projected);
+  }
   if (profile.rollouts && ranked.length > 1 && bestScore < 500) {
     let best = -Infinity;
     for (const option of ranked.sort((a, b) => b.score - a.score).slice(0, profile.rollouts)) {
@@ -1249,9 +1276,9 @@ function standing(state, player) {
   const units = [...state.grid.flat().flatMap((sq) => sq.units), ...getReserve(state, 1), ...getReserve(state, 2)];
   return units.reduce((sum, u) => sum + (u.owner === player ? 1 : -1) * remainingHealth(u) / FIGURE_HP, 0);
 }
-function playOut(state, profile, counted = state) {
+function playOut(state, profile, counted = state, given = 0) {
   const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === counted.currentPlayer).length, 0) + getReserve(counted, counted.currentPlayer).length;
-  for (let i = 0;i < orders && !state.winner && !checkWinCondition(state); i++) {
+  for (let i = given;i < orders && !state.winner && !checkWinCondition(state); i++) {
     const step = planStep(state, profile, undefined, false);
     if (!step)
       break;
@@ -1268,6 +1295,7 @@ function turnOutcome(next, start) {
   return standing(state, me) * 3 - replyRisk(state) * 3.6;
 }
 var PLAYOUT = { candidates: 12, replies: false, coordination: true, rollouts: 0 };
+var ENEMY_OPENINGS = 3;
 function foresightOutcome(next, start) {
   const me = start.currentPlayer;
   const result = (state2) => {
@@ -1280,12 +1308,19 @@ function foresightOutcome(next, start) {
     return outcome;
   if (replyRisk(state) >= 1000)
     return -1000;
-  for (let turn = 0;turn < 2; turn++) {
-    state = playOut(confirmHandoff(endTurn(state)), PLAYOUT);
-    if (outcome = result(state))
-      return outcome;
+  const reply = confirmHandoff(endTurn(state));
+  const openings = [];
+  const first = planStep(reply, PLAYOUT, undefined, false, openings)?.state;
+  let worst = Infinity;
+  for (const opening of [first ?? null, ...openings.filter((o) => o !== first).slice(0, ENEMY_OPENINGS - 1)]) {
+    let line = opening ? playOut(opening, PLAYOUT, reply, 1) : reply;
+    if (!(outcome = result(line))) {
+      line = playOut(confirmHandoff(endTurn(line)), PLAYOUT);
+      outcome = result(line) || standing(line, me) * 3 - replyRisk(line) * 1.2;
+    }
+    worst = Math.min(worst, outcome);
   }
-  return standing(state, me) * 3 - replyRisk(state) * 1.2;
+  return worst;
 }
 
 // src/commands.ts
