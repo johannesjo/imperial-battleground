@@ -27,6 +27,7 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
 
 /** An assault that costs the attackers more health in return fire than it takes from the defenders. */
 export const losingTrade = (plan: { healthDamage?: number; returnDamage?: number }) => (plan.returnDamage ?? 0) > (plan.healthDamage ?? 0);
+export const LOSING_TRADE = 'YOU LOSE MORE';
 
 /** Simulate the actual order without mutating the battle, including group capacity. */
 export function forecastMove(state: GameState, ids: string[], from: Position | Position[] | null, to: Position) {

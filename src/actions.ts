@@ -474,7 +474,7 @@ export function attackSquare(
 }
 
 /** Return fire after an assault: the attacking tile next to the target that takes it, and the losses
- *  there. Null when the front regiment broke or is a gun, or no attacker stands beside the tile. */
+ *  there. Null when the front regiment after the assault is shaken or a gun, or no attacker stands beside the tile. */
 function returnFire(state: GameState, target: Position, attackerIds: string[], attackerSquares: Position[]) {
   // Guns cannot be turned and reloaded in time; regiments behind the front cannot fire through it.
   const shooter = returnFireShooter(getSquare(state, target)?.units.filter(u => u.owner !== state.currentPlayer) ?? []);

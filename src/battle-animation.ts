@@ -166,7 +166,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const marchProgress = attack ? (t - 0.62) / 0.3 : t;
     const marching = moving && marchProgress > 0 && marchProgress < 1;
     const returning = start.unit.type === 'cavalry' && t > IMPACT_TIME && t < 0.62 ? -1 : 1;
-    // Defenders that hold turn on the attacking tile once the assault has landed, then fire back.
+    // The front defender, if it holds, turns on the attacking tile once the assault has landed, then fires back.
     const shooter = shooters.indexOf(id);
     const answering = shooter >= 0 && fireAt && t >= IMPACT_TIME + 0.04 && t < 1;
     result.push({ ...start, unit, x, y, facing: attack?.attackerIds.includes(id) ? troopFacing((targetX - start.x) * returning, (targetY - start.y) * returning, start.facing)

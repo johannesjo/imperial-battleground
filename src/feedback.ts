@@ -44,8 +44,11 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   if (!reserve) reasons.push(`Each figure has 40 health (Veterans 45, Elites 60). Wounds persist; a wounded figure still fires until it falls. Damage goes to musketeers first, then ${warbands ? 'warriors, then ' : ''}cavalry, then guns; within each type, arrival order breaks ties.`);
   const mayMove = (u: Unit) => !u.hasMoved && (!u.hasAttacked || feinting(state, u));
   const riding = units.some(u => mayMove(u) && (isFast(u) || forcedMarch(state, u)));
+  // The chevrons are drawn only on held tiles the selection could move to.
+  const reachesEnemyLine = () => { const moves = units.flatMap((u, i) => getValidMoves(state, u, positions[i]!));
+    return enemyControl(state, units[0]!.owner).some(p => moves.some(q => q.col === p.col && q.row === p.row)); };
   if (!reserve && units.some((u, i) => mayMove(u) && !isNative(u) && isEngaged(state, positions[i]!, u.owner))) reasons.push('Pinned by the enemy line: you can only move away, along the green arrows, to ground the enemy does not hold. You cannot slide along the line.');
-  else if (!reserve && units.some(mayMove) && enemyControl(state, units[0]!.owner).some(p => units.some((u, i) => getValidMoves(state, u, positions[i]!).some(q => q.col === p.col && q.row === p.row)))) reasons.push(`Enemy line: tiles beside enemy troops other than guns (white chevrons point in from them).${riding ? ' A barred green arrow means the move stops there.' : ''}${units.every(isNative) ? '' : ' Troops starting there are pinned (native troops never are).'}`);
+  else if (!reserve && units.some(mayMove) && reachesEnemyLine()) reasons.push(`Enemy line: tiles beside enemy troops other than guns (white chevrons point in from them).${riding ? ' A barred green arrow means the move stops there.' : ''}${units.every(isNative) ? '' : ' Troops starting there are pinned (native troops never are).'}`);
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
@@ -108,7 +111,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
   if (plan.returnFireSquare) {
     const hit = plan.returnFire.map(d => { const unit = getSquare(state, plan.returnFireSquare!)?.units.find(u => u.id === d.unitId);
       return unit ? `${unitName(unit)} ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `, ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}` : ''; }).filter(Boolean);
-    reasons.push(`Return fire: the front regiment holds and fires back at ${coordinate(plan.returnFireSquare)}, ${RETURN_FIRE_POWER} damage per figure less cover: ${hit.join('; ')}.`);
+    reasons.push(`Return fire: the regiment at the front holds and fires back at ${coordinate(plan.returnFireSquare)}, ${RETURN_FIRE_POWER} damage per figure less cover: ${hit.join('; ')}.`);
   } else if (plan.totalShots) reasons.push(`No return fire: only the front regiment fires back, if it holds its tile unshaken (${RETURN_FIRE_POWER} per figure), never guns, and only at attackers beside it.`);
   reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (losingTrade(plan)) reasons.unshift(`You lose more than you deal: return fire ${plan.returnDamage} damage, yours ${plan.healthDamage}. Attack from more tiles, bring more figures, or use guns two tiles away.`);

@@ -177,7 +177,7 @@ export interface AttackResult {
   readonly cornered?: string[];
   /** Attackers that may advance into the emptied target square this turn. */
   readonly advanceIds?: string[];
-  /** Losses among the attackers from the defenders that held the tile and fired back. */
+  /** Losses among the attackers from the front defender that held the tile and fired back. */
   readonly returnFire?: AttackResult['unitDamage'];
   /** The attacking tile that took the return fire. */
   readonly returnFireSquare?: Position;
@@ -254,7 +254,7 @@ export const FARMHOUSE_COVER = 8;
 /** Incoming damage per shot is reduced by the target square's cover. */
 export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, number>> = { woods: WOODS_COVER, farmhouse: FARMHOUSE_COVER };
 
-/** Return fire: damage per figure that defenders (not guns) holding their tile deal back to the attackers beside it. */
+/** Return fire: damage per figure that the front defender (not a gun) holding its tile deals back to the attackers beside it. */
 export const RETURN_FIRE_POWER = 12;
 
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */

@@ -64,9 +64,9 @@ export function render(
   // Regiments on held ground that could still move are pinned; native troops never are.
   const pinned = selectedField.filter(({ unit, pos }) => canMove(unit) && !isNative(unit) && held(pos)).map(({ pos }) => pos);
   const pinnedFrom = pinned.length && pinned.every(p => p.col === pinned[0]!.col && p.row === pinned[0]!.row) ? pinned[0]! : null;
-  // Move arrows point away from the tile the selection stands on, when it stands on one.
+  // Move arrows point away from the tile the selection stands on, or else from the one tile it is pinned on.
   const origins = selectedField.map(({ pos }) => pos);
-  const moveFrom = origins.length && origins.every(p => p.col === origins[0]!.col && p.row === origins[0]!.row) ? origins[0]! : null;
+  const moveFrom = origins.length && origins.every(p => p.col === origins[0]!.col && p.row === origins[0]!.row) ? origins[0]! : pinnedFrom;
   // The enemy line is marked only where it touches the selection: the tiles it stands on or may move to.
   const nearby = control.filter(p => [...origins, ...validMoves].some(q => q.col === p.col && q.row === p.row));
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped,

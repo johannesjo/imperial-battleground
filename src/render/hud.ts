@@ -4,7 +4,7 @@ import type { GameState, Player, SquarePreview } from '../types';
 import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
 import { GROUND_SCALE } from '../battlefield-view';
 import { canReadyDeployment } from '../deployment';
-import { losingTrade } from '../forecast';
+import { LOSING_TRADE, losingTrade } from '../forecast';
 import { ordersLeft } from '../game-state';
 import { COLORS, monoFont, playerColorLight, roundRect } from '../theme';
 import { animTime, clamp, coachFocus, primaryAction, type PrimaryAction, type RenderContext } from './context';
@@ -112,8 +112,6 @@ function drawTopLabel(ctx: CanvasRenderingContext2D, text: string, color: string
   ctx.fillText(text, x + cellSize / 2, y + pad);
 }
 
-const LOSING_TRADE = 'YOU LOSE MORE';
-
 export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: SquarePreview, x: number, y: number, cellSize: number, planned = false, rowHeight = cellSize * GROUND_SCALE): void {
   y += rowHeight - cellSize;
   if (preview.type === 'move') {
@@ -123,12 +121,13 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     // An assault that costs more than it deals says so plainly, in place of the routine "No fallback".
     const losing = losingTrade(preview);
     const fallback = [preview.retreatCount && `${preview.retreatCount} fall back`, preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ');
-    // Once attackers are chosen, the target itself says how to carry the assault out; the main button carries the warning then.
+    // Once attackers are chosen, the target itself says how to carry the assault out; the main button carries the warning
+    // then, unless its label is taken by another one (a reserve order).
     const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
       : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, ...fallback ? [fallback] : losing ? [] : ['No fallback']];
-    // Guns firing from the far end of the column are told where they hit hardest.
+    // Guns firing from the far end of the column are told the shot is weak: they hit hardest two tiles out.
     const longGuns = !!preview.pools?.length && preview.pools.every(p => p.type === 'artillery' && p.distance === 3);
-    const note = longGuns ? 'Best 2 tiles away'
+    const note = longGuns ? 'Long range: weak'
       : preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`
       : preview.terrainNotes?.some(n => n.startsWith('Farmhouse')) ? `Cover −${FARMHOUSE_COVER} dmg`
@@ -139,7 +138,7 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     const consequence = preview.returnLosses ? `RETURN FIRE −${preview.returnLosses}`
       : preview.returnDamage ? `RETURN FIRE ${preview.returnDamage} DMG` : '';
     if (consequence) lines.push(consequence);
-    if (losing && !planned) lines.push(LOSING_TRADE);
+    if (losing && !(planned && primaryAction?.label.endsWith(LOSING_TRADE))) lines.push(LOSING_TRADE);
     if (note && !planned && !consequence) lines.push(note);
     // Lines far too wide for the tile split at their separators while the rows still fit its height;
     // the rest shrink to 9px before fillText squeezes them.

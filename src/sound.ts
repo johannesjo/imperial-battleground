@@ -32,7 +32,7 @@ export function battleSoundEvents(animation: BattleAnimation, flipped: boolean):
     if (attack.attackerIds.some(id => before.get(id)?.unit.type === 'cavalry'))
       events.push({ kind: 'clash', at: seconds * IMPACT_TIME, pan: pan(x), gain: 0.65 });
     if (attack.damagePoints) events.push({ kind: attack.hasArtillery ? 'blast' : 'impact', at: seconds * IMPACT_TIME, pan: pan(x), gain: 1 });
-    // The defenders that held answer with their own volley.
+    // The front defender that held answers with its own volley.
     const shooters = returnFireShooters(animation), struck = attack.returnFireSquare;
     if (shooters.length && struck) {
       const gain = 0.8 / Math.sqrt(shooters.length);

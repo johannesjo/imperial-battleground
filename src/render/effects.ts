@@ -156,7 +156,7 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
         aimX: tx, aimY: ty, shotAt, arrival: pose.unit.type === 'infantry' ? shotAt + MUSKET_FLIGHT : IMPACT_TIME, cannon }, t, effectScale);
     }
   }
-  // Return fire: the defenders that held fire back at the attacking tile, each ball landing among the regiments it hits.
+  // Return fire: the front defender that held fires back at the attacking tile, each ball landing among the regiments it hits.
   const victims = (result.returnFire ?? []).map(d => moving.get(d.unitId) ?? before.get(d.unitId)).filter(p => !!p);
   if (victims.length) for (const [index, shooter] of returnFireShooters(animation).entries()) {
     const pose = moving.get(shooter.id);
