@@ -1,6 +1,6 @@
 // AI vs AI battles on every scenario with seeded terrain, to compare rule changes:
-// `bun scripts/ai-sim.ts [recruit|veteran|marshal] [games]`. Results are repeatable for the same rules and AI.
-import { computerStep } from '../src/ai';
+// `bun scripts/ai-sim.ts [recruit|veteran|marshal|emperor] [games]`. Results are repeatable for the same rules and AI.
+import { computerStep, type AIDifficulty } from '../src/ai';
 import { checkWinCondition, confirmHandoff, endTurn } from '../src/actions';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../src/deployment';
 import { randomTerrain, withTerrain } from '../src/terrain';
@@ -8,7 +8,7 @@ import { seeded } from '../src/random';
 import { SCENARIOS } from '../src/types';
 import type { GameState } from '../src/types';
 
-const level = (process.argv[2] ?? 'veteran') as 'recruit' | 'veteran' | 'marshal';
+const level = (process.argv[2] ?? 'veteran') as AIDifficulty;
 const games = Number(process.argv[3] ?? 40);
 for (const [index, scenario] of SCENARIOS.entries()) {
   let p1 = 0, p2 = 0, draws = 0, turns = 0, flags = 0, attacks = 0, returnLoss = 0;

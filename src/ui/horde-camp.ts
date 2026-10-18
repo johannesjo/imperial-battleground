@@ -23,7 +23,7 @@ export let horde: HordeRun | null = null;
 export let waveSettled = false;
 /** Bests, commander records and glory unlocks on this device, per opponent level. */
 let records = loadHordeRecords();
-const LEVEL_NAMES: Record<AIDifficulty, string> = { recruit: 'Recruit', veteran: 'Veteran', marshal: 'Marshal' };
+const LEVEL_NAMES: Record<AIDifficulty, string> = { recruit: 'Recruit', veteran: 'Veteran', marshal: 'Marshal', emperor: 'Emperor' };
 /** The opponent level of the run in progress: the Daily March always faces the Veteran. */
 const runLevel = (): AIDifficulty => dailyDay ? 'veteran' : opponent;
 /** The UTC day of the daily run in progress, or null for an ordinary run. */

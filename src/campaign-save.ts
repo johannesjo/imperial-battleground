@@ -2,6 +2,7 @@ import { CAMPAIGN_BATTLES, type CampaignRun } from './campaign';
 import { validArmy } from './horde-save';
 import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
+import { DIFFICULTIES } from './settings';
 
 /** Saved between battles: the army about to march into battle `run.battle`, never a partly played battle. */
 export interface CampaignSave {
@@ -18,7 +19,7 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const integer = (v: unknown, min: number, max: number) => Number.isSafeInteger(v) && Number(v) >= min && Number(v) <= max;
 
 function valid(value: unknown): value is CampaignSave {
-  if (!object(value) || value.version !== 1 || !['recruit', 'veteran', 'marshal'].includes(String(value.difficulty))
+  if (!object(value) || value.version !== 1 || !DIFFICULTIES.includes(value.difficulty as AIDifficulty)
       || !Array.isArray(value.report) || !value.report.every(line => typeof line === 'string')) return false;
   const run = value.run;
   return object(run) && integer(run.battle, 0, CAMPAIGN_BATTLES.length) && integer(run.lost, 0, 500) && validArmy(run.army);

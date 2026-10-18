@@ -1,18 +1,34 @@
 import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, previewAttack, endTurn, confirmHandoff, squareFormers } from './actions';
 import { remainingHealth } from './combat';
 import { getHomeRow, getReserve, getSquare, ordersLeft } from './game-state';
-import { canDeploy, getValidMoves } from './rules';
+import { canAttack, canDeploy, getValidMoves } from './rules';
 import { cardTargets, hand, playCard } from './cards';
 import type { CardId } from './cards';
 import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import type { AttackResult, GameState, GridRow, Position } from './types';
 
-function strongestAttack(state: GameState): number {
+/** Searches revisit the same positions, so their costliest measures are kept per state. */
+function cached(measure: (state: GameState) => number): (state: GameState) => number {
+  const values = new WeakMap<GameState, number>();
+  return state => {
+    let value = values.get(state);
+    if (value === undefined) values.set(state, value = measure(state));
+    return value;
+  };
+}
+
+const strongestAttack = cached(state => {
   if (!state.actionPoints) return 0;
   const squares = state.grid.flat();
   const sources = squares.filter(sq => sq.units.some(u => u.owner === state.currentPlayer)).map(sq => sq.position);
-  return Math.max(0, ...squares.filter(sq => sq.units.some(u => u.owner !== state.currentPlayer)).map(sq =>
+  return Math.max(0, ...squares.filter(sq => inReach(state, sources, sq.position)).map(sq =>
     Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
+});
+
+/** Whether any of the side to move's regiments at `sources` (only `ids`, if given) can attack `target`. */
+function inReach(state: GameState, sources: Position[], target: Position, ids?: string[]): boolean {
+  return sources.some(from => getSquare(state, from)!.units.some(u =>
+    u.owner === state.currentPlayer && (!ids || ids.includes(u.id)) && canAttack(state, u, from, target)));
 }
 
 /** Value a gun's next activation against visible targets, without spending its current one. */
@@ -20,12 +36,12 @@ function artilleryPotential(state: GameState, id: string, from: Position): numbe
   const ready: GameState = { ...state, actionPoints: state.maxActionPoints,
     grid: state.grid.map(row => row.map(sq => ({ ...sq, units: sq.units.map(u => u.id === id
       ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 } : u) })) as unknown as GridRow) };
-  return Math.max(0, ...ready.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer)).map(sq =>
+  return Math.max(0, ...ready.grid.flat().filter(sq => inReach(ready, [from], sq.position, [id])).map(sq =>
     Math.min(sq.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0), previewAttack(ready, [from], sq.position, [id]).damage)));
 }
 
 /** Examine the opponent's immediate attack and move-then-attack replies. */
-function replyRisk(state: GameState): number {
+const replyRisk = cached(state => {
   const reply = confirmHandoff(endTurn(state));
   let risk = strongestAttack(reply);
   for (const sq of reply.grid.flat()) {
@@ -38,9 +54,9 @@ function replyRisk(state: GameState): number {
     }
   }
   return risk;
-}
+});
 
-export type AIDifficulty = 'recruit' | 'veteran' | 'marshal';
+export type AIDifficulty = 'recruit' | 'veteran' | 'marshal' | 'emperor';
 
 /** How hard each level looks. Every level is deterministic: the same position always gets the same order,
  *  unless the caller passes its own `random` (ranked AI commanders, so their play can't be learned by heart). */
@@ -53,12 +69,15 @@ export interface AIProfile {
   readonly coordination: boolean;
   /** Leading options (ending the turn included) played out to the end of the turn before choosing. */
   readonly rollouts: number;
+  /** Leading options played out through the end of the turn, the enemy's whole reply and our next turn before choosing. */
+  readonly foresight?: number;
 }
 
 export const AI_PROFILES: Record<AIDifficulty, AIProfile> = {
   recruit: { candidates: 3, replies: false, coordination: false, rollouts: 0 },
   veteran: { candidates: 12, replies: true, coordination: true, rollouts: 0 },
   marshal: { candidates: 12, replies: true, coordination: true, rollouts: 3 },
+  emperor: { candidates: 12, replies: true, coordination: true, rollouts: 0, foresight: 8 },
 };
 
 /** Reward useful screens and distinct assault directions, rather than bunching on the flag. */
@@ -290,6 +309,14 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
       if (value > best + 0.01) { best = value; chosen = option.action; }
     }
   }
+  // Emperor: the same, looking on through the enemy's whole reply, with a share of each option's own score.
+  if (profile.foresight && ranked.length > 1 && bestScore < 500) {
+    let best = -Infinity;
+    for (const option of ranked.sort((a, b) => b.score - a.score).slice(0, profile.foresight)) {
+      const value = foresightOutcome(option.projected, state) + option.score * 0.5;
+      if (value > best + 0.01) { best = value; chosen = option.action; }
+    }
+  }
   if (chosen) {
     const attack = cards && attacks.get(chosen);
     const volley = attack ? volleyFirst(state, attack) : null;
@@ -306,20 +333,49 @@ function standing(state: GameState, player: number): number {
   return units.reduce((sum, u) => sum + (u.owner === player ? 1 : -1) * remainingHealth(u) / FIGURE_HP, 0);
 }
 
+/** Give quick orders until the side to move has none left worth giving. At most one per regiment and per
+ *  attack order, as `counted` (by default where the playout starts) has them; never rollouts or foresight within these. */
+function playOut(state: GameState, profile: AIProfile, counted = state): GameState {
+  const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === counted.currentPlayer).length, 0)
+    + getReserve(counted, counted.currentPlayer).length;
+  for (let i = 0; i < orders && !state.winner && !checkWinCondition(state); i++) {
+    const step = planStep(state, profile, undefined, false);
+    if (!step) break;
+    state = step.state;
+  }
+  return state;
+}
+
 /** Finish the turn from here with quick Recruit orders (null: end it now) and value where that leaves us:
  *  figures on the field, less the opponent's strongest immediate reply. Recruit keeps this cheap enough for phones. */
 function turnOutcome(next: GameState | null, start: GameState): number {
   const me = start.currentPlayer;
-  let state = next ?? start;
-  // At most one order per regiment and per attack order; never rollouts within a rollout.
-  const orders = start.maxActionPoints + start.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === me).length, 0)
-    + getReserve(start, me).length;
-  for (let i = 0; next && i < orders && !checkWinCondition(state); i++) {
-    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 }, undefined, false);
-    if (!step) break;
-    state = step.state;
-  }
+  const state = next ? playOut(next, { ...AI_PROFILES.recruit, rollouts: 0 }, start) : start;
   const winner = checkWinCondition(state);
   if (winner) return winner === me ? 1000 : -1000;
   return standing(state, me) * 3 - replyRisk(state) * 3.6;
+}
+
+/** Emperor's playouts: Veteran's sense of flanks and screens, without its costly check of every reply. */
+const PLAYOUT: AIProfile = { candidates: 12, replies: false, coordination: true, rollouts: 0 };
+
+/** Finish this turn from here (null: end it now), then play out the enemy's whole reply and our next turn,
+ *  and value where that leaves us: figures on both sides, less the enemy's strongest immediate reply. */
+function foresightOutcome(next: GameState | null, start: GameState): number {
+  const me = start.currentPlayer;
+  const result = (state: GameState) => {
+    const winner = state.winner ?? checkWinCondition(state);
+    return winner ? winner === me ? 1000 : -1000 : 0;
+  };
+  let state = next ? playOut(next, PLAYOUT) : start;
+  let outcome = result(state);
+  if (outcome) return outcome;
+  // The quick playout may overlook a breakthrough that the full reply check sees.
+  if (replyRisk(state) >= 1000) return -1000;
+  // The enemy's reply, then our next turn.
+  for (let turn = 0; turn < 2; turn++) {
+    state = playOut(confirmHandoff(endTurn(state)), PLAYOUT);
+    if ((outcome = result(state))) return outcome;
+  }
+  return standing(state, me) * 3 - replyRisk(state) * 1.2;
 }

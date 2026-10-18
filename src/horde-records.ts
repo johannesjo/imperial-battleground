@@ -2,6 +2,7 @@
 // Horde records on this device, per opponent level: the best run, each commander's best and wins,
 // and the glory levels unlocked by winning. Storage may be unavailable, so nothing here throws.
 import type { AIDifficulty } from './ai';
+import { DIFFICULTIES } from './settings';
 import { HORDE_COMMANDERS, HORDE_FINAL_WAVE, MAX_GLORY, type HordeCommanderId } from './horde';
 
 export interface CommanderRecord { readonly best: number; readonly wins: number }
@@ -42,7 +43,7 @@ export function loadHordeRecords(storage?: StorageAccess): HordeRecords {
     const target = storage ?? localStorage;
     const saved = JSON.parse(target.getItem(KEY) ?? 'null') as Record<string, unknown> | null;
     const levels: Partial<Record<AIDifficulty, LevelRecord>> = {};
-    for (const level of ['recruit', 'veteran', 'marshal'] as const) {
+    for (const level of DIFFICULTIES) {
       const record = saved?.levels && typeof saved.levels === 'object' ? (saved.levels as Record<string, unknown>)[level] : undefined;
       if (record) levels[level] = parseLevel(record);
     }
