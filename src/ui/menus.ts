@@ -34,7 +34,7 @@ const soundButton = document.getElementById('sound') as HTMLButtonElement;
 const cardsButton = document.getElementById('command-cards') as HTMLButtonElement;
 const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
 const resumeButton = document.getElementById('resume-battle') as HTMLButtonElement;
-const LEVEL_NAMES: Record<AIDifficulty, string> = { recruit: 'Recruit', veteran: 'Veteran', marshal: 'Marshal' };
+const LEVEL_NAMES: Record<AIDifficulty, string> = { recruit: 'Recruit', veteran: 'Veteran', marshal: 'Marshal', emperor: 'Emperor' };
 
 export function setPlayMode(mode: PlayMode) {
   solo = mode === 'solo';

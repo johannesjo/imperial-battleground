@@ -229,7 +229,9 @@
     #horde-options[hidden], #horde-options [hidden] { display: none; }
     .horde-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #c9b98e; }
     .horde-option .difficulty-options button { min-width: 0; flex: 1; padding: 4px 8px; }
-    .horde-option .difficulty-options { flex: 0 1 260px; }
+    /* Phones: the label above, so four opponent levels get the whole width. */
+    .horde-option { flex-wrap: wrap; gap: 4px 8px; }
+    .horde-option .difficulty-options { flex: 1 1 100%; }
     #horde-camp #horde-glory-note { margin: 0; font-size: 12px; color: #f0c2a8; }
     #horde-command-cards { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; justify-self: start; }
     #horde-command-cards .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
@@ -351,7 +353,8 @@
     @media (min-width: 561px) {
       #horde-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
       .horde-option { flex: 0 1 auto; }
-      .horde-option .difficulty-options { flex: 0 0 260px; }
+      .horde-option { flex-wrap: nowrap; }
+      .horde-option .difficulty-options { flex: 0 0 320px; }
       #horde-camp #horde-glory-note { flex-basis: 100%; order: 3; }
     }
     #horde-camp:is([data-screen="reward"], [data-screen="route"]) #horde-result,
@@ -913,7 +916,7 @@
     <p id="mode-hint" role="status"></p>
     <label id="online-name" class="player-name"><span>Your name</span><input type="text" maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done" spellcheck="false"></label>
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
-      <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button>
+      <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button><button role="radio" data-difficulty="emperor" aria-checked="false" tabindex="-1" data-note="Brutal · plays out your whole reply">Emperor</button>
     </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
     <button id="command-cards" aria-pressed="false" aria-describedby="command-cards-note"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="command-cards-note">Off · classic battle</span></button>
   </section>
@@ -1164,7 +1167,7 @@
     <p id="horde-choice"></p>
     <div id="horde-options" hidden>
       <div class="horde-option"><span id="horde-level-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="horde-level-title">
-        <button role="radio" data-horde-level="recruit" aria-checked="false">Recruit</button><button role="radio" data-horde-level="veteran" aria-checked="true">Veteran</button><button role="radio" data-horde-level="marshal" aria-checked="false">Marshal</button>
+        <button role="radio" data-horde-level="recruit" aria-checked="false">Recruit</button><button role="radio" data-horde-level="veteran" aria-checked="true">Veteran</button><button role="radio" data-horde-level="marshal" aria-checked="false">Marshal</button><button role="radio" data-horde-level="emperor" aria-checked="false">Emperor</button>
       </div></div>
       <div class="horde-option" id="horde-glory-row" hidden><span id="horde-glory-title">Glory</span><div id="horde-glory" class="difficulty-options" role="radiogroup" aria-labelledby="horde-glory-title"></div></div>
       <p id="horde-glory-note" hidden></p>

@@ -150,6 +150,13 @@ function hasEnemyUnits(state: GameState, pos: Position, attackerOwner: Player): 
   return sq.units.some(u => u.owner !== attackerOwner);
 }
 
+/** Whether one unit at `from` can attack `target`: getValidAttacks for that unit alone, without listing every target. */
+export function canAttack(state: GameState, unit: Unit, from: Position, target: Position): boolean {
+  if (!canUnitAttack(unit) || !isInBounds(target) || !hasEnemyUnits(state, target, unit.owner)) return false;
+  return unit.type === 'artillery' ? target.col === from.col && target.row !== from.row
+    : Math.abs(target.col - from.col) + Math.abs(target.row - from.row) === 1;
+}
+
 /** Returns all valid positions that units at `from` can attack.
  *  If unitId is provided, only considers that specific unit. */
 export function getValidAttacks(state: GameState, from: Position, unitId?: string): Position[] {

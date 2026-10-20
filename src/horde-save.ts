@@ -1,6 +1,7 @@
 import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, MAX_GLORY, type HordeRun } from './horde';
 import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
+import { DIFFICULTIES } from './settings';
 import { validStats } from './horde-stats';
 
 /** A checkpoint contains the wave's opening army, never a partially played battle. */
@@ -26,7 +27,7 @@ const member = (v: unknown, values: object) => typeof v === 'string' && Object.h
 /** Reject damaged/incompatible storage before it can reach army or route rendering. */
 function valid(value: unknown, daily: boolean): value is HordeSave {
   if (!object(value) || value.version !== 1 || !['battle', 'reward', 'route'].includes(String(value.stage))
-      || !['recruit', 'veteran', 'marshal'].includes(String(value.difficulty)) || typeof value.boardRun !== 'boolean'
+      || !DIFFICULTIES.includes(value.difficulty as AIDifficulty) || typeof value.boardRun !== 'boolean'
       || (daily ? typeof value.dailyDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.dailyDay) : value.dailyDay !== null || value.boardRun)
       || (value.begun !== undefined && value.begun !== true)
       || !Array.isArray(value.report) || !value.report.every(line => typeof line === 'string') || typeof value.summary !== 'string') return false;
