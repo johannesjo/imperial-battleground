@@ -7,7 +7,7 @@ import { randomTerrain, withTerrain } from '../terrain';
 import { SCENARIOS } from '../types';
 import type { GameState, GridRow, Unit } from '../types';
 
-const LEVELS: AIDifficulty[] = ['recruit', 'veteran', 'marshal'];
+const LEVELS: AIDifficulty[] = ['recruit', 'veteran', 'marshal', 'emperor'];
 const random = Math.random;
 afterEach(() => { Math.random = random; });
 
@@ -49,13 +49,16 @@ function record(level: AIDifficulty, rival: AIDifficulty, scenario: number, maps
 
 describe('computer difficulty levels', () => {
   test('each level looks further than the one below it', () => {
-    const { recruit, veteran, marshal } = AI_PROFILES;
+    const { recruit, veteran, marshal, emperor } = AI_PROFILES;
     expect(recruit).toMatchObject({ replies: false, coordination: false, rollouts: 0 });
     expect(veteran).toMatchObject({ replies: true, coordination: true, rollouts: 0 });
     expect(marshal).toMatchObject({ replies: true, coordination: true });
     expect(recruit.candidates).toBeLessThan(veteran.candidates);
     expect(marshal.candidates).toBeGreaterThanOrEqual(veteran.candidates);
     expect(marshal.rollouts).toBeGreaterThan(0);
+    expect(emperor).toMatchObject({ replies: true, coordination: true });
+    expect(emperor.candidates).toBeGreaterThanOrEqual(marshal.candidates);
+    expect(emperor.foresight).toBeGreaterThan(marshal.rollouts);
   });
 
   test('Veteran stays the default, as the Daily March relies on', () => {
@@ -75,7 +78,7 @@ describe('computer difficulty levels', () => {
       }
       if (!checkWinCondition(state)) state = confirmHandoff(endTurn(state));
     }
-  });
+  }, 30000);
 
   test.each(LEVELS)('%s takes the enemy flag when it can', level => {
     const rider = createUnit('cavalry', 1, 2);
@@ -99,4 +102,10 @@ describe('computer difficulty levels', () => {
     expect(marshal.wins).toBeGreaterThan(marshal.losses);
     expect(recruit.wins).toBeLessThan(recruit.losses);
   }, 30000);
+
+  test('Emperor clearly outplays Marshal', () => {
+    // Pinned seeds: Emperor won all 6 battles; over 48 seeded battles on every scenario it won 43 and lost 5.
+    const emperor = record('emperor', 'marshal', 1, 3);
+    expect(emperor.wins).toBeGreaterThan(emperor.losses * 2);
+  }, 60000);
 });

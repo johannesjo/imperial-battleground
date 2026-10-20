@@ -3,7 +3,7 @@ import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Uni
 import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave, returnFireShooter } from './combat';
 import { getSquare, getHomeRow, getReserve, reserveLeft } from './game-state';
-import { getValidAttacks, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
+import { canAttack, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
 import { troopPowerBonus } from './ranks';
 import { afterAttackCards, dugIn, nextTurnCards, volleyBonus } from './cards';
 
@@ -265,8 +265,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
     const key = `${from.col},${from.row}`;
     const eligible = getSquare(state, from)?.units.filter(u =>
       u.owner === state.currentPlayer && (!unitIds || unitIds.includes(u.id)) &&
-      getValidAttacks(state, from, u.id).some(t => t.col === target.col && t.row === target.row)
-    ) ?? [];
+      canAttack(state, u, from, target)) ?? [];
     if (eligible.length) attackersBySquare.set(key, eligible);
   }
   const allAttackers = [...attackersBySquare.values()].flat();

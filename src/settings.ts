@@ -17,7 +17,7 @@ export interface Settings {
   haptics: boolean;
 }
 
-export const DIFFICULTIES: readonly AIDifficulty[] = ['recruit', 'veteran', 'marshal'];
+export const DIFFICULTIES: readonly AIDifficulty[] = ['recruit', 'veteran', 'marshal', 'emperor'];
 
 const KEY = 'imperial-battleground:settings';
 export const DEFAULT_SETTINGS: Settings = { quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false, sound: false, haptics: true };

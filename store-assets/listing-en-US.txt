@@ -17,7 +17,7 @@ WAYS TO PLAY
 • Horde: survive ten increasingly difficult waves, choose permanent upgrades and build a veteran army.
 • Daily March: one Horde run a day, the same for everyone, with a daily leaderboard.
 • Campaign: five linked battles where your surviving army carries over.
-• Solo: face a computer opponent at Recruit, Veteran or Marshal level.
+• Solo: face a computer opponent at Recruit, Veteran, Marshal or Emperor level.
 • Pass & Play: challenge another player on the same device.
 • Multiplayer: invite a friend to an online battle and play at your own pace.
 

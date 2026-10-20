@@ -14,7 +14,7 @@ import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording } from './commands';
 import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
-import { computerStep } from './ai';
+import { planComputerStep } from './ai-client';
 import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
 import { screenToScenario } from './renderer';
@@ -465,11 +465,13 @@ async function runComputer() {
   try {
     for (let i = 0; i < 40 && !tutorial && state.phase === 'playing' && state.currentPlayer === 2; i++) {
       setFeedback({ title: 'Red army · planning', summary: 'The enemy commander is choosing an action.', reasons: [], tags: [] });
-      await new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed));
-      if (tutorial) break;
       const before = state;
-      // Daily runs share one board, so they always face the Veteran opponent.
-      const next = computerStep(state, horde && dailyDay ? 'veteran' : opponent);
+      // Daily runs share one board, so they always face the Veteran opponent. Planning overlaps the pause.
+      const [next] = await Promise.all([planComputerStep(state, horde && dailyDay ? 'veteran' : opponent),
+        new Promise(resolve => setTimeout(resolve, 350 / playbackSpeed))]);
+      if (tutorial) break;
+      // The battle moved on while the order was planned: it is no longer this turn to finish.
+      if (state !== before) return;
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();

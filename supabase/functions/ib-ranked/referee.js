@@ -378,39 +378,10 @@ function hasEnemyUnits(state, pos, attackerOwner) {
     return false;
   return sq.units.some((u) => u.owner !== attackerOwner);
 }
-function getValidAttacks(state, from, unitId) {
-  const sq = getSquare(state, from);
-  if (!sq)
-    return [];
-  let attackers = sq.units.filter((u) => canUnitAttack(u));
-  if (unitId) {
-    attackers = attackers.filter((u) => u.id === unitId);
-  }
-  if (attackers.length === 0)
-    return [];
-  const owner = attackers[0].owner;
-  const targets = [];
-  const hasAdjacentAttacker = attackers.some((u) => u.type !== "artillery");
-  const hasArtillery = attackers.some((u) => u.type === "artillery");
-  if (hasAdjacentAttacker) {
-    for (const dir of ORTHOGONAL) {
-      const target = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(target) && hasEnemyUnits(state, target, owner)) {
-        targets.push(target);
-      }
-    }
-  }
-  if (hasArtillery) {
-    for (let r = 0;r < GRID_ROWS; r++) {
-      if (r === from.row)
-        continue;
-      const target = { col: from.col, row: r };
-      if (hasEnemyUnits(state, target, owner) && !targets.some((t) => t.col === target.col && t.row === target.row)) {
-        targets.push(target);
-      }
-    }
-  }
-  return targets;
+function canAttack(state, unit, from, target) {
+  if (!canUnitAttack(unit) || !isInBounds(target) || !hasEnemyUnits(state, target, unit.owner))
+    return false;
+  return unit.type === "artillery" ? target.col === from.col && target.row !== from.row : Math.abs(target.col - from.col) + Math.abs(target.row - from.row) === 1;
 }
 function isEngaged(state, pos, owner) {
   return ORTHOGONAL.some((d) => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })?.units.some((u) => u.owner !== owner && u.type !== "artillery"));
@@ -715,7 +686,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
   const attackersBySquare = new Map;
   for (const from of fromSquares) {
     const key = `${from.col},${from.row}`;
-    const eligible = getSquare(state, from)?.units.filter((u) => u.owner === state.currentPlayer && (!unitIds || unitIds.includes(u.id)) && getValidAttacks(state, from, u.id).some((t) => t.col === target.col && t.row === target.row)) ?? [];
+    const eligible = getSquare(state, from)?.units.filter((u) => u.owner === state.currentPlayer && (!unitIds || unitIds.includes(u.id)) && canAttack(state, u, from, target)) ?? [];
     if (eligible.length)
       attackersBySquare.set(key, eligible);
   }
@@ -977,12 +948,24 @@ function checkWinCondition(state) {
 }
 
 // src/ai.ts
-function strongestAttack(state) {
+function cached(measure) {
+  const values = new WeakMap;
+  return (state) => {
+    let value = values.get(state);
+    if (value === undefined)
+      values.set(state, value = measure(state));
+    return value;
+  };
+}
+var strongestAttack = cached((state) => {
   if (!state.actionPoints)
     return 0;
   const squares = state.grid.flat();
   const sources = squares.filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer)).map((sq) => sq.position);
-  return Math.max(0, ...squares.filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer)).map((sq) => Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
+  return Math.max(0, ...squares.filter((sq) => inReach(state, sources, sq.position)).map((sq) => Math.min(sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), previewAttack(state, sources, sq.position).damage)));
+});
+function inReach(state, sources, target, ids) {
+  return sources.some((from) => getSquare(state, from).units.some((u) => u.owner === state.currentPlayer && (!ids || ids.includes(u.id)) && canAttack(state, u, from, target)));
 }
 function artilleryPotential(state, id, from) {
   const ready = {
@@ -990,9 +973,9 @@ function artilleryPotential(state, id, from) {
     actionPoints: state.maxActionPoints,
     grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: sq.units.map((u) => u.id === id ? { ...u, hasMoved: false, hasAttacked: false, movedSquares: 0 } : u) })))
   };
-  return Math.max(0, ...ready.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer)).map((sq) => Math.min(sq.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0), previewAttack(ready, [from], sq.position, [id]).damage)));
+  return Math.max(0, ...ready.grid.flat().filter((sq) => inReach(ready, [from], sq.position, [id])).map((sq) => Math.min(sq.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0), previewAttack(ready, [from], sq.position, [id]).damage)));
 }
-function replyRisk(state) {
+var replyRisk = cached((state) => {
   const reply = confirmHandoff(endTurn(state));
   let risk = strongestAttack(reply);
   for (const sq of reply.grid.flat()) {
@@ -1006,11 +989,12 @@ function replyRisk(state) {
     }
   }
   return risk;
-}
+});
 var AI_PROFILES = {
   recruit: { candidates: 3, replies: false, coordination: false, rollouts: 0 },
   veteran: { candidates: 12, replies: true, coordination: true, rollouts: 0 },
-  marshal: { candidates: 12, replies: true, coordination: true, rollouts: 3 }
+  marshal: { candidates: 12, replies: true, coordination: true, rollouts: 3 },
+  emperor: { candidates: 12, replies: true, coordination: true, rollouts: 0, foresight: 8 }
 };
 function coordinationValue(state) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
@@ -1243,6 +1227,16 @@ function planStep(state, profile, random, cards = true) {
       }
     }
   }
+  if (profile.foresight && ranked.length > 1 && bestScore < 500) {
+    let best = -Infinity;
+    for (const option of ranked.sort((a, b) => b.score - a.score).slice(0, profile.foresight)) {
+      const value = foresightOutcome(option.projected, state) + option.score * 0.5;
+      if (value > best + 0.01) {
+        best = value;
+        chosen = option.action;
+      }
+    }
+  }
   if (chosen) {
     const attack = cards && attacks.get(chosen);
     const volley = attack ? volleyFirst(state, attack) : null;
@@ -1255,20 +1249,43 @@ function standing(state, player) {
   const units = [...state.grid.flat().flatMap((sq) => sq.units), ...getReserve(state, 1), ...getReserve(state, 2)];
   return units.reduce((sum, u) => sum + (u.owner === player ? 1 : -1) * remainingHealth(u) / FIGURE_HP, 0);
 }
-function turnOutcome(next, start) {
-  const me = start.currentPlayer;
-  let state = next ?? start;
-  const orders = start.maxActionPoints + start.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === me).length, 0) + getReserve(start, me).length;
-  for (let i = 0;next && i < orders && !checkWinCondition(state); i++) {
-    const step = planStep(state, { ...AI_PROFILES.recruit, rollouts: 0 }, undefined, false);
+function playOut(state, profile, counted = state) {
+  const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === counted.currentPlayer).length, 0) + getReserve(counted, counted.currentPlayer).length;
+  for (let i = 0;i < orders && !state.winner && !checkWinCondition(state); i++) {
+    const step = planStep(state, profile, undefined, false);
     if (!step)
       break;
     state = step.state;
   }
+  return state;
+}
+function turnOutcome(next, start) {
+  const me = start.currentPlayer;
+  const state = next ? playOut(next, { ...AI_PROFILES.recruit, rollouts: 0 }, start) : start;
   const winner = checkWinCondition(state);
   if (winner)
     return winner === me ? 1000 : -1000;
   return standing(state, me) * 3 - replyRisk(state) * 3.6;
+}
+var PLAYOUT = { candidates: 12, replies: false, coordination: true, rollouts: 0 };
+function foresightOutcome(next, start) {
+  const me = start.currentPlayer;
+  const result = (state2) => {
+    const winner = state2.winner ?? checkWinCondition(state2);
+    return winner ? winner === me ? 1000 : -1000 : 0;
+  };
+  let state = next ? playOut(next, PLAYOUT) : start;
+  let outcome = result(state);
+  if (outcome)
+    return outcome;
+  if (replyRisk(state) >= 1000)
+    return -1000;
+  for (let turn = 0;turn < 2; turn++) {
+    state = playOut(confirmHandoff(endTurn(state)), PLAYOUT);
+    if (outcome = result(state))
+      return outcome;
+  }
+  return standing(state, me) * 3 - replyRisk(state) * 1.2;
 }
 
 // src/commands.ts
