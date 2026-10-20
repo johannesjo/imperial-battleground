@@ -1249,8 +1249,8 @@ function standing(state, player) {
   const units = [...state.grid.flat().flatMap((sq) => sq.units), ...getReserve(state, 1), ...getReserve(state, 2)];
   return units.reduce((sum, u) => sum + (u.owner === player ? 1 : -1) * remainingHealth(u) / FIGURE_HP, 0);
 }
-function playOut(state, profile) {
-  const orders = state.maxActionPoints + state.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === state.currentPlayer).length, 0) + getReserve(state, state.currentPlayer).length;
+function playOut(state, profile, counted = state) {
+  const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === counted.currentPlayer).length, 0) + getReserve(counted, counted.currentPlayer).length;
   for (let i = 0;i < orders && !state.winner && !checkWinCondition(state); i++) {
     const step = planStep(state, profile, undefined, false);
     if (!step)
@@ -1261,7 +1261,7 @@ function playOut(state, profile) {
 }
 function turnOutcome(next, start) {
   const me = start.currentPlayer;
-  const state = next ? playOut(next, { ...AI_PROFILES.recruit, rollouts: 0 }) : start;
+  const state = next ? playOut(next, { ...AI_PROFILES.recruit, rollouts: 0 }, start) : start;
   const winner = checkWinCondition(state);
   if (winner)
     return winner === me ? 1000 : -1000;

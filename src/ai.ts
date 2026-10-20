@@ -334,10 +334,10 @@ function standing(state: GameState, player: number): number {
 }
 
 /** Give quick orders until the side to move has none left worth giving. At most one per regiment and per
- *  attack order; never rollouts or foresight within these. */
-function playOut(state: GameState, profile: AIProfile): GameState {
-  const orders = state.maxActionPoints + state.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === state.currentPlayer).length, 0)
-    + getReserve(state, state.currentPlayer).length;
+ *  attack order, as `counted` (by default where the playout starts) has them; never rollouts or foresight within these. */
+function playOut(state: GameState, profile: AIProfile, counted = state): GameState {
+  const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter(u => u.owner === counted.currentPlayer).length, 0)
+    + getReserve(counted, counted.currentPlayer).length;
   for (let i = 0; i < orders && !state.winner && !checkWinCondition(state); i++) {
     const step = planStep(state, profile, undefined, false);
     if (!step) break;
@@ -350,7 +350,7 @@ function playOut(state: GameState, profile: AIProfile): GameState {
  *  figures on the field, less the opponent's strongest immediate reply. Recruit keeps this cheap enough for phones. */
 function turnOutcome(next: GameState | null, start: GameState): number {
   const me = start.currentPlayer;
-  const state = next ? playOut(next, { ...AI_PROFILES.recruit, rollouts: 0 }) : start;
+  const state = next ? playOut(next, { ...AI_PROFILES.recruit, rollouts: 0 }, start) : start;
   const winner = checkWinCondition(state);
   if (winner) return winner === me ? 1000 : -1000;
   return standing(state, me) * 3 - replyRisk(state) * 3.6;

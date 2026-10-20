@@ -5,5 +5,7 @@ import type { GameState } from './types';
 
 self.onmessage = (event: MessageEvent<{ id: number; state: GameState; difficulty: AIDifficulty }>) => {
   const { id, state, difficulty } = event.data;
-  postMessage({ id, step: computerStep(state, difficulty) });
+  // A planning error is reported back, so the order fails instead of never arriving.
+  try { postMessage({ id, step: computerStep(state, difficulty) }); }
+  catch (error) { postMessage({ id, error: String(error instanceof Error ? error.stack ?? error.message : error) }); }
 };

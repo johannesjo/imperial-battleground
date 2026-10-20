@@ -5,37 +5,47 @@ import { computerStep, type AIDifficulty } from './ai';
 import type { AttackResult, GameState } from './types';
 
 type Step = { state: GameState; attackResult?: AttackResult } | null;
+interface Job { resolve: (step: Step) => void; reject: (error: unknown) => void; state: GameState; difficulty: AIDifficulty }
 let worker: Worker | null | undefined;
 let nextId = 0;
-const waiting = new Map<number, { resolve: (step: Step) => void; state: GameState; difficulty: AIDifficulty }>();
+const waiting = new Map<number, Job>();
+
+/** Plan on the main thread; a planning error fails the order rather than leaving the battle waiting for it. */
+function planHere(job: Job) {
+  try { job.resolve(computerStep(job.state, job.difficulty)); } catch (error) { job.reject(error); }
+}
 
 /** Plan on the main thread from now on, settling whatever the worker still owed. */
 function dropWorker() {
   worker?.terminate();
   worker = null;
-  for (const [id, job] of waiting) { waiting.delete(id); job.resolve(computerStep(job.state, job.difficulty)); }
+  for (const [id, job] of waiting) { waiting.delete(id); planHere(job); }
 }
 
 function aiWorker(): Worker | null {
   if (worker !== undefined) return worker;
   try {
     worker = new Worker(new URL('./ai-worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (event: MessageEvent<{ id: number; step: Step }>) => {
+    worker.onmessage = (event: MessageEvent<{ id: number; step?: Step; error?: string }>) => {
       const job = waiting.get(event.data.id);
       waiting.delete(event.data.id);
-      job?.resolve(event.data.step);
+      if (!job) return;
+      if (event.data.error !== undefined) job.reject(new Error(event.data.error));
+      else job.resolve(event.data.step ?? null);
     };
     worker.onerror = event => { event.preventDefault(); dropWorker(); };
+    worker.onmessageerror = () => dropWorker();
   } catch { worker = null; }
   return worker;
 }
 
 export function planComputerStep(state: GameState, difficulty: AIDifficulty): Promise<Step> {
   const planner = aiWorker();
-  if (!planner) return Promise.resolve(computerStep(state, difficulty));
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
+    const job = { resolve, reject, state, difficulty };
+    if (!planner) { planHere(job); return; }
     const id = nextId++;
-    waiting.set(id, { resolve, state, difficulty });
+    waiting.set(id, job);
     try { planner.postMessage({ id, state, difficulty }); } catch { dropWorker(); }
   });
 }
