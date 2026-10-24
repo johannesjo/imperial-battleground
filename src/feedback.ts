@@ -1,10 +1,10 @@
 import { forecastAttack, losingTrade } from './forecast';
 import { CARDS, feinting, forcedMarch, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
-import { getSquare, ordersLeft } from './game-state';
+import { getReserve, getSquare, lineRegiments, ordersLeft } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
 import { AMBUSH_POWER, ARTILLERY_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, OVERWATCH_POWER, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
-import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
+import type { AttackResult, CombatLogEntry, GameState, Player, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
 const WARRIOR_ROLE = `Ambush: move up to two tiles (a move stops at the enemy line) and strike after moving one. +${AMBUSH_POWER} damage per figure attacking from woods, −${OPEN_GROUND_PENALTY} from open ground. Never pinned: they slip out of and along an enemy line. Cannot form square or enter a farmhouse.`;
@@ -76,7 +76,11 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     : feinting(state, first) && first.hasAttacked ? 'Feint: may still move after attacking. ' : '' : '';
   // Matches the Pinned tag on the board for one regiment: it can only move away from the enemy line.
   const pinned = !reserve && first && units.length === 1 && !isNative(first) && mayMove(first) && isEngaged(state, positions[0]!, first.owner) ? 'Pinned: can only move away. ' : '';
-  return { title, summary: pinned + card + summary, reasons: card ? [card.trim(), ...reasons] : reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
+  // Guns alone lose, so the last regiment that isn't a gun says so before it is risked, not after.
+  const line = first && lineRegiments(state, first.owner);
+  const last = line?.length && line.length <= 2 && line.every(u => units.some(v => v.id === u.id)) ? line.length === 1 ? 'Last regiment that isn\'t a gun: if it falls, you lose. ' : 'Your last regiments that aren\'t guns: if they fall, you lose. ' : '';
+  if (last) reasons.unshift(`${last}Guns alone can't hold the field: an army left with only guns has lost.`);
+  return { title, summary: pinned + card + last + summary, reasons: card ? [card.trim(), ...reasons] : reasons, tags: [canMove ? 'Green: move' : 'No movement available', state.actionPoints === 0 ? 'No attack orders left' : canFire ? 'Orange: attack' : 'No target in reach'] };
 }
 
 export function assaultFeedback(state: GameState, sources: Position[], target: Position, ids: string[]): Feedback {
@@ -120,13 +124,25 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
   reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (losingTrade(plan)) reasons.unshift(`You lose more than you deal: return fire ${plan.returnDamage} damage, yours ${plan.healthDamage}. Attack from more tiles, bring more figures, or use guns two tiles away.`);
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
+  const enemy = state.currentPlayer === 1 ? 2 : 1, enemyLine = lineRegiments(state, enemy);
+  const decided = plan.decides && endingNote(state, plan.decides, [...plan.unitDamage, ...plan.returnFire].filter(d => d.destroyed).map(d => d.unitId));
+  if (decided) reasons.unshift(decided);
+  else if (enemyLine.length === 1 && getSquare(state, target)?.units.some(u => u.id === enemyLine[0]!.id)) reasons.push(`This is the ${armyName(enemy)}'s last regiment that isn't a gun: destroy it and they have lost.`);
   const orders = ordersLeft(state);
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   else if (!orders.regular) reasons.unshift(`Uses a reserve order: ${orders.reserve - 1} left for the battle. End the turn instead to save it.`);
   return { title: `Assault on ${coordinate(target)} · 1 attack order`,
-    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`, plan.shove && (plan.shove.to ? 'shoved' : 'shaken')].filter(Boolean).join(' · ') || 'no fallback'}${
+    summary: `${plan.decides ? plan.decides === state.currentPlayer ? 'Wins the battle · ' : 'Loses the battle · ' : ''}${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`, plan.shove && (plan.shove.to ? 'shoved' : 'shaken')].filter(Boolean).join(' · ') || 'no fallback'}${
       plan.returnDamage ? ` · return fire ${plan.returnDamage} damage${plan.returnLosses ? `, ${plan.returnLosses} of ours lost` : ''}` : ''}`,
     reasons, tags };
+}
+
+/** Why an assault ends the battle: the losing army is wiped out or left with only guns. */
+function endingNote(state: GameState, winner: Player, destroyed: string[]): string {
+  const loser = winner === 1 ? 2 : 1;
+  const left = [...state.grid.flat().flatMap(sq => sq.units), ...getReserve(state, loser)].some(u => u.owner === loser && !destroyed.includes(u.id));
+  if (winner !== state.currentPlayer) return 'Loses the battle: return fire would leave you only guns, and guns can\'t hold the field.';
+  return `Wins the battle: the ${armyName(loser)} would be ${left ? 'left with only guns, and guns can\'t hold the field' : 'wiped out'}.`;
 }
 
 export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position, target: Position): Feedback {

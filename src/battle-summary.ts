@@ -26,7 +26,7 @@ export function victoryReason(state: GameState): string {
   if (state.winner === 1 && state.holdTurns !== undefined && state.turnNumber > state.holdTurns
       && armyTotals(state, enemy).regiments) return `Blue held the line through ${state.holdTurns} enemy turns.`;
   if (!armyTotals(state, enemy).regiments) return `${armyName(enemy)} was eliminated.`;
-  return checkWinCondition(state) === state.winner ? `${armyName(enemy)} has only guns left, and guns can't hold the field.` : `${armyName(enemy)} conceded.`;
+  return checkWinCondition(state) === state.winner ? `${armyName(enemy)} has only guns left, and guns alone can't hold the field.` : `${armyName(enemy)} conceded.`;
 }
 
 export function battleReport(initial: GameState, final: GameState): string[] {
