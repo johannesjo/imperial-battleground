@@ -363,28 +363,30 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
   }
 }
 
-export function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean): void {
+/** The Dig In tag on every tile; the coordinate and terrain tag, faint, only on tiles the selection can move to. */
+export function renderCellLabels(rc: RenderContext, state: GameState, flipped: boolean, moves: Position[] = []): void {
   const { ctx } = rc;
   ctx.save();
   for (const square of state.grid.flat()) {
     const { x, y } = displayCell(rc, square.position, flipped);
     const left = boardToScreen(rc, x, y), right = boardToScreen(rc, x + 1, y);
-    ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.fillStyle = '#14231e99'; roundRect(ctx, left.x + 4, left.y + 4, 22, 15, 3); ctx.fill();
-    ctx.fillStyle = '#e3dfbd'; ctx.fillText(coordinate(square.position), left.x + 8, left.y + 7);
-    if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'farmhouse') {
-      // Narrow Open Field tiles get the short name, clear of the tile's coordinate.
-      const label = square.terrain === 'woods' ? `WOODS −${WOODS_COVER}` : square.terrain === 'hill' ? `HILL +${HILL_GUN_POWER}` : `${rc.cols > 3 && rc.cellSize < 90 ? 'FARM' : 'FARMHOUSE'} −${FARMHOUSE_COVER}`;
-      ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
-      const w = ctx.measureText(label).width;
-      ctx.fillStyle = '#17251ecc'; ctx.fillRect(right.x - w - 8, right.y + 3, w + 5, 13);
-      ctx.fillStyle = '#f0e3b7'; ctx.fillText(label, right.x - 5, right.y + 5);
+    ctx.textBaseline = 'top';
+    const target = moves.some(p => p.col === square.position.col && p.row === square.position.row);
+    if (target) {
+      ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.fillStyle = '#e3dfbd80';
+      ctx.fillText(coordinate(square.position), left.x + 6, left.y + 5);
+      if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'farmhouse') {
+        // Narrow Open Field tiles get the short name, clear of the tile's coordinate.
+        const label = square.terrain === 'woods' ? `WOODS −${WOODS_COVER}` : square.terrain === 'hill' ? `HILL +${HILL_GUN_POWER}` : `${rc.cols > 3 && rc.cellSize < 90 ? 'FARM' : 'FARMHOUSE'} −${FARMHOUSE_COVER}`;
+        ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
+        ctx.fillStyle = '#f0e3b799'; ctx.fillText(label, right.x - 6, right.y + 5);
+      }
     }
     // A Dig In card's cover lasts through the enemy's turn; woods and farmhouses already give as much.
     const dug = state.cards?.dugIn;
     if (dug && dug.at.col === square.position.col && dug.at.row === square.position.row && square.units.some(u => u.owner === dug.player)
         && square.terrain !== 'woods' && square.terrain !== 'farmhouse') {
-      const label = `DUG IN −${WOODS_COVER}`, top = right.y + (square.terrain === 'hill' ? 19 : 3);
+      const label = `DUG IN −${WOODS_COVER}`, top = right.y + (target && square.terrain === 'hill' ? 19 : 3);
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
       const w = ctx.measureText(label).width;
       ctx.fillStyle = dug.player === 1 ? '#1d3550e6' : '#4a1f1ce6'; ctx.fillRect(right.x - w - 8, top, w + 5, 13);

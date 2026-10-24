@@ -70,7 +70,7 @@ export function render(
   const nearby = control.filter(p => [...origins, ...validMoves].some(q => q.col === p.col && q.row === p.row));
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped,
     nearby.length ? { control: nearby, halts } : null, moveFrom);
-  renderCellLabels(rc, state, flipped);
+  renderCellLabels(rc, state, flipped, plannedTarget || animation ? [] : validMoves);
   if (state.openField) renderStandToCover(rc, state, flipped);
   if (movePreview && !animation) {
     const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? rc.cols - 1 - p.col : p.col) + 0.5, (flipped ? p.row : rc.rows - 1 - p.row) + 0.5));
