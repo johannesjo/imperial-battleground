@@ -316,4 +316,6 @@ export interface SquarePreview {
   readonly retreatGhosts?: Array<{ unit: Unit; to: Position; slotIndex: number; formationSize: number }>;
   readonly pools?: Array<{ unitId: string; type: UnitType; brave?: true; shots: number; power: number; distance?: number; modifiers: string[] }>;
   readonly damagePoints?: number;
+  /** The army the assault would win the battle for, if it ends the battle. */
+  readonly decides?: Player | null;
 }

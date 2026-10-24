@@ -101,6 +101,11 @@ export function getReserve(state: GameState, player: Player): Unit[] {
   return player === 1 ? state.p1Reserve : state.p2Reserve;
 }
 
+/** An army's regiments other than guns, on the board and in reserve: losing the last of them loses the battle. */
+export function lineRegiments(state: GameState, player: Player): Unit[] {
+  return [...state.grid.flat().flatMap(sq => sq.units), ...getReserve(state, player)].filter(u => u.owner === player && u.type !== 'artillery');
+}
+
 const TYPE_ORDER: Record<UnitType, number> = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
 
 /** Reserves display grouped by type (musketeers, warriors, cavalry, guns), strongest first within each. */

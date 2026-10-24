@@ -73,6 +73,9 @@ too well, games felt slow, and everything was too small on a phone.
 - **Guns alone can't hold the field (all modes, rules 8):** an army with nothing but guns left, on the board and in
   reserve, has lost. Guns can't move off the home row or take the flag, so gun-only remnants used to stall forever.
   `checkWinCondition`; `victoryReason` says so. The rules grid now records the winner too.
+  It surprised players, so it now warns before it bites (presentation only): an assault or move that ends the battle
+  this way says WINS / LOSES THE BATTLE on its button and leads its forecast with why, an assault on the enemy's last
+  regiment that isn't a gun says so, and selecting your own last one warns that losing it loses the battle (`lineRegiments`).
 - **Long guns on the Open Field:** guns reach four tiles (6 per figure, as at three), so the home row is no longer
   a safe haven to sit in.
 - **Stand to spends the shot:** musketeers that fire a Stand to volley sit out their army's next turn
