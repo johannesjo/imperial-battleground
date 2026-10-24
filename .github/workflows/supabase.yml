@@ -57,7 +57,7 @@ jobs:
       group: supabase-production
       cancel-in-progress: false
     env:
-      SUPABASE_PROJECT_REF: puoxmqovckvfoqyihasl
+      SUPABASE_PROJECT_REF: vkludfsfmqsrvbdakkbf
       DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
     steps:
       - uses: actions/checkout@v4

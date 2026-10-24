@@ -2,10 +2,10 @@
 // single transaction together with its history row. Usage:
 //   SUPABASE_DB_URL=postgresql://… bun scripts/apply-migrations.ts [--dry-run]
 //
-// Why not `supabase db push`: the project is shared with 7 Seconds, whose migration history the CLI
-// would see as unknown remote versions, and 0001/0002 were applied by hand before any history
-// existed. This runner keeps its own history in a schema the Data API doesn't expose, and treats a
-// changed file that was already applied as an error: applied migrations are immutable.
+// This runner supports both fresh databases and the original deployment, where 0001/0002
+// were applied by hand before any history existed. It keeps its own history in a schema
+// the Data API doesn't expose, and rejects changes to files already applied:
+// applied migrations are immutable.
 import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 

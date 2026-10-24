@@ -1,13 +1,13 @@
 // Supabase client, anonymous auth, and share links for online matches.
-// Same setup as 7 seconds: anon key in the bundle, row-level security on `auth.uid()`.
+// Public anon key in the bundle, row-level security on `auth.uid()`.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-// Defaults to the 7 seconds project (tables here are prefixed `ib_` so both games can share it).
+// Dedicated Imperial Battleground project; never use the 7 Seconds database.
 // Override per build with VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY.
 const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {};
-export const SUPABASE_URL = env.VITE_SUPABASE_URL ?? 'https://puoxmqovckvfoqyihasl.supabase.co';
+export const SUPABASE_URL = env.VITE_SUPABASE_URL ?? 'https://vkludfsfmqsrvbdakkbf.supabase.co';
 // Full JWT form required — the short `sb_publishable_*` format breaks Realtime subscriptions.
-export const SUPABASE_KEY = env.VITE_SUPABASE_ANON_KEY ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB1b3htcW92Y2t2Zm9xeWloYXNsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5MDM4NjksImV4cCI6MjA4ODQ3OTg2OX0.6rg48T_ddfzj_0-TKwluvxMpTQgSj9aqzyTRMFkHFT4';
+export const SUPABASE_KEY = env.VITE_SUPABASE_ANON_KEY ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZrbHVkZnNmbXFzcnZiZGFra2JmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI4Mzg3NDksImV4cCI6MjEwODQxNDc0OX0.p26pdV95azTwnGWrfEr26yw_CrwhswR7uBnfDjIP5GI';
 
 let sharedClient: SupabaseClient | null = null;
 
