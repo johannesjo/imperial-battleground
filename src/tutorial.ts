@@ -155,7 +155,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     title: 'Big guns',
     tip: 'Guns fire up their column, right over anything in the way, and hit hardest two tiles out.',
     success: 'Boom! 40 damage, and the enemy falls back, shaken.',
-    setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
+    setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 1, 2, 'A1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasArtillery && a.targetSquare.row === 2),
     guide: view => assaultSteps(view, B3, blue(view.state, 'artillery'), 'Two tiles out is the sweet spot: 20 damage per gun. '),
   },
@@ -165,7 +165,8 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     success: 'Victory! The flag is yours, Commander.',
     setup: () => drillField([
       ['artillery', 1, 2, 'B1'], ['infantry', 1, 3, 'A3'], ['cavalry', 1, 2, 'C2'],
-      ['infantry', 2, 3, 'B3'], ['artillery', 2, 1, 'C4'],
+      // A musketeer regiment guards the gun on C4: an army left with only guns has lost, which would end the drill early.
+      ['infantry', 2, 3, 'B3'], ['artillery', 2, 1, 'C4'], ['infantry', 2, 1, 'C4'],
     ]),
     done: view => view.state.winner === 1,
     guide: view => {

@@ -209,6 +209,6 @@ describe('getArtilleryPower', () => {
 
   test('distance 0 or invalid returns 0', () => {
     expect(getArtilleryPower(0)).toBe(0);
-    expect(getArtilleryPower(4)).toBe(0);
+    expect(getArtilleryPower(5)).toBe(0);
   });
 });

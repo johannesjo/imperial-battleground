@@ -81,6 +81,14 @@ describe('checkWinCondition', () => {
     state = placeUnit(state, inf2, { col: 0, row: 3 });
     expect(checkWinCondition(state)).toBe(2);
   });
+
+  test('an army with only guns left, on the board and in reserve, has lost', () => {
+    let state = { ...createInitialState(BATTLE), p2Reserve: [createUnit('artillery', 2, 3)] };
+    state = placeUnit(state, createUnit('infantry', 1, 1), { col: 0, row: 0 });
+    state = placeUnit(state, createUnit('artillery', 2, 3), { col: 1, row: 3 });
+    expect(checkWinCondition(state)).toBe(1);
+    expect(checkWinCondition({ ...state, p2Reserve: [createUnit('cavalry', 2, 1)] })).toBeNull();
+  });
 });
 
 describe('attackSquare with unitIds filter', () => {

@@ -83,6 +83,7 @@ describe('tutorial drills', () => {
       { squares: [tile('B1'), tile('A3')], ids: ids(start, 'B1', 'A3') })!;
     const { state: broken, attackResult } = attackSquare(plan.moved, plan.squares, tile('B3'), plan.ids);
     expect(getSquare(broken, tile('B3'))!.units).toHaveLength(0);
+    expect(checkWinCondition(broken)).toBeNull();
     expect([...guide(title, view(broken)).units!].sort()).toEqual([...attackResult.advanceIds!].sort());
     expect(guide(title, view(broken)).text).toContain('B3 is clear');
     const advancer = attackResult.advanceIds![0]!;

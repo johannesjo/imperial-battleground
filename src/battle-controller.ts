@@ -19,7 +19,7 @@ import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
 import { screenToScenario } from './renderer';
 import type { GameAction } from './input';
-import { SCENARIOS } from './types';
+import { OVERWATCH_POWER, SCENARIOS } from './types';
 import { hordeMarshal } from './horde';
 import { openFieldTerrain, randomTerrain, withTerrain } from './terrain';
 import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
@@ -40,6 +40,8 @@ export let selectedUnitIds: string[] = [];
 export let selectedSquares: Position[] = [];
 export let validMoves: Position[] = [];
 export let validAttacks: Position[] = [];
+/** The selection the Stand to note was last shown for, so redraws of the same selection count once. */
+let standToTipFor = '';
 // Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
 export let chargeTargets: Position[] = [];
 export let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
@@ -153,7 +155,7 @@ export function inputLocked(): boolean {
 }
 
 export function clearSelection() {
-  plannedMove = null; movePreview = null;
+  plannedMove = null; movePreview = null; standToTipFor = '';
   plannedTarget = null;
   selectedUnitIds = [];
   selectedSquares = [];
@@ -256,7 +258,10 @@ export function computeSquarePreviews(): void {
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? flagSquare(state, u.owner));
-    setFeedback(selectionFeedback(state, units, positions, deployMode));
+    // Open Field: the first few selections of musketeers that could stand to explain the order in a short note.
+    const selection = selectionFeedback(state, units, positions, deployMode);
+    const tip = standToOrderAt() && standToTip(selection);
+    setFeedback(tip || selection, tip ? 'brief' : null);
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
@@ -352,6 +357,30 @@ export function orderFormSquare() {
   if (!pos || activeAnimation) return;
   beginAnimation(state, formSquare(state, pos));
   computeSquarePreviews(); draw();
+}
+/** How often this device has explained Stand to: the note stops once the order is familiar. */
+const STAND_TO_KEY = 'stand-to-tips';
+const STAND_TO_LESSONS = 3;
+function standToTips(): number {
+  try { return Number(localStorage.getItem(STAND_TO_KEY)) || 0; } catch { return STAND_TO_LESSONS; }
+}
+function countStandToTip(): void {
+  try { localStorage.setItem(STAND_TO_KEY, String(standToTips() + 1)); } catch { /* the note keeps showing this session */ }
+}
+function standToTip(selection: Feedback): Feedback | null {
+  const key = selectedUnitIds.join();
+  if (key !== standToTipFor) {
+    if (standToTips() >= STAND_TO_LESSONS) return null;
+    standToTipFor = key;
+    countStandToTip();
+  }
+  const enemy = state.currentPlayer === 1 ? 'Red' : 'Blue';
+  return { title: 'Stand to · 1 attack order',
+    summary: `An ambush: these musketeers skip this turn. In ${enemy}'s turn they fire first at any enemy that steps next to them (${OVERWATCH_POWER} per figure), then sit out your next turn.`,
+    reasons: ['Stand to uses the musketeers\' activation and 1 attack order. Each regiment fires once, together with any others standing to beside the same tile.',
+      'Dashed tiles show where they fire. Arrivals that lose two figures are driven back and stay shaken through their next turn.',
+      'Having fired early, the musketeers sit out your next turn. If nobody comes, the alert ends when your next turn begins.', selection.summary, ...selection.reasons],
+    tags: ['Open Field', ...selection.tags] };
 }
 export function orderStandTo() {
   const pos = standToOrderAt();
