@@ -1,6 +1,6 @@
 // src/game-state.ts
 import type { GameState, GridRow, Player, Square, Unit, UnitType, Position, Scenario } from './types';
-import { DEFAULT_AP, GRID_COLS, GRID_ROWS } from './types';
+import { DEFAULT_AP, GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS } from './types';
 
 let nextId = 0;
 
@@ -28,18 +28,19 @@ function createSquare(col: number, row: number): Square {
   return { position: { col, row }, units: [] };
 }
 
-function createGrid(): readonly GridRow[] {
-  const rows: GridRow[] = [];
-  for (let r = 0; r < GRID_ROWS; r++) {
-    const row: [Square, Square, Square] = [
-      createSquare(0, r),
-      createSquare(1, r),
-      createSquare(2, r),
-    ];
-    rows.push(row);
-  }
-  return rows;
+function createGrid(cols = GRID_COLS, rows = GRID_ROWS): readonly GridRow[] {
+  return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => createSquare(c, r)));
 }
+
+/** The board's size: 3 columns by 4 rows, or 5 by 5 on the Open Field. */
+type Board = Pick<GameState, 'grid'>;
+export const boardCols = (state: Board): number => state.grid[0]?.length ?? GRID_COLS;
+export const boardRows = (state: Board): number => state.grid.length || GRID_ROWS;
+/** The standard stands in the middle of each home row. */
+export const flagCol = (state: Board): number => Math.floor(boardCols(state) / 2);
+export const flagSquare = (state: Board, player: Player): Position => ({ col: flagCol(state), row: getHomeRow(player, state) });
+export const inBounds = (state: Board, pos: Position): boolean =>
+  pos.col >= 0 && pos.row >= 0 && pos.col < boardCols(state) && pos.row < boardRows(state);
 
 function createArmy(owner: Player, config?: Scenario['army']): Unit[] {
   if (config) {
@@ -56,9 +57,10 @@ function createArmy(owner: Player, config?: Scenario['army']): Unit[] {
   ];
 }
 
-export function createInitialState(scenario?: Scenario): GameState {
+export function createInitialState(scenario?: Scenario, openField = false): GameState {
   return {
-    grid: createGrid(),
+    grid: openField ? createGrid(OPEN_FIELD_COLS, OPEN_FIELD_ROWS) : createGrid(),
+    ...openField ? { openField: true as const } : {},
     p1Reserve: scenario ? createArmy(1, scenario.army) : [],
     p2Reserve: scenario ? createArmy(2, scenario.army) : [],
     currentPlayer: 1,
@@ -106,8 +108,9 @@ export function sortedReserve(state: GameState, player: Player): Unit[] {
   return [...getReserve(state, player)].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || b.level - a.level || a.id.localeCompare(b.id));
 }
 
-export function getHomeRow(player: Player): number {
-  return player === 1 ? 0 : 3;
+/** Blue's home row is row 0; Red's is the far row of the board (row 3, or 4 on the Open Field). */
+export function getHomeRow(player: Player, state?: Board): number {
+  return player === 1 ? 0 : (state ? boardRows(state) : GRID_ROWS) - 1;
 }
 
 /** Deploy a mirrored formation, leaving larger armies with reinforcements. */

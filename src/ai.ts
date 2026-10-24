@@ -1,10 +1,10 @@
-import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, previewAttack, endTurn, confirmHandoff, squareFormers } from './actions';
+import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, overwatchVolley, previewAttack, endTurn, confirmHandoff, squareFormers, standTo, standToRegiments } from './actions';
 import { remainingHealth } from './combat';
-import { getHomeRow, getReserve, getSquare, ordersLeft } from './game-state';
+import { boardCols, flagCol, getHomeRow, getReserve, getSquare, ordersLeft } from './game-state';
 import { canAttack, canDeploy, getValidMoves, isFast } from './rules';
 import { cardTargets, hand, playCard } from './cards';
 import type { CardId } from './cards';
-import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
+import { FIGURE_HP, OVERWATCH_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import type { AttackResult, GameState, GridRow, Position } from './types';
 
 /** Searches revisit the same positions, so their costliest measures are kept per state. */
@@ -44,7 +44,8 @@ const strongestAttack = (state: GameState) => Math.max(0, ...attacksByTile(state
 /** moveUnit, with the attacks it leaves worked out from those before it. */
 function moveTracked(state: GameState, id: string, from: Position, to: Position): GameState {
   const moved = moveUnit(state, id, from, to);
-  attacksByTile(moved, { before: state, from, to });
+  // A Stand to volley can drive the mover elsewhere: work every tile out afresh.
+  attacksByTile(moved, overwatchVolley(moved) ? undefined : { before: state, from, to });
   return moved;
 }
 
@@ -140,6 +141,9 @@ export function computerStep(state: GameState, difficulty: AIDifficulty = 'veter
   return planStep(state, AI_PROFILES[difficulty], random);
 }
 
+/** What a Stand to volley is worth against the figures it would hit, set so the AI still advances. */
+const STAND_TO_WEIGHT = 1.2;
+
 /** Gains below this (in figures of damage or risk) don't justify spending a card. */
 const CARD_THRESHOLD = 0.4;
 
@@ -234,7 +238,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
   const own = state.grid.flat().filter(sq => sq.units.some(u => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter(sq => sq.units.some(u => u.owner !== state.currentPlayer));
   const sources = own.map(sq => sq.position);
-  const enemyHome = getHomeRow(state.currentPlayer === 1 ? 2 : 1);
+  const enemyHome = getHomeRow(state.currentPlayer === 1 ? 2 : 1, state);
   type Action = () => { state: GameState; attackResult?: AttackResult };
   const candidates: Array<{ score: number; action: Action }> = [];
   const offer = (score: number, action: Action) => {
@@ -266,7 +270,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
       considered.add(key);
       if (state.actionPoints > 0 && plan.totalShots > 0) {
         const hp = target.units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
-        const flagThreat = target.position.row === getHomeRow(state.currentPlayer) + (state.currentPlayer === 1 ? 1 : -1);
+        const flagThreat = target.position.row === getHomeRow(state.currentPlayer, state) + (state.currentPlayer === 1 ? 1 : -1);
         const resolved = attackSquare(state, group.sources, target.position, group.ids);
         const action: Action = () => resolved;
         // Weigh the figures lost to return fire.
@@ -286,7 +290,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
         if (checkWinCondition(moved) === state.currentPlayer) return { state: moved };
         const distance = (pos: Position) => artillery
           ? Math.min(3, ...enemy.map(sq => Math.abs(sq.position.col - pos.col)))
-          : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - 1);
+          : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - flagCol(state));
         const progress = distance(square.position) - distance(to);
         const enemiesNearby = enemy.filter(sq => Math.abs(sq.position.row - to.row) + Math.abs(sq.position.col - to.col) === 1);
         const support = getSquare(moved, to)!.units.reduce((sum, u) => sum + u.level, 0);
@@ -294,8 +298,8 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
         const attackGain = state.actionPoints ? bestAttack(moved) - previousAttack : 0;
         const terrainValue = (pos: Position) => getSquare(state, pos)?.terrain === 'hill' && unit.type === 'artillery' ? 1.8
           : getSquare(state, pos)?.terrain === 'woods' ? (unit.type === 'warriors' ? 1.5 : 0.4) : getSquare(state, pos)?.terrain === 'farmhouse' ? 0.7 : 0;
-        const abandonsFlag = square.position.col === 1 && square.position.row === getHomeRow(state.currentPlayer) &&
-          square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - 1) <= 2);
+        const abandonsFlag = square.position.col === flagCol(state) && square.position.row === getHomeRow(state.currentPlayer, state) &&
+          square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - flagCol(state)) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
         offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (profile.coordination ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position)
           - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
@@ -308,12 +312,24 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
     if (!value || !squareFormers(state, square.position).length) continue;
     offer(value - 0.6, () => ({ state: formSquare(state, square.position) }));
   }
+  // Open Field: stand to only where enemy line troops not yet in contact could step next to the musketeers next turn
+  // (riders from three tiles, foot from two), scored by the volley they would meet.
+  if (state.openField) for (const square of own) {
+    const ready = standToRegiments(state, square.position);
+    if (!ready.length) continue;
+    const gap = (sq: (typeof enemy)[number]) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
+    const approach = enemy.filter(sq => gap(sq) > 1 && sq.units.some(u => u.type !== 'artillery' && gap(sq) <= (isFast(u) ? 3 : 2)))
+      .flatMap(sq => sq.units).filter(u => u.type !== 'artillery').length;
+    if (!approach || enemy.some(sq => gap(sq) === 1)) continue;
+    const volley = ready.reduce((n, u) => n + u.level, 0) * OVERWATCH_POWER / FIGURE_HP;
+    offer(volley * Math.min(1, approach / 3) * STAND_TO_WEIGHT - 1, () => ({ state: standTo(state, square.position) }));
+  }
   const reserve = getReserve(state, state.currentPlayer);
   for (const unit of reserve) {
-    for (let col = 0; col < 3; col++) {
-      const to = { col, row: getHomeRow(state.currentPlayer) };
+    for (let col = 0; col < boardCols(state); col++) {
+      const to = { col, row: getHomeRow(state.currentPlayer, state) };
       if (canDeploy(state, state.currentPlayer, to)) {
-        const guardingFlag = col === 1 && !getSquare(state, to)!.units.length;
+        const guardingFlag = col === flagCol(state) && !getSquare(state, to)!.units.length;
         offer(guardingFlag ? 5 : 0.5, () => ({ state: deployUnit(state, unit.id, to) }));
       }
     }

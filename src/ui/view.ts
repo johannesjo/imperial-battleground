@@ -5,6 +5,7 @@ import type { RenderContext } from '../renderer';
 import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, setAnimTime, pixelRatio } from '../renderer';
 import { victoryReason } from '../battle-summary';
 import { deploymentView } from '../deployment';
+import { boardCols, boardRows } from '../game-state';
 import { SCENARIOS } from '../types';
 import { activeAnimation, animationProgress, announceResult, persistBattle, assaultCandidates, cardCandidates, chargeTargets, completeAnimation, computeSquarePreviews, endTurnSuggested, inputLocked, isFlipped, localArmy, movePreview, narrateAnimation, plannedTarget, selectedSquares, selectedUnitIds, squarePreviews, state, validAttacks, validMoves } from '../battle-controller';
 import { choosingMap, hoveredScenario, syncMenus } from './menus';
@@ -26,19 +27,22 @@ function resize() {
   canvas.style.height = bounds.height + 'px';
 }
 
+/** Sized for the battle on screen: its phase and its board (the Open Field's is wider). */
+const battleContext = () => createRenderContext(canvas, state.phase === 'deployment', boardCols(state), boardRows(state));
+
 export function setupView() {
   resize();
-  rc = createRenderContext(canvas, state.phase === 'deployment');
+  rc = battleContext();
   // Recreate render context on resize
   window.addEventListener('resize', () => {
     resize();
-    rc = createRenderContext(canvas, state.phase === 'deployment');
+    rc = battleContext();
     draw();
   });
 }
 
 export function observeStage() {
-  new ResizeObserver(() => { resize(); rc = createRenderContext(canvas, state.phase === 'deployment'); draw(); }).observe(document.getElementById('stage')!);
+  new ResizeObserver(() => { resize(); rc = battleContext(); draw(); }).observe(document.getElementById('stage')!);
 }
 
 // --- Animation loop ---
@@ -92,7 +96,7 @@ export function draw(syncControls = true) {
   persistBattle();
   // Animation frames repaint canvas and phase feedback without rewriting the control panel.
   if (syncControls) {
-    if (rc.deployment !== (state.phase === 'deployment')) rc = createRenderContext(canvas, state.phase === 'deployment');
+    if (rc.deployment !== (state.phase === 'deployment') || rc.cols !== boardCols(state) || rc.rows !== boardRows(state)) rc = battleContext();
     document.body.classList.toggle('deploying', state.phase === 'deployment');
     document.body.classList.toggle('choosing', state.phase === 'scenario-select');
     if (state.phase !== 'scenario-select') canvas.style.cursor = 'default';
@@ -104,7 +108,7 @@ export function draw(syncControls = true) {
       stage.hidden = choosingMode;
       // Size the canvas before painting a screen that was previously hidden.
       resize();
-      rc = createRenderContext(canvas, state.phase === 'deployment');
+      rc = battleContext();
     }
     syncRankedNote();
     syncTutorial();

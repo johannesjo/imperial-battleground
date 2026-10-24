@@ -3,7 +3,7 @@ import { CARDS, feinting, forcedMarch, playedCard } from './cards';
 import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
 import { getSquare, ordersLeft } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
-import { AMBUSH_POWER, ARTILLERY_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, ARTILLERY_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, OVERWATCH_POWER, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
@@ -21,6 +21,7 @@ export function attackRestriction(unit: Unit, from: Position, target?: Position)
   if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.hasAttacked) return 'Already acted: wait until next turn.';
   if (unit.square && unit.hasMoved && !unit.movedSquares) return 'Formed square this turn: it can fire from the formation next turn.';
+  if (unit.alert) return 'Standing to: fires at the first enemy to move next to it during the enemy turn.';
   if (unit.hasMoved && !isFast(unit)) return `${unitName(unit)} moved: they cannot move and fire in the same turn.`;
   if (unit.hasMoved && unit.movedSquares > 1) return `${unitName(unit)} moved two tiles: cannot attack this turn.`;
   if (target) {
@@ -37,7 +38,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     if (reserve) return `${unitName(u)}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
     const role = u.type === 'infantry' ? (u.square ? `In square: cavalry deal ${SQUARE_CAVALRY_COVER} less per rider, guns ${SQUARE_GUN_POWER} more per gun. Fire adjacent, or march off and break it.`
-      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : ARTILLERY_POWER[1]}, 2 tiles = ${ARTILLERY_POWER[2]}, 3 tiles = ${ARTILLERY_POWER[3]} (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
+      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn.${state.openField ? ` Or Stand to (1 attack order): during the enemy turn they fire at the first enemy to move or deploy next to them, ${OVERWATCH_POWER} per figure; two figures lost breaks the arrivals.` : ''}`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : ARTILLERY_POWER[1]}, 2 tiles = ${ARTILLERY_POWER[2]}, 3 tiles = ${ARTILLERY_POWER[3]} (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
     return `${unitName(u)}: ${restriction ?? (u.hasMoved ? `Moved one tile: ready to ${u.type === 'warriors' ? 'strike' : 'charge'}. ` + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
   });
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
@@ -104,6 +105,8 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     const blocked = attackRestriction(unit, from, target);
     if (blocked) reasons.push(`Excluded ${unitName(unit)} at ${coordinate(from)}: ${blocked}`);
   }
+  if (state.openField) reasons.push('Open Field: broken regiments are driven straight away from the attacking tile with the most figures, so flank attacks push them sideways. A board edge, the enemy or a full tile behind them corners them.');
+  if (plan.shove) reasons.push(plan.shove.to ? `Charge shove: the front regiment holds but is driven back to ${coordinate(plan.shove.to)}.` : 'Charge shove: the front regiment holds, with no room to give ground: it is shaken.');
   if (plan.retreatCount || !plan.corneredCount) reasons.push(plan.retreatCount ? `Fallback: ${plan.retreatCount} regiment${plan.retreatCount === 1 ? '' : 's'} to ${plan.retreats.map(coordinate).join(', ')}, shaken next turn.`
     : 'No fallback: a regiment falls back only after losing two figures (one under bombardment) with room behind it. Elites and farmhouse garrisons always hold.');
   if (plan.corneredCount) reasons.push(`Cornered: ${plan.corneredCount} regiment${plan.corneredCount === 1 ? ' has' : 's have'} no room to fall back, so ${plan.corneredCount === 1 ? 'it loses' : 'each loses'} one more figure.`);
@@ -120,7 +123,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
   if (!state.actionPoints) reasons.unshift('No attack orders left this turn.');
   else if (!orders.regular) reasons.unshift(`Uses a reserve order: ${orders.reserve - 1} left for the battle. End the turn instead to save it.`);
   return { title: `Assault on ${coordinate(target)} · 1 attack order`,
-    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`].filter(Boolean).join(' · ') || 'no fallback'}${
+    summary: `${plan.healthDamage} damage · ${plan.casualties} figure${plan.casualties === 1 ? '' : 's'} lost · ${[plan.retreatCount && `${plan.retreatCount} fall back`, plan.corneredCount && `${plan.corneredCount} cornered`, plan.shove && (plan.shove.to ? 'shoved' : 'shaken')].filter(Boolean).join(' · ') || 'no fallback'}${
       plan.returnDamage ? ` · return fire ${plan.returnDamage} damage${plan.returnLosses ? `, ${plan.returnLosses} of ours lost` : ''}` : ''}`,
     reasons, tags };
 }
@@ -138,6 +141,17 @@ export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position
 
 export function battleEvent(before: GameState, after: GameState, result?: AttackResult): CombatLogEntry {
   const name = armyName(before.currentPlayer);
+  if (result?.overwatch) {
+    const oldUnits = before.grid.flat().flatMap(sq => sq.units);
+    const details = result.unitDamage.map(d => {
+      const unit = oldUnits.find(u => u.id === d.unitId)!;
+      const destination = after.grid.flat().find(sq => sq.units.some(u => u.id === d.unitId));
+      const driven = destination && coordinate(destination.position) !== coordinate(result.targetSquare);
+      return `${unitName(unit)}: ${d.damage} figure${d.damage === 1 ? '' : 's'} lost${d.destroyed ? ' (destroyed)' : driven ? `; broke back to ${coordinate(destination.position)}` : ''}${result.cornered?.includes(d.unitId) ? '; cornered' : ''}`;
+    });
+    return { turn: before.turnNumber, player: before.currentPlayer, action: `Stand to! ${armyName(before.currentPlayer === 1 ? 2 : 1)} fired at ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`,
+      details: details.join(' · ') || 'No damage dealt.' };
+  }
   if (result) {
     const oldUnits = before.grid.flat().flatMap(sq => sq.units);
     const details = result.unitDamage.map(d => {
@@ -150,7 +164,9 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
       const unit = oldUnits.find(u => u.id === d.unitId)!;
       return `${unitName(unit)} hit by return fire: ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `; ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}`;
     }) ?? [];
-    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: [...details, ...returned].join(' · ') || 'No damage dealt.' };
+    const shoved = result.shove && oldUnits.find(u => u.id === result.shove!.unitId);
+    const shove = shoved ? [`${unitName(shoved)} ${result.shove!.to ? `shoved back to ${coordinate(result.shove!.to)}` : 'shaken, with no room to give ground'}`] : [];
+    return { turn: before.turnNumber, player: before.currentPlayer, action: `${name} attacked ${coordinate(result.targetSquare)}: ${result.damagePoints} damage`, details: [...details, ...shove, ...returned].join(' · ') || 'No damage dealt.' };
   }
   const card = !before.cards?.played ? playedCard(after) : null;
   if (card) {
@@ -164,6 +180,10 @@ export function battleEvent(before: GameState, after: GameState, result?: Attack
   if (formed && after.actionPoints < before.actionPoints) return { turn: before.turnNumber, player: before.currentPlayer,
     action: `${name} formed square at ${coordinate(formed.position)}`,
     details: `Cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider against it; guns deal ${SQUARE_GUN_POWER} more per gun. Marching off breaks it. 1 attack order spent.` };
+  const alert = after.grid.flat().find(sq => sq.units.some(u => u.alert && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.alert))));
+  if (alert && after.actionPoints < before.actionPoints) return { turn: before.turnNumber, player: before.currentPlayer,
+    action: `${name} stood to at ${coordinate(alert.position)}`,
+    details: `During the enemy turn they fire at the first enemy to move or deploy next to them: ${OVERWATCH_POWER} per figure, less cover. 1 attack order spent.` };
   const moved = after.grid.flat().flatMap(sq => sq.units.map(u => ({ unit: u, position: sq.position }))).filter(({ unit, position }) => {
     const source = before.grid.flat().find(sq => sq.units.some(u => u.id === unit.id));
     return !source || coordinate(source.position) !== coordinate(position);

@@ -33,7 +33,39 @@ Return fire stays rare for the AI because it learned to avoid weak attacks; for 
 cost of a careless one. Tuning knob: `RETURN_FIRE_POWER` (8 felt invisible, 12 is ¾ of a line shot). The table was
 recorded with momentum, before rules 6 removed it.
 
-## Next: Overwatch
+## Done: Open Field variant (no rules bump)
+
+Overwatch, displacement and more space, tried as a local variant first so classic, online and ranked battles stay
+as they are. A toggle above the battle choices (Solo and Pass & Play, like Command Cards) sets `GameState.openField`.
+Classic outcomes are unchanged (the rules-version grid still matches), and online starts reject the variant
+(`isFairInitialState`), so RULES_VERSION stays at 7.
+
+- **Board:** 5×5 (`OPEN_FIELD_COLS`/`OPEN_FIELD_ROWS`), flags in the middle of each home row, both armies deploy
+  from reserve. Board size is read from the state (`boardCols`, `boardRows`, `flagSquare`, `getHomeRow(player, state)`),
+  and the renderer from `rc.cols`/`rc.rows`. Guns reach three tiles (`ARTILLERY_RANGE`), so they can't hit the far
+  home row; an army left with only guns loses, or gun-only remnants stalemate. Ground: `openFieldTerrain`, mirrored.
+- **Stand to:** as planned above, with these choices: musketeers only, one attack order for the selected
+  regiments on a tile, `OVERWATCH_POWER` 16 per figure less the arrival tile's cover, every alert regiment beside
+  the arrival fires once, together. A volley halts the rest of a multi-tile selection. Moves carry their volley in
+  a side table (`overwatchVolley(state)`), so commands, the referee and the AI need no new state; the controller
+  plays the move, then the volley. The recorder finds the order behind a move that met a volley by trying each one.
+- **Displacement:** breaks drive regiments straight away from the attacking tile with the most figures (flank
+  attacks push sideways, into edges and other troops); a charge with the charge bonus shoves the front regiment
+  that holds back one tile, after it fires back, or shakes it with no room. Squares, garrisons, Elites, guns hold.
+
+AI vs AI, Veteran, 12 battles per scenario (`bun scripts/ai-sim.ts veteran 12 open`):
+
+| Scenario | Blue–Red | Avg turns | Flag wins | Stand to / game | Volleys / game | Shoves / game |
+|---|---|---|---|---|---|---|
+| Border Clash | 7–5 | 4.1 | 4 | 0.0 | 0.0 | 0.1 |
+| Battle Lines | 6–6 | 5.9 | 5 | 1.4 | 1.2 | 0.6 |
+| Grand Assault | 6–6 | 8.1 | 4 | 1.0 | 0.7 | 0.7 |
+
+The AI's Stand to weight (`STAND_TO_WEIGHT` in ai.ts) is set low on purpose: valued higher, both sides stood to
+every turn and most battles ran out the clock. Emperor against Emperor still turtles on the Open Field (Border
+Clash draws, as it already does on the classic board). Watch for that against people before tuning further.
+
+## Overwatch (the original plan; now in the Open Field variant above)
 
 *Spend an attack order to put musketeers on alert; they fire at the first enemy that moves next to them during the enemy's turn.*
 

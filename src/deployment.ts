@@ -1,4 +1,4 @@
-import { createBattleState, getHomeRow, getReserve, getSquare } from './game-state';
+import { boardCols, createBattleState, createInitialState, getHomeRow, getReserve, getSquare } from './game-state';
 import { RULES_VERSION } from './types';
 import type { GameState, GridRow, Player, Position, Scenario, Unit } from './types';
 
@@ -20,15 +20,16 @@ export function resetDeployment(state: GameState): GameState {
 }
 /** Every battle starts here. Red moves second, so a scenario may give it reserve orders; Horde and the
  *  Campaign build their own scenarios without them. */
-export function createDeploymentState(scenario: Scenario): GameState {
-  let state: GameState = { ...createBattleState(scenario), phase: 'deployment', deploymentReady: [], rules: RULES_VERSION,
+export function createDeploymentState(scenario: Scenario, openField = false): GameState {
+  // The Open Field starts with both armies in reserve, to deploy along the wider home rows.
+  let state: GameState = { ...openField ? createInitialState(scenario, true) : createBattleState(scenario), phase: 'deployment', deploymentReady: [], rules: RULES_VERSION,
     ...scenario.reserveOrders ? { reserveOrders: { 2: scenario.reserveOrders } } : {} };
   state = resetDeployment(state);
   state = resetDeployment({ ...state, currentPlayer: 2 });
   return { ...state, currentPlayer: 1 };
 }
 export function placeDeployment(state: GameState, id: string, to: Position): GameState {
-  if (!editable(state) || to.row !== getHomeRow(state.currentPlayer)) return state;
+  if (!editable(state) || to.row !== getHomeRow(state.currentPlayer, state)) return state;
   const target = getSquare(state, to), unit = army(state).find(u => u.id === id);
   if (!unit || !target || target.units.length >= 3 || target.units.some(u => u.owner !== unit.owner || u.id === id)) return state;
   return updateFormation(state, getReserve(state, state.currentPlayer).filter(u => u.id !== id), (units, pos) => {
@@ -50,25 +51,28 @@ export function quickDeployment(state: GameState): GameState {
   if (!editable(state)) return state;
   let next = resetDeployment(state);
   const troops = army(next), queues = ['infantry', 'cavalry', 'artillery', 'warriors'].map(type => troops.filter(u => u.type === type));
-  const row = getHomeRow(state.currentPlayer);
+  const row = getHomeRow(state.currentPlayer, state);
   const hill = (col: number) => getSquare(state, { col, row })?.terrain === 'hill';
   const woods = (col: number) => getSquare(state, { col, row })?.terrain === 'woods';
+  const cols = boardCols(state);
+  // Musketeers hold the centre, riders the flanks, guns beside the centre. The Open Field's wider rows spread them out.
+  const columns = cols === 3 ? [[1, 0, 2], [0, 2, 1], [2, 1, 0]] : [[2, 1, 3, 0, 4], [0, 4, 1, 3, 2], [1, 3, 2, 0, 4]];
   for (let rank = 0; rank < 3; rank++) for (const [type, queue] of queues.entries()) {
     const unit = queue[rank];
     if (!unit) continue;
-    const preferred = (type === 0 || type === 3 ? [1, 0, 2] : type === 1 ? [0, 2, 1] : [2, 1, 0]).map(col => state.currentPlayer === 1 ? col : 2 - col);
+    const preferred = columns[type === 3 ? 0 : type]!.map(col => state.currentPlayer === 1 ? col : cols - 1 - col);
     // Guns take the home-row hills first, warriors the woods.
     if (type === 2) preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
     if (type === 3) preferred.sort((a, b) => Number(woods(b)) - Number(woods(a)));
-    for (let offset = 0; offset < 3; offset++) {
-      const col = preferred[(rank + offset) % 3]!;
+    for (let offset = 0; offset < cols; offset++) {
+      const col = preferred[(rank + offset) % cols]!;
       const placed = placeDeployment(next, unit.id, { col, row });
       if (placed !== next) { next = placed; break; }
     }
   }
   // Fill spare capacity if one troop type makes up most of the army.
-  for (const unit of getReserve(next, next.currentPlayer)) for (const col of [1, 0, 2]) {
-    const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer) });
+  for (const unit of getReserve(next, next.currentPlayer)) for (const col of columns[0]!) {
+    const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer, next) });
     if (placed !== next) { next = placed; break; }
   }
   return next;

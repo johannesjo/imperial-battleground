@@ -3,9 +3,9 @@
 // replay recording and the running animation. Every order from the board, the command panel or the
 // keyboard goes through handleAction; other screens change the battle only through the functions here.
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
-import { createInitialState, getSquare, getReserve, getHomeRow, ordersLeft, ordersText, sortedReserve } from './game-state';
+import { boardCols, createInitialState, flagSquare, getSquare, getReserve, getHomeRow, ordersLeft, ordersText, sortedReserve } from './game-state';
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, squareFormers } from './actions';
+import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, overwatchVolley, squareFormers, standTo, standToRegiments } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, RETURN_IMPACT, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
@@ -19,9 +19,9 @@ import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
 import { screenToScenario } from './renderer';
 import type { GameAction } from './input';
-import { GRID_COLS, SCENARIOS } from './types';
+import { SCENARIOS } from './types';
 import { hordeMarshal } from './horde';
-import { randomTerrain, withTerrain } from './terrain';
+import { openFieldTerrain, randomTerrain, withTerrain } from './terrain';
 import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
 import { passEnemyTurn } from './tutorial';
 import { battleReplay, battleSaveSummary, loadBattleSave, writeBattleSave } from './battle-save';
@@ -43,6 +43,8 @@ export let validAttacks: Position[] = [];
 // Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
 export let chargeTargets: Position[] = [];
 export let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
+/** Open Field: a Stand to volley, played once the move that set it off has been shown. */
+let queuedVolley: { before: GameState; after: GameState; attack: AttackResult } | null = null;
 // Regiments that could join the planned assault; marked for the player, never selected automatically.
 export let assaultCandidates: string[] = [];
 /** Hand slot of a Command Card waiting for the player to tap its regiment or tile. */
@@ -193,7 +195,7 @@ export function computeSquarePreviews(): void {
   if (state.phase === 'deployment') {
     validAttacks = []; plannedTarget = null; plannedMove = null; movePreview = null;
     const selected = regimentEntries().find(e => selectedUnitIds.includes(e.unit.id));
-    validMoves = selected ? [0, 1, 2].map(col => ({ col, row: getHomeRow(state.currentPlayer) }))
+    validMoves = selected ? Array.from({ length: boardCols(state) }, (_, col) => ({ col, row: getHomeRow(state.currentPlayer, state) }))
       .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
     for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
     const deployed = regimentEntries().filter(e => !e.reserve).length;
@@ -230,7 +232,7 @@ export function computeSquarePreviews(): void {
     const route = movePreview.route.map(coordinate).join(' → ');
     setFeedback({ title: `${deployMode ? 'Deploy' : 'Move'} preview · ${route}`, summary: movePreview.notes.join(' '),
       reasons: ['Tap the destination again or press Move here to confirm. No attack orders spent.'],
-      tags: [movePreview.wins ? 'Winning move' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] }, 'pin');
+      tags: [movePreview.wins ? 'Winning move' : movePreview.volley ? 'Under fire: Stand to' : movePreview.exposed ? 'Flag at risk' : '0 attack orders', 'Preview — not moved yet'] }, 'pin');
   } else if (plannedTarget) {
     const plan = planAssault(plannedTarget);
     const excluded = excludedFromAssault(state, selectedUnitIds, selectedSquares, plannedTarget, plan);
@@ -253,12 +255,12 @@ export function computeSquarePreviews(): void {
     }
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
-    const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? { col: 1, row: getHomeRow(u.owner) });
+    const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? flagSquare(state, u.owner));
     setFeedback(selectionFeedback(state, units, positions, deployMode));
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
-    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s regular orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', 'Green means move; orange means attack. Labels A1–C4 identify tiles in reports.'], tags: [`${ordersText(state)} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s regular orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', `Green means move; orange means attack. Labels A1–${state.openField ? 'E5' : 'C4'} identify tiles in reports.`], tags: [`${ordersText(state)} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -268,18 +270,25 @@ export function squareOrderAt(): Position | null {
   const pos = selectedSquares[0]!;
   return squareFormers(state, pos).some(u => selectedUnitIds.includes(u.id)) ? pos : null;
 }
+/** Open Field: the selected tile where selected musketeers could stand to now, if any. */
+export function standToOrderAt(): Position | null {
+  if (state.phase !== 'playing' || deployMode || plannedTarget || selectedSquares.length !== 1 || inputLocked()) return null;
+  const pos = selectedSquares[0]!;
+  return standToRegiments(state, pos, selectedUnitIds).length ? pos : null;
+}
 export function regimentEntries() {
   return state.grid.flat().flatMap(sq => sq.units.map((unit, index) => ({ unit, position: sq.position, index, reserve: false })))
     .filter(entry => entry.unit.owner === state.currentPlayer)
-    .concat(sortedReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: { col: 1, row: getHomeRow(unit.owner) }, index, reserve: true })));
+    .concat(sortedReserve(state, state.currentPlayer).map((unit, index) => ({ unit, position: flagSquare(state, unit.owner), index, reserve: true })));
 }
 export function availableOrders(entry: ReturnType<typeof regimentEntries>[number]): string[] {
   const { unit, position, reserve } = entry;
   if (state.phase === 'deployment') return [reserve ? 'place' : 'reposition'];
-  if (reserve) return [0, 1, 2].some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
+  if (reserve) return Array.from({ length: boardCols(state) }, (_, col) => col).some(col => canDeploy(state, unit.owner, { col, row: position.row })) ? ['deploy'] : [];
   return [getValidMoves(state, unit, position).length ? 'move' : '',
     state.actionPoints > 0 && getValidAttacks(state, position, unit.id).length ? (unit.type === 'cavalry' ? 'charge' : unit.type === 'warriors' ? 'strike' : 'fire') : '',
-    squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : ''].filter(Boolean);
+    squareFormers(state, position).some(u => u.id === unit.id) ? 'square' : '',
+    standToRegiments(state, position, [unit.id]).length ? 'stand to' : ''].filter(Boolean);
 }
 export function selectNextReady() {
   if (activeAnimation || inputLocked() || !['playing', 'deployment'].includes(state.phase)) return;
@@ -344,6 +353,12 @@ export function orderFormSquare() {
   beginAnimation(state, formSquare(state, pos));
   computeSquarePreviews(); draw();
 }
+export function orderStandTo() {
+  const pos = standToOrderAt();
+  if (!pos || activeAnimation) return;
+  beginAnimation(state, standTo(state, pos, selectedUnitIds));
+  computeSquarePreviews(); draw();
+}
 export function cancelOrders() {
   if (!activeAnimation && !inputLocked()) { clearSelection(); computeSquarePreviews(); draw(); }
 }
@@ -381,7 +396,7 @@ export function startDrill(next: GameState) {
   settleOpening();
 }
 function openBattle(next: GameState, record: boolean) {
-  recording.reset(); recordingFailed = !record; strongestAssault = null; bestBlueAssault = null; queuedCharge = null;
+  recording.reset(); recordingFailed = !record; strongestAssault = null; bestBlueAssault = null; queuedCharge = null; queuedVolley = null;
   announcedWinner = null; savedMode = null;
   battleSound.cue('ready');
   state = next;
@@ -399,7 +414,7 @@ function settleOpening() {
 /** Back to the main menu: the battle on screen is dropped. */
 export function returnToMenu() {
   // The saved battle stays on the device, ready to resume from the menu.
-  state = createInitialState(); activeAnimation = null; queuedCharge = null; lastEvent = null; savedMode = null;
+  state = createInitialState(); activeAnimation = null; queuedCharge = null; queuedVolley = null; lastEvent = null; savedMode = null;
   clearSelection();
   closeCommands(); closeOptions();
 }
@@ -428,10 +443,12 @@ function animateDeployment(after: GameState) {
   battleSound.battle(activeAnimation, isFlipped());
   startAnimLoop();
 }
-export function beginAnimation(before: GameState, after: GameState, attack?: AttackResult) {
+/** `volley`: the Stand to volley a move set off, when `after` is no longer the state the move returned. */
+export function beginAnimation(before: GameState, after: GameState, attack?: AttackResult, volley = attack ? undefined : overwatchVolley(after)) {
   closeCommands();
   const remote = online ? before.currentPlayer !== online.seat : solo && before.currentPlayer === 2;
-  if (attack || remote) maneuverHistory = [];
+  // Open Field: a move that met a Stand to volley plays as the move, then the volley; neither can be undone.
+  if (attack || remote || volley) maneuverHistory = [];
   else maneuverHistory.push(before);
   if (attack) noteTutorialAttack(attack);
   if (attack) {
@@ -439,11 +456,16 @@ export function beginAnimation(before: GameState, after: GameState, attack?: Att
     if (!strongestAssault || highlight.damage > strongestAssault.damage) strongestAssault = highlight;
     if (highlight.player === 1 && (!bestBlueAssault || highlight.damage > bestBlueAssault.damage)) bestBlueAssault = highlight;
   }
-  const event = battleEvent(before, after, attack);
+  const event = volley ? battleEvent(volley.moved, after, volley.attack) : battleEvent(before, after, attack);
   const explanation = attack ? assaultFeedback(before, attack.attackerSquares, attack.targetSquare, attack.attackerIds).reasons : [];
   state = { ...after, combatLog: [...before.combatLog, event].slice(-40) };
   lastEvent = { title: event.action, summary: event.details, reasons: [event.details, ...explanation], tags: [`${ordersText(state)} left`] };
-  activeAnimation = { before, after: state, attack, startedAt: performance.now(), duration: (attack ? attackDuration(BATTLE_DURATION, settings.quickBattles) : MOVE_DURATION) / playbackSpeed };
+  activeAnimation = { before, after: volley ? volley.moved : state, attack, startedAt: performance.now(), duration: (attack ? attackDuration(BATTLE_DURATION, settings.quickBattles) : MOVE_DURATION) / playbackSpeed };
+  queuedVolley = volley ? { before: volley.moved, after: state, attack: volley.attack } : null;
+  if (volley) {
+    const highlight = assaultHighlight(volley.moved, volley.attack);
+    if (!strongestAssault || highlight.damage > strongestAssault.damage) strongestAssault = highlight;
+  }
   animationPhase = '';
   clearSelection();
   battleSound.battle(activeAnimation, isFlipped());
@@ -475,7 +497,8 @@ async function runComputer() {
       if (!next) break;
       beginAnimation(before, next.state, next.attackResult);
       draw();
-      await animationEnd();
+      // A move may be followed by a Stand to volley: wait for that too.
+      do await animationEnd(); while (activeAnimation);
     }
     if (state.phase === 'playing' && !tutorial) {
       handOverTurn();
@@ -500,6 +523,7 @@ export function handleAction(action: GameAction) {
   if (action.type === 'selectGrid' || action.type === 'selectReserve') battleSound.cue('select');
   else if (action.type === 'tap') battleSound.cue('cancel');
   let resolvedAttack: AttackResult | undefined;
+  let resolvedVolley: ReturnType<typeof overwatchVolley>;
   let feedbackOverride: Feedback | null = null;
   if (state.phase === 'scenario-select') {
     if (choosingMap && action.type === 'tap') {
@@ -508,7 +532,8 @@ export function handleAction(action: GameAction) {
       else if (idx != null) {
         clearHordeRun(); dropCampaign();
         // Local battles vary the ground; online battles keep the classic field both sides verify.
-        const ground = withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true }));
+        const ground = settings.openField ? withTerrain(createDeploymentState(SCENARIOS[idx]!, true), openFieldTerrain())
+          : withTerrain(createDeploymentState(SCENARIOS[idx]!), randomTerrain({ symmetric: true }));
         startBattle(settings.commandCards ? withCards(ground, Math.floor(Math.random() * 0x100000000)) : ground, true);
       }
     }
@@ -583,8 +608,8 @@ export function handleAction(action: GameAction) {
       toggleReserveSelection(action.unitIndex);
       if (!deployMode) break;
 
-      const homeRow = getHomeRow(state.currentPlayer);
-      for (let c = 0; c < GRID_COLS; c++) {
+      const homeRow = getHomeRow(state.currentPlayer, state);
+      for (let c = 0; c < boardCols(state); c++) {
         const pos = { col: c, row: homeRow };
         if (canDeploy(state, state.currentPlayer, pos)) {
           validMoves.push(pos);
@@ -625,6 +650,7 @@ export function handleAction(action: GameAction) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
           state = deployUnits(state, selectedUnitIds, pos);
+          resolvedVolley = overwatchVolley(state);
           clearSelection();
           const winner = checkWinCondition(state);
           if (winner) state = { ...state, phase: 'game-over', winner };
@@ -646,6 +672,7 @@ export function handleAction(action: GameAction) {
             plannedMove = pos; plannedTarget = null; computeSquarePreviews(); break;
           }
           state = moveSelection(state, selectedUnitIds, selectedSquares, pos);
+          resolvedVolley = overwatchVolley(state);
           clearSelection();
           break;
         }
@@ -684,6 +711,7 @@ export function handleAction(action: GameAction) {
         // Queue the charge only if the ride really moved; a stale queue would fire after an unrelated animation.
         if (next.grid !== state.grid) queuedCharge = { rides: rest, squares: assault.squares, ids: assault.ids, target: pos };
         state = next;
+        resolvedVolley = overwatchVolley(next);
         clearSelection();
         break;
       }
@@ -783,7 +811,7 @@ export function handleAction(action: GameAction) {
       break;
   }
 
-  if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack);
+  if (state.grid !== beforeAction.grid && state.currentPlayer === beforeAction.currentPlayer) beginAnimation(beforeAction, state, resolvedAttack, resolvedVolley);
   else if (state.phase === 'playing') finishAction();
   if (!computerRunning && !activeAnimation) computeSquarePreviews();
   if (feedbackOverride) { refuse(); setFeedback(feedbackOverride, 'pin'); }
@@ -828,7 +856,19 @@ export function animationEnd(): Promise<void> {
 export function completeAnimation() {
   activeAnimation = null;
   for (const resolve of animationWaiters.splice(0)) resolve();
+  if (launchQueuedVolley()) return;
   launchQueuedCharge();
+}
+/** Fires a Stand to volley queued behind the move that set it off; false if none is waiting. */
+function launchQueuedVolley(): boolean {
+  const volley = queuedVolley;
+  queuedVolley = null;
+  if (!volley || state.grid !== volley.after.grid) return false;
+  activeAnimation = { ...volley, startedAt: performance.now(), duration: attackDuration(BATTLE_DURATION, settings.quickBattles) / playbackSpeed };
+  battleSound.battle(activeAnimation, isFlipped());
+  battleHaptics.buzz(volley.attack.unitDamage.some(u => u.destroyed) ? 'destroyed' : 'hit', activeAnimation.duration * IMPACT_TIME / 1000);
+  startAnimLoop();
+  return true;
 }
 /** Quick battles: a tap or key jumps the running animation to its end. */
 export function skipAnimation(): boolean {

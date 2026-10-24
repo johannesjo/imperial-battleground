@@ -1,16 +1,14 @@
 // src/render/board.ts
 // The battlefield itself: cached terrain and grid, the enemy line and move/attack highlights, tile labels and the flags.
 import type { GameState, Position } from '../types';
-import { FARMHOUSE_COVER, GRID_COLS, GRID_ROWS, HILL_GUN_POWER, WOODS_COVER } from '../types';
-import { boardToScreen } from '../battlefield-view';
+import { FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
+import { boardToScreen, displayCell } from '../battlefield-view';
 import { coordinate } from '../feedback';
 import { drawTerrain, artRevision } from '../art';
 import { COLORS, monoFont, roundRect } from '../theme';
 import { animTime, type RenderContext } from './context';
 import { gridCellScreen } from './layout';
 
-/** Board-space corner of a tile, as the player sees the board. */
-const cellXY = (pos: Position, flipped: boolean) => ({ x: flipped ? 2 - pos.col : pos.col, y: flipped ? pos.row : 3 - pos.row });
 
 function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number, angle = 0, halt = false): void {
   // Arrow, pointing up unless turned along the move
@@ -49,7 +47,7 @@ function renderEnemyLine(rc: RenderContext, state: GameState, control: Position[
   const chevrons = new Path2D();
   ctx.save();
   for (const pos of control) {
-    const { x, y } = cellXY(pos, flipped);
+    const { x, y } = displayCell(rc, pos, flipped);
     for (const d of [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }]) {
       const holder = state.grid[pos.row + d.row]?.[pos.col + d.col];
       if (!holder?.units.some(u => u.owner !== owner && u.type !== 'artillery')) continue;
@@ -81,7 +79,7 @@ function renderEnemyLine(rc: RenderContext, state: GameState, control: Position[
 
 /** A "Pinned" tag on the near edge of the tile a selected regiment cannot slide along the enemy line from. */
 export function renderPinnedTag(rc: RenderContext, pos: Position, flipped: boolean): void {
-  const ctx = rc.ctx, { x, y } = cellXY(pos, flipped);
+  const ctx = rc.ctx, { x, y } = displayCell(rc, pos, flipped);
   const at = boardToScreen(rc, x + 0.5, y + 0.9);
   const size = Math.max(11, Math.min(13, rc.cellSize * 0.1));
   ctx.save();
@@ -99,6 +97,50 @@ export function renderPinnedTag(rc: RenderContext, pos: Position, flipped: boole
   ctx.restore();
 }
 
+/** Open Field Stand to: a dashed ring, in the army's colour, on each tile beside musketeers standing to. */
+export function renderStandToCover(rc: RenderContext, state: GameState, flipped: boolean): void {
+  const ctx = rc.ctx;
+  const covered = new Map<string, { pos: Position; owner: 1 | 2 }>();
+  for (const sq of state.grid.flat()) for (const unit of sq.units) if (unit.alert)
+    for (const d of [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }]) {
+      const pos = { col: sq.position.col + d.col, row: sq.position.row + d.row };
+      if (state.grid[pos.row]?.[pos.col]) covered.set(`${pos.col},${pos.row}`, { pos, owner: unit.owner });
+    }
+  if (!covered.size) return;
+  ctx.save();
+  ctx.lineWidth = 2; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -animTime * 6;
+  ctx.globalAlpha = 0.75 + Math.sin(animTime * 2) * 0.15;
+  for (const { pos, owner } of covered.values()) {
+    const { x, y } = displayCell(rc, pos, flipped), inset = 0.08;
+    ctx.strokeStyle = owner === 1 ? '#9fd0ff' : '#ffb19a';
+    ctx.beginPath();
+    [[x + inset, y + inset], [x + 1 - inset, y + inset], [x + 1 - inset, y + 1 - inset], [x + inset, y + 1 - inset]]
+      .map(([bx, by]) => boardToScreen(rc, bx!, by!)).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** A "STAND TO" tag on the near edge of each tile with musketeers on alert. */
+export function renderStandToTags(rc: RenderContext, state: GameState, flipped: boolean): void {
+  const ctx = rc.ctx;
+  for (const sq of state.grid.flat()) {
+    const alert = sq.units.find(u => u.alert);
+    if (!alert) continue;
+    const { x, y } = displayCell(rc, sq.position, flipped);
+    const at = boardToScreen(rc, x + 0.5, y + 0.9);
+    const size = Math.max(10, Math.min(12, rc.cellSize * 0.1));
+    ctx.save();
+    ctx.font = monoFont(size, 'bold');
+    const label = 'STAND TO', width = ctx.measureText(label).width + size * 1.4, height = size * 1.7;
+    ctx.fillStyle = alert.owner === 1 ? '#1d3550f0' : '#4a1f1cf0'; roundRect(ctx, at.x - width / 2, at.y - height / 2, width, height, height / 2); ctx.fill();
+    ctx.strokeStyle = '#e6c27a'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#fbefd2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, at.x, at.y + 1);
+    ctx.restore();
+  }
+}
+
 let groundBuffer: HTMLCanvasElement | null = null;
 let projectedGround: HTMLCanvasElement | null = null;
 let groundCacheKey = '';
@@ -114,7 +156,7 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   groundBuffer ??= document.createElement('canvas');
   projectedGround ??= document.createElement('canvas');
   if (key !== groundCacheKey) {
-    const pad = Math.ceil(Math.max(rc.cellSize * 0.2, rc.reserveHeight / rc.groundScale)), width = rc.cellSize * GRID_COLS + pad * 2, height = rc.cellSize * GRID_ROWS + pad * 2;
+    const pad = Math.ceil(Math.max(rc.cellSize * 0.2, rc.reserveHeight / rc.groundScale)), width = rc.cellSize * rc.cols + pad * 2, height = rc.cellSize * rc.rows + pad * 2;
     groundBuffer.width = Math.ceil(width * dpr); groundBuffer.height = Math.ceil(height * dpr);
     const ctx = groundBuffer.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -130,7 +172,7 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
       const strip = Math.min(step, height - line);
       const depth = (line + strip / 2 - pad) / rc.cellSize;
       const left = boardToScreen(rc, -pad / rc.cellSize, depth);
-      const right = boardToScreen(rc, GRID_COLS + pad / rc.cellSize, depth);
+      const right = boardToScreen(rc, rc.cols + pad / rc.cellSize, depth);
       projected.drawImage(groundBuffer, 0, line * dpr, width * dpr, strip * dpr,
         left.x, left.y - strip * rc.groundScale / 2, right.x - left.x, strip * rc.groundScale + 0.25 / dpr);
     }
@@ -138,7 +180,7 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   }
   rc.ctx.save(); rc.ctx.beginPath();
   const reserveDepth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
-  [[0, -reserveDepth], [GRID_COLS, -reserveDepth], [GRID_COLS, GRID_ROWS + reserveDepth], [0, GRID_ROWS + reserveDepth]]
+  [[0, -reserveDepth], [rc.cols, -reserveDepth], [rc.cols, rc.rows + reserveDepth], [0, rc.rows + reserveDepth]]
     .map(([x, y]) => boardToScreen(rc, x!, y!))
     .forEach((p, i) => i ? rc.ctx.lineTo(p.x, p.y) : rc.ctx.moveTo(p.x, p.y));
   rc.ctx.closePath();
@@ -152,11 +194,11 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
   if (enemyLine) renderEnemyLine(rc, state, enemyLine.control, flipped);
   // Each arrow points the way the move goes, from the selected tile; from a pinned tile that is away from the enemy line.
-  const origin = moveFrom && cellXY(moveFrom, flipped);
+  const origin = moveFrom && displayCell(rc, moveFrom, flipped);
   const from = origin && boardToScreen(rc, origin.x + 0.5, origin.y + 0.5);
   for (const [positions, attack] of [[moves, false], [attacks, true]] as const) {
     for (const pos of positions) {
-      const x = flipped ? 2 - pos.col : pos.col, y = flipped ? pos.row : 3 - pos.row;
+      const { x, y } = displayCell(rc, pos, flipped);
       const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([x, y]) => boardToScreen(rc, x!, y!));
       const ctx = rc.ctx;
       ctx.save(); ctx.beginPath();
@@ -176,8 +218,8 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
 
 function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flipped: boolean): void {
   const { ctx, cellSize, gridOffsetX } = rc;
-  const gridWidth = cellSize * GRID_COLS;
-  const gridHeight = cellSize * GRID_ROWS;
+  const gridWidth = cellSize * rc.cols;
+  const gridHeight = cellSize * rc.rows;
   const reserveDepth = rc.reserveHeight / rc.groundScale;
   // One continuous texture shares the same scale and projection across field and reserves.
   drawTerrain(ctx, gridOffsetX, gridTop - reserveDepth, gridWidth, gridHeight + reserveDepth * 2);
@@ -189,13 +231,13 @@ function renderGrid(rc: RenderContext, state: GameState, gridTop: number, flippe
   ctx.fillRect(gridOffsetX, gridTop - reserveDepth, gridWidth, reserveDepth);
   ctx.fillRect(gridOffsetX, gridTop + gridHeight, gridWidth, reserveDepth);
 
-  for (let r = 0; r < GRID_ROWS; r++) {
-    for (let c = 0; c < GRID_COLS; c++) {
-      const displayRow = flipped ? GRID_ROWS - 1 - r : r;
-      const displayCol = flipped ? GRID_COLS - 1 - c : c;
+  for (let r = 0; r < rc.rows; r++) {
+    for (let c = 0; c < rc.cols; c++) {
+      const displayRow = flipped ? rc.rows - 1 - r : r;
+      const displayCol = flipped ? rc.cols - 1 - c : c;
 
       const x = gridOffsetX + displayCol * cellSize;
-      const y = gridTop + (GRID_ROWS - 1 - displayRow) * cellSize;
+      const y = gridTop + (rc.rows - 1 - displayRow) * cellSize;
       const terrain = state.grid[r]![c]!.terrain;
       // Broad variations break up the grass texture without suggesting new terrain rules.
       const meadow = ctx.createRadialGradient(x + cellSize * 0.3, y + cellSize * 0.22, 0,
@@ -325,14 +367,14 @@ export function renderCellLabels(rc: RenderContext, state: GameState, flipped: b
   const { ctx } = rc;
   ctx.save();
   for (const square of state.grid.flat()) {
-    const x = flipped ? 2 - square.position.col : square.position.col;
-    const y = flipped ? square.position.row : 3 - square.position.row;
+    const { x, y } = displayCell(rc, square.position, flipped);
     const left = boardToScreen(rc, x, y), right = boardToScreen(rc, x + 1, y);
     ctx.font = monoFont(8); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillStyle = '#14231e99'; roundRect(ctx, left.x + 4, left.y + 4, 22, 15, 3); ctx.fill();
     ctx.fillStyle = '#e3dfbd'; ctx.fillText(coordinate(square.position), left.x + 8, left.y + 7);
     if (square.terrain === 'woods' || square.terrain === 'hill' || square.terrain === 'farmhouse') {
-      const label = square.terrain === 'woods' ? `WOODS −${WOODS_COVER}` : square.terrain === 'hill' ? `HILL +${HILL_GUN_POWER}` : `FARMHOUSE −${FARMHOUSE_COVER}`;
+      // Narrow Open Field tiles get the short name, clear of the tile's coordinate.
+      const label = square.terrain === 'woods' ? `WOODS −${WOODS_COVER}` : square.terrain === 'hill' ? `HILL +${HILL_GUN_POWER}` : `${rc.cols > 3 && rc.cellSize < 90 ? 'FARM' : 'FARMHOUSE'} −${FARMHOUSE_COVER}`;
       ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
       const w = ctx.measureText(label).width;
       ctx.fillStyle = '#17251ecc'; ctx.fillRect(right.x - w - 8, right.y + 3, w + 5, 13);
@@ -357,7 +399,7 @@ export function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean
   const { ctx, cellSize } = rc;
   ctx.save();
   for (const owner of [1, 2] as const) {
-    const pos = gridCellScreen(rc, { col: 1, row: owner === 1 ? 0 : 3 }, gridTop, flipped);
+    const pos = gridCellScreen(rc, { col: Math.floor(rc.cols / 2), row: owner === 1 ? 0 : rc.rows - 1 }, gridTop, flipped);
     ctx.save();
     ctx.translate(Math.round(pos.x + cellSize * 0.43), Math.round(pos.y + 4));
     const scale = Math.min(1.3, Math.max(0.85, cellSize / 95));

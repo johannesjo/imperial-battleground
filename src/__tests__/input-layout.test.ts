@@ -8,7 +8,7 @@ import { assaultVerb, SCENARIOS, type GridRow } from '../types';
 
 // Pointer geometry does not need a browser canvas.
 const rc = { width: 390, height: 728, cellSize: 120, groundScale: 0.84, gridOffsetX: 15,
-  gridOffsetY: 58, reserveHeight: 42, unitScale: 1, statusBarHeight: 36, buttonBarHeight: 48 } as RenderContext;
+  gridOffsetY: 58, reserveHeight: 42, unitScale: 1, statusBarHeight: 36, buttonBarHeight: 48, cols: 3, rows: 4 } as RenderContext;
 
 function stateWithRegiments(count: number) {
   const state = createInitialState();

@@ -36,7 +36,7 @@ test('elimination and flag capture take precedence over the defence timer', () =
   expect(checkWinCondition({ ...start, p1Reserve: [] })).toBe(2);
   expect(endTurn({ ...start, p1Reserve: [], turnNumber: 5, currentPlayer: 2 }).winner).toBe(2);
   const grid = structuredClone(start.grid);
-  grid[0]![1].units.push(createUnit('cavalry', 2, 2));
+  grid[0]![1]!.units.push(createUnit('cavalry', 2, 2));
   expect(checkWinCondition({ ...start, grid })).toBe(2);
   expect(endTurn({ ...start, grid, turnNumber: 5, currentPlayer: 2 }).winner).toBe(2);
   expect(checkWinCondition({ ...start, p2Reserve: [] })).toBe(1);

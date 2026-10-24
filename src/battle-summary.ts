@@ -1,5 +1,5 @@
 import { confirmHandoff, endTurn } from './actions';
-import { getReserve, getHomeRow, getSquare } from './game-state';
+import { getReserve, getSquare, flagSquare } from './game-state';
 import { getValidMoves } from './rules';
 import { armyName } from './feedback';
 import type { AttackResult, GameState, Player } from './types';
@@ -14,7 +14,7 @@ export function armyTotals(state: GameState, player: Player) {
 /** Warn only when the opponent has a legal direct capture on their next turn. */
 export function flagExposed(state: GameState, player: Player): boolean {
   const reply = confirmHandoff(endTurn({ ...state, currentPlayer: player }));
-  const flag = { col: 1, row: getHomeRow(player) };
+  const flag = flagSquare(state, player);
   return reply.grid.flat().some(sq => sq.units.some(u => u.owner === reply.currentPlayer &&
     getValidMoves(reply, u, sq.position).some(p => p.col === flag.col && p.row === flag.row)));
 }
@@ -22,7 +22,7 @@ export function flagExposed(state: GameState, player: Player): boolean {
 export function victoryReason(state: GameState): string {
   if (!state.winner) return '';
   const enemy = state.winner === 1 ? 2 : 1;
-  if (getSquare(state, { col: 1, row: getHomeRow(enemy) })?.units.some(u => u.owner === state.winner)) return `${armyName(state.winner)} captured the ${enemy === 1 ? 'Blue' : 'Red'} flag.`;
+  if (getSquare(state, flagSquare(state, enemy))?.units.some(u => u.owner === state.winner)) return `${armyName(state.winner)} captured the ${enemy === 1 ? 'Blue' : 'Red'} flag.`;
   if (state.winner === 1 && state.holdTurns !== undefined && state.turnNumber > state.holdTurns
       && armyTotals(state, enemy).regiments) return `Blue held the line through ${state.holdTurns} enemy turns.`;
   return armyTotals(state, enemy).regiments ? `${armyName(enemy)} conceded.` : `${armyName(enemy)} was eliminated.`;

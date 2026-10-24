@@ -9,13 +9,13 @@ function memoryStorage() {
 describe('pacing settings', () => {
   test('are off until the player opts in', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toEqual({ quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false, sound: false, haptics: true });
+    expect(DEFAULT_SETTINGS).toEqual({ quickBattles: false, autoEndTurn: false, difficulty: 'veteran', commandCards: false, openField: false, sound: false, haptics: true });
   });
 
   test('round-trip through storage', () => {
     const storage = memoryStorage();
-    saveSettings({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal', commandCards: true, sound: true, haptics: false }, storage);
-    expect(loadSettings(storage)).toEqual({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal', commandCards: true, sound: true, haptics: false });
+    saveSettings({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal', commandCards: true, openField: true, sound: true, haptics: false }, storage);
+    expect(loadSettings(storage)).toEqual({ quickBattles: true, autoEndTurn: true, difficulty: 'marshal', commandCards: true, openField: true, sound: true, haptics: false });
   });
 
   test('older saves keep haptics on and sound off', () => {
