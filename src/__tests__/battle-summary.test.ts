@@ -37,6 +37,7 @@ test('victory reason distinguishes capture, elimination and surrender', () => {
   expect(victoryReason({ ...field([[1, 3, own], [0, 3, enemy]]), winner: 1 })).toContain('captured');
   expect(victoryReason({ ...field([[0, 0, own]]), winner: 1 })).toContain('eliminated');
   expect(victoryReason({ ...field([[0, 0, own], [0, 3, enemy]]), winner: 1 })).toContain('conceded');
+  expect(victoryReason({ ...field([[0, 0, own], [0, 3, createUnit('artillery', 2, 2)]]), winner: 1 })).toContain('only guns left');
 });
 
 test('assault highlights count actual health removed, not overkill, and include surviving reserve veterans', async () => {

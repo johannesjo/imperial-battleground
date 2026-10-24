@@ -42,8 +42,8 @@ Classic outcomes are unchanged (the rules-version grid still matches), and onlin
 
 - **Board:** 5×5 (`OPEN_FIELD_COLS`/`OPEN_FIELD_ROWS`), flags in the middle of each home row, both armies deploy
   from reserve. Board size is read from the state (`boardCols`, `boardRows`, `flagSquare`, `getHomeRow(player, state)`),
-  and the renderer from `rc.cols`/`rc.rows`. Guns reach three tiles (`ARTILLERY_RANGE`), so they can't hit the far
-  home row; an army left with only guns loses, or gun-only remnants stalemate. Ground: `openFieldTerrain`, mirrored.
+  and the renderer from `rc.cols`/`rc.rows`. Guns first reached three tiles, so they couldn't hit the far home row;
+  since the playtest below they reach four (`ARTILLERY_RANGE`). Ground: `openFieldTerrain`, mirrored.
 - **Stand to:** as planned above, with these choices: musketeers only, one attack order for the selected
   regiments on a tile, `OVERWATCH_POWER` 16 per figure less the arrival tile's cover, every alert regiment beside
   the arrival fires once, together. A volley halts the rest of a multi-tile selection. Moves carry their volley in
@@ -64,6 +64,39 @@ AI vs AI, Veteran, 12 battles per scenario (`bun scripts/ai-sim.ts veteran 12 op
 The AI's Stand to weight (`STAND_TO_WEIGHT` in ai.ts) is set low on purpose: valued higher, both sides stood to
 every turn and most battles ran out the clock. Emperor against Emperor still turtles on the Open Field (Border
 Clash draws, as it already does on the classic board). Watch for that against people before tuning further.
+
+## Done: playtest fixes (rules 8)
+
+Feedback after playing the Open Field: Stand to was unclear, games could stall with only guns left, turtling paid
+too well, games felt slow, and everything was too small on a phone.
+
+- **Guns alone can't hold the field (all modes, rules 8):** an army with nothing but guns left, on the board and in
+  reserve, has lost. Guns can't move off the home row or take the flag, so gun-only remnants used to stall forever.
+  `checkWinCondition`; `victoryReason` says so. The rules grid now records the winner too.
+- **Long guns on the Open Field:** guns reach four tiles (6 per figure, as at three), so the home row is no longer
+  a safe haven to sit in.
+- **Stand to spends the shot:** musketeers that fire a Stand to volley sit out their army's next turn
+  (`Unit.volleyed`, set by the volley, applied in `resetPlayerUnits`, cleared as that turn ends). Stand to used to be
+  a free first strike on top of the defender's own turn.
+- **Clearer Stand to:** phones show a second line on the Form square and Stand to buttons ("vs cavalry",
+  "ambush"), and selecting musketeers that could stand to explains the order until it has been given three times on
+  the device. Rules text and the after-order note call it an ambush.
+- **Bigger on phones:** portrait phones let a width-bound board stand up to square tiles (`MAX_PHONE_GROUND_SCALE`)
+  and draw troops up to 1.45× on narrow tiles (`NARROW_TILE`), so the Open Field's regiments are about a quarter
+  larger. Landscape is unchanged.
+
+Open Field, Marshal against Marshal, 16 battles per scenario on the `scripts/ai-sim.ts` setup; a stalemate has no
+winner by turn 30, and a quiet turn has no attack or volley:
+
+| Scenario | Before: avg turns, quiet turns, stalemates | After |
+|---|---|---|
+| Border Clash | 8.2, 79%, 2 | 4.3, 48%, 0 |
+| Battle Lines | 11.1, 46%, 2 | 7.1, 12%, 0 |
+| Grand Assault | 8.9, 14%, 1 | 9.0, 6%, 1 |
+
+Lowering `OVERWATCH_POWER` to 12 alone changed nothing measurable. Classic, Veteran, 40 battles: Border Clash 5.3 →
+3.1 turns, Battle Lines 8.0 → 4.6, Grand Assault 7.0 → 5.7, no stalemates. First-mover balance (`scripts/balance.ts`,
+100 a side, classic field) is unchanged: 58/47/45% before, 57/47/46% after, so reserve orders stay.
 
 ## Overwatch (the original plan; now in the Open Field variant above)
 

@@ -3,7 +3,7 @@
 // fails only when rules change outcomes. Then bump RULES_VERSION in src/types.ts, update GOLDEN, and
 // follow the rest of the bump checklist in DEPLOYMENT.md ("Rules versions").
 import { expect, test } from 'bun:test';
-import { attackSquare, confirmHandoff, endTurn } from '../actions';
+import { attackSquare, checkWinCondition, confirmHandoff, endTurn } from '../actions';
 import { stateFingerprint } from '../commands';
 import { createDeploymentState } from '../deployment';
 import { createInitialState, createUnit } from '../game-state';
@@ -12,7 +12,7 @@ import { RULES_VERSION, SCENARIOS } from '../types';
 import type { GameState, GridRow, Square, Unit, UnitType } from '../types';
 
 /** The recorded results, hashed, and the rules version they were recorded under. */
-const GOLDEN = { rules: 7, fingerprint: '38a07763-2019' };
+const GOLDEN = { rules: 8, fingerprint: 'bfaf2be7-2019' };
 
 type Terrain = NonNullable<Square['terrain']>;
 const TARGET = { col: 1, row: 2 };
@@ -61,7 +61,8 @@ test('the rules grid ends as recorded; bump RULES_VERSION when rules change outc
       // The next turn shows lasting effects, such as shaken regiments, and Red's movement rules.
       const next = confirmHandoff(endTurn(after));
       const moves = next.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === next.currentPlayer).map(u => getValidMoves(next, u, sq.position)));
-      results.push([stateFingerprint(after), stateFingerprint(next), attackResult.damagePoints, moves]);
+      // Who has won, if anyone: an army left with only guns has lost (rules 8).
+      results.push([stateFingerprint(after), stateFingerprint(next), attackResult.damagePoints, moves, checkWinCondition(after)]);
     }
   // Starting armies too, by fingerprint (rules state only). Ids come from a global counter: renumber them.
   const renumber = (list: Unit[]) => list.map((u, i) => ({ ...u, id: `${u.owner}-${i}` }));

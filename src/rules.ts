@@ -146,8 +146,8 @@ function hasEnemyUnits(state: GameState, pos: Position, attackerOwner: Player): 
   return sq.units.some(u => u.owner !== attackerOwner);
 }
 
-/** Field guns reach three tiles along their column: the whole classic board, but not across the Open Field. */
-export const ARTILLERY_RANGE = 3;
+/** Field guns reach four tiles along their column: the whole board, classic or Open Field, so no home row is out of reach. */
+export const ARTILLERY_RANGE = 4;
 
 /** Whether one unit at `from` can attack `target`: getValidAttacks for that unit alone, without listing every target. */
 export function canAttack(state: GameState, unit: Unit, from: Position, target: Position): boolean {

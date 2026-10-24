@@ -19,8 +19,13 @@ describe('enemy army archetypes', () => {
     }
   });
 
-  test('the Siege Train is gun-heavy and its guns fire canister, without giving blue canister', () => {
-    const state = battle('siege');
+  test('every army fields at least two regiments that aren\'t guns in its smallest waves', () => {
+    // An army left with only guns has lost: one fallen musketeer regiment must not end a three-regiment battle.
+    for (const army of Object.values(HORDE_ARMIES)) expect(army.pattern.slice(0, 3).filter(type => type !== 'artillery').length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('the Siege Train is gun-heavy once it grows and its guns fire canister, without giving blue canister', () => {
+    const state = battle('siege', { ...startHorde(), wave: 3 });
     const types = state.p2Reserve.map(unit => unit.type);
     expect(types.filter(type => type === 'artillery').length).toBeGreaterThan(types.length / 2);
     expect(state.canister).toEqual([2]);

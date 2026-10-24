@@ -5,9 +5,10 @@ import { createInitialState, createUnit } from '../game-state';
 import { getValidGroupMoves } from '../rules';
 import type { GameState, GridRow, Position, Unit } from '../types';
 
+/** Blue also keeps musketeers in reserve: an army of nothing but guns has already lost. */
 function place(units: Array<[Unit, Position]>): GameState {
   const state = createInitialState();
-  return { ...state, phase: 'playing', currentPlayer: 1, p1Reserve: [], p2Reserve: [], grid: state.grid.map((row, r) => row.map((sq, c) => ({
+  return { ...state, phase: 'playing', currentPlayer: 1, p1Reserve: [createUnit('infantry', 1, 2)], p2Reserve: [], grid: state.grid.map((row, r) => row.map((sq, c) => ({
     ...sq, terrain: undefined, units: units.filter(([, p]) => p.col === c && p.row === r).map(([u]) => u),
   })) as unknown as GridRow) };
 }

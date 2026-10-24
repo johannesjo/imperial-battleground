@@ -127,7 +127,7 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
     const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]
       : [`${preview.healthDamage ?? 0} dmg · ${preview.casualties ?? 0} lost`, ...fallback ? [fallback] : losing ? [] : ['No fallback']];
     // Guns firing from the far end of the column are told the shot is weak: they hit hardest two tiles out.
-    const longGuns = !!preview.pools?.length && preview.pools.every(p => p.type === 'artillery' && p.distance === 3);
+    const longGuns = !!preview.pools?.length && preview.pools.every(p => p.type === 'artillery' && (p.distance ?? 0) >= 3);
     const note = longGuns ? 'Long range: weak'
       : preview.bonuses?.includes('cavalry-charge') ? 'Charge +6 dmg'
       : preview.terrainNotes?.some(n => n.startsWith('Woods')) ? `Cover −${WOODS_COVER} dmg`

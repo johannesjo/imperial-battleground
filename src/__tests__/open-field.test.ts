@@ -9,7 +9,7 @@ import { isFairInitialState } from '../online-core';
 import { seeded } from '../random';
 import { canAttack } from '../rules';
 import { openFieldTerrain } from '../terrain';
-import { OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
+import { ARTILLERY_POWER, OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
 import type { GameState, Square, Unit } from '../types';
 
 /** An Open Field battle with Blue to move and the given regiments placed by [col, row]. */
@@ -46,11 +46,11 @@ describe('Open Field board', () => {
     }
   });
 
-  test('field guns reach three tiles, not across the board', () => {
+  test('field guns reach across the whole board, weakly at four tiles, so no home row is out of reach', () => {
     const guns = createUnit('artillery', 1, 2);
-    const state = field([[0, 0, guns], [0, 3, createUnit('infantry', 2, 1)], [0, 4, createUnit('infantry', 2, 1)]]);
-    expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 3 })).toBe(true);
-    expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 4 })).toBe(false);
+    const state = field([[0, 0, guns], [0, 4, createUnit('infantry', 2, 1)]]);
+    expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 4 })).toBe(true);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * ARTILLERY_POWER[3]!);
   });
 
   test('guns alone cannot hold the field', () => {
@@ -107,6 +107,19 @@ describe('Stand to', () => {
     expect(overwatchVolley(halted)).toBeDefined();
     expect(at(halted, 1, 0).map(u => u.id)).toEqual([b.id]);
     expect(forecastMove(guarded, [a.id], { col: 1, row: 1 }, { col: 1, row: 2 })!.notes[0]).toStartWith('Stand to!');
+  });
+
+  test('musketeers that fired sit out their own next turn, then recover', () => {
+    const riders = createUnit('cavalry', 1, 1), guard = alert(createUnit('infantry', 2, 2)), other = createUnit('infantry', 2, 2);
+    const moved = moveUnit(field([[2, 0, riders], [2, 2, guard], [4, 4, other]]), riders.id, { col: 2, row: 0 }, { col: 2, row: 1 });
+    expect(at(moved, 2, 2)[0]).toMatchObject({ volleyed: true });
+    const redTurn = confirmHandoff(endTurn(moved));
+    expect(at(redTurn, 2, 2)[0]).toMatchObject({ hasMoved: true, hasAttacked: true, volleyed: true });
+    expect(at(redTurn, 4, 4)[0]).toMatchObject({ hasMoved: false, hasAttacked: false });
+    expect(standToRegiments(redTurn, { col: 2, row: 2 })).toEqual([]);
+    const redAgain = confirmHandoff(endTurn(confirmHandoff(endTurn(redTurn))));
+    expect(at(redAgain, 2, 2)[0]).toMatchObject({ hasMoved: false, hasAttacked: false });
+    expect(at(redAgain, 2, 2)[0]!.volleyed).toBeUndefined();
   });
 
   test('lapses as its own army\'s next turn begins', () => {
