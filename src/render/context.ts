@@ -79,7 +79,7 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   );
   // Portrait phones draw troops larger, the more so on narrow tiles, so regiments stay legible on the Open Field's wider
   // board. Landscape tiles are too short for that.
-  const unitScale = mobile ? short ? 1.15 : clamp(1.15 * Math.sqrt(NARROW_TILE / cellSize), 1.15, 1.45) : 1;
+  const unitScale = mobile ? short ? 1.15 : clamp(1.15 * Math.sqrt(NARROW_TILE / cellSize), 1.15, MAX_PHONE_UNIT_SCALE) : 1;
 
   const gridWidth = cellSize * cols;
   const totalGridHeight = cellSize * rows * groundScale + reserveHeight * 2;
@@ -94,6 +94,8 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
 const MAX_PHONE_GROUND_SCALE = 1;
 /** Tiles narrower than this (in CSS pixels) draw their troops larger on phones. */
 const NARROW_TILE = 110;
+/** At most this much larger: a tile of three regiments still keeps its troops off the neighbouring tiles. */
+const MAX_PHONE_UNIT_SCALE = 1.35;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));

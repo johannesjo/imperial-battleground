@@ -40,6 +40,8 @@ export let selectedUnitIds: string[] = [];
 export let selectedSquares: Position[] = [];
 export let validMoves: Position[] = [];
 export let validAttacks: Position[] = [];
+/** The selection the Stand to note was last shown for, so redraws of the same selection count once. */
+let standToTipFor = '';
 // Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
 export let chargeTargets: Position[] = [];
 export let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
@@ -153,7 +155,7 @@ export function inputLocked(): boolean {
 }
 
 export function clearSelection() {
-  plannedMove = null; movePreview = null;
+  plannedMove = null; movePreview = null; standToTipFor = '';
   plannedTarget = null;
   selectedUnitIds = [];
   selectedSquares = [];
@@ -256,9 +258,10 @@ export function computeSquarePreviews(): void {
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? flagSquare(state, u.owner));
-    // Open Field: until a player has given the order a few times, selecting musketeers that could stand to explains it.
-    const tip = standToOrderAt() && standToTip();
-    setFeedback(tip || selectionFeedback(state, units, positions, deployMode), tip ? 'pin' : null);
+    // Open Field: the first few selections of musketeers that could stand to explain the order in a short note.
+    const selection = selectionFeedback(state, units, positions, deployMode);
+    const tip = standToOrderAt() && standToTip(selection);
+    setFeedback(tip || selection, tip ? 'brief' : null);
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
@@ -355,25 +358,33 @@ export function orderFormSquare() {
   beginAnimation(state, formSquare(state, pos));
   computeSquarePreviews(); draw();
 }
-/** Stand to orders given on this device, so the explanation stops popping up once the order is familiar. */
-const STAND_TO_KEY = 'stand-to-orders';
+/** How often this device has explained Stand to: the note stops once the order is familiar. */
+const STAND_TO_KEY = 'stand-to-tips';
 const STAND_TO_LESSONS = 3;
-function standToOrders(): number {
+function standToTips(): number {
   try { return Number(localStorage.getItem(STAND_TO_KEY)) || 0; } catch { return STAND_TO_LESSONS; }
 }
-function standToTip(): Feedback | null {
-  if (standToOrders() >= STAND_TO_LESSONS) return null;
+function countStandToTip(): void {
+  try { localStorage.setItem(STAND_TO_KEY, String(standToTips() + 1)); } catch { /* the note keeps showing this session */ }
+}
+function standToTip(selection: Feedback): Feedback | null {
+  const key = selectedUnitIds.join();
+  if (key !== standToTipFor) {
+    if (standToTips() >= STAND_TO_LESSONS) return null;
+    standToTipFor = key;
+    countStandToTip();
+  }
   const enemy = state.currentPlayer === 1 ? 'Red' : 'Blue';
   return { title: 'Stand to · 1 attack order',
-    summary: `An ambush: these musketeers skip this turn. In ${enemy}'s turn they fire first at any enemy that steps onto a tile next to them (${OVERWATCH_POWER} per figure).`,
+    summary: `An ambush: these musketeers skip this turn. In ${enemy}'s turn they fire first at any enemy that steps next to them (${OVERWATCH_POWER} per figure), then sit out your next turn.`,
     reasons: ['Stand to uses the musketeers\' activation and 1 attack order. Each regiment fires once, together with any others standing to beside the same tile.',
       'Dashed tiles show where they fire. Arrivals that lose two figures are driven back and stay shaken through their next turn.',
-      'The alert ends when your next turn begins.'], tags: ['Open Field', '1 attack order'] };
+      'Having fired early, the musketeers sit out your next turn. If nobody comes, the alert ends when your next turn begins.', selection.summary, ...selection.reasons],
+    tags: ['Open Field', ...selection.tags] };
 }
 export function orderStandTo() {
   const pos = standToOrderAt();
   if (!pos || activeAnimation) return;
-  try { localStorage.setItem(STAND_TO_KEY, String(standToOrders() + 1)); } catch { /* the tip keeps showing this session */ }
   beginAnimation(state, standTo(state, pos, selectedUnitIds));
   computeSquarePreviews(); draw();
 }

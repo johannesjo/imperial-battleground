@@ -18,8 +18,8 @@ export const armyName = (player: number) => player === 1 ? 'Blue army' : 'Red ar
 
 export function attackRestriction(unit: Unit, from: Position, target?: Position): string | null {
   if (unit.advance) return `Victorious: may advance into ${coordinate(unit.advance)} this turn.`;
-  if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.volleyed) return 'Fired its Stand to volley in the enemy turn: it sits out this turn.';
+  if (unit.shaken) return 'Shaken after breaking: cannot attack this turn, but may still move.';
   if (unit.hasAttacked) return 'Already acted: wait until next turn.';
   if (unit.square && unit.hasMoved && !unit.movedSquares) return 'Formed square this turn: it can fire from the formation next turn.';
   if (unit.alert) return 'Standing to: fires at the first enemy to move next to it during the enemy turn.';

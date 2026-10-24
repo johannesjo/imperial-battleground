@@ -62,7 +62,7 @@ export const HORDE_COMMANDERS: Record<HordeCommanderId, HordeCommander> = {
     description: `Two heavy cavalry regiments (+${CARD_POWER} damage per figure) and two musketeer regiments, no guns. With no losses, replacements are cavalry.`,
     army: [...regiments('infantry', 2, 2), ...regiments('cavalry', 2, 2)], power: { cavalry: CARD_POWER }, fallback: 'cavalry' },
   gunner: { id: 'gunner', title: 'Master Gunner',
-    description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns.`,
+    description: `Two field guns firing canister (${CANISTER_POWER} damage at range 1) and two musketeer regiments, no cavalry. With no losses, replacements are field guns. Guard the musketeers: guns alone can't hold the field.`,
     army: [...regiments('infantry', 2, 2), ...regiments('artillery', 2, 2)], canister: true, fallback: 'artillery' },
   levy: { id: 'levy', title: 'Levée en Masse',
     description: 'Eight one-figure musketeer regiments and a field gun. Every victory adds a one-figure conscript regiment.',
@@ -174,18 +174,20 @@ export interface HordeArmy {
   readonly braves?: boolean;
 }
 
+/** Every pattern puts at least two regiments that aren't guns in its first three: the smallest waves have three regiments,
+ *  and an army left with only guns has lost, so one fallen musketeer regiment must not end a battle. */
 export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
   line: { id: 'line', title: 'Line Regiments', description: 'A balanced mix of musketeers, cavalry and guns.',
     pattern: ['infantry', 'cavalry', 'artillery', 'infantry'] },
   cavalry: { id: 'cavalry', title: 'Cavalry Screen', description: 'Fast riders that hunt exposed guns and flanks.',
     pattern: ['cavalry', 'infantry', 'cavalry', 'cavalry', 'artillery'], captured: 'cavalry', experience: 1 },
   battery: { id: 'battery', title: 'Gun Line', description: 'Massed guns behind a thin musketeer screen.',
-    pattern: ['artillery', 'infantry', 'artillery', 'infantry', 'cavalry'], captured: 'artillery' },
+    pattern: ['infantry', 'artillery', 'infantry', 'artillery', 'cavalry'], captured: 'artillery' },
   columns: { id: 'columns', title: 'Massed Columns', description: 'Deep musketeer columns, little support.',
     pattern: ['infantry', 'infantry', 'cavalry', 'infantry', 'infantry', 'artillery'] },
   // Short one-liners: route cards must fit a 360px-wide phone.
   siege: { id: 'siege', title: 'Siege Train', description: `Guns fire canister: ${CANISTER_POWER} damage at range 1.`,
-    pattern: ['artillery', 'artillery', 'infantry', 'artillery', 'cavalry', 'infantry'], captured: 'artillery', experience: 1, canister: true },
+    pattern: ['artillery', 'infantry', 'cavalry', 'artillery', 'artillery', 'infantry'], captured: 'artillery', experience: 1, canister: true },
   raiders: { id: 'raiders', title: 'Raiding Party', description: `Fast riders: +${OPENING_BARRAGE_ORDERS} attack orders on first ${OPENING_TURNS} turns.`,
     pattern: ['cavalry', 'cavalry', 'infantry', 'cavalry'], captured: 'cavalry', experience: 1, openingOrders: OPENING_BARRAGE_ORDERS },
   woods: { id: 'woods', title: 'Woods Screen', description: `Dug into woods: −${WOODS_COVER} per shot, no charge bonus.`,

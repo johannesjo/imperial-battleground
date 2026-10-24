@@ -1,7 +1,7 @@
 // src/puzzles.ts
-// Puzzles: fixed positions Blue must win in a single turn, by taking the red flag or destroying
-// Red's whole army. Combat is exact, so every puzzle has a provable answer; the solver below finds it,
-// checks each puzzle in the tests, and gives the player hints.
+// Puzzles: fixed positions Blue must win in a single turn, by taking the red flag or destroying every red
+// regiment that isn't a gun (an army left with only guns has lost). Combat is exact, so every puzzle has a
+// provable answer; the solver below finds it, checks each puzzle in the tests, and gives the player hints.
 import type { GameState, Position, Unit } from './types';
 import { attackSquare, checkWinCondition, moveUnit } from './actions';
 import { stateFingerprint } from './commands';
@@ -131,7 +131,7 @@ function describe(state: GameState, ids: readonly string[]): string {
   return `your ${list([...groups].map(([troops, tiles]) => `${troops} on ${list(tiles)}`))}`;
 }
 
-export const PUZZLE_GOAL = 'Win this turn: take the flag on B4, or destroy every red regiment.';
+export const PUZZLE_GOAL = 'Win this turn: take the flag on B4, or leave Red only guns.';
 
 /** The coach's line for a puzzle: the goal, or the next step of the answer once the player asks for a hint. */
 export function puzzleGuidance(view: TutorialView): Guidance {
