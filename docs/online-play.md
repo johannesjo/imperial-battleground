@@ -215,14 +215,13 @@ scores themselves, this is fine for a friendly board.
 
 ## Deployment checklist
 
-The game uses the 7 seconds project by default. Set `VITE_SUPABASE_URL` /
-`VITE_SUPABASE_ANON_KEY` at build time to use another project.
+The game uses its dedicated project `vkludfsfmqsrvbdakkbf` by default. Set
+`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` at build time for a development
+project. Keep the URL and key from the same project.
 
-1. Apply `supabase/migrations/0001_online_matches.sql` in the dashboard SQL
-   editor (or with `supabase db push`). It is additive and doesn't touch the
-   7 seconds tables.
-2. Anonymous sign-ins must be enabled (they already are for 7 seconds).
-3. *(Optional)* Enable `pg_cron` so idle matches are abandoned hourly.
+1. Apply all migrations in order using `bun run db:migrate`; see DEPLOYMENT.md.
+2. Enable anonymous sign-ins in Imperial's project for casual play.
+3. Enable `pg_cron` before applying migrations so idle matches are abandoned hourly.
 4. Rebuild and redeploy the client (GitHub Pages / Android).
 
 ## Live verification — October 7, 2026

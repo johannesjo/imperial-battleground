@@ -106,15 +106,17 @@ no dependencies. The Pages workflow ships the web client independently, so
 keep new clients tolerant of an older `ib-ranked` (as they are today) or
 deploy the backend first.
 
-`supabase db push` is not used: the project is shared with 7 Seconds, whose
-migration history the CLI would reject as unknown versions.
+Production uses the dedicated Supabase project `vkludfsfmqsrvbdakkbf`
+(`imperial-battleground-production`). Never use 7 Seconds' project or database
+credentials. The custom migration runner maintains `ib_private.schema_migrations`
+for both fresh databases and deployments originally initialized by hand.
 
 Add two repository (or `supabase-production` environment) secrets under
 **Settings → Secrets and variables → Actions**:
 
 | Secret | Value |
 | --- | --- |
-| `SUPABASE_DB_URL` | Dashboard → **Connect** → **Session pooler** connection string, with the database password filled in. GitHub runners have no IPv6, so the direct `db.<ref>.supabase.co` host does not work. |
+| `SUPABASE_DB_URL` | Imperial's project → **Connect** → **Session pooler** connection string, with its database password percent-encoded. GitHub runners have no IPv6, so the direct `db.<ref>.supabase.co` host does not work. |
 | `SUPABASE_ACCESS_TOKEN` | A personal access token from Supabase **Account → Access Tokens**, used to deploy the function. |
 
 Without them the workflow fails at "Check deployment secrets". Restrict the
@@ -126,7 +128,7 @@ deployment, add required reviewers to the `supabase-production` environment.
 
 Local equivalent: `SUPABASE_DB_URL=… bun run db:migrate -- --dry-run`, then
 without `--dry-run`, then `supabase functions deploy ib-ranked --project-ref
-puoxmqovckvfoqyihasl`.
+vkludfsfmqsrvbdakkbf`.
 
 ## itch.io
 
@@ -335,9 +337,9 @@ Before enabling ranked play, including a web update consumed by Android shells:
   profile, PGS linkage and ranked match logs, resolves matches with an opponent as
   rated resignations (including during deployment), and removes the user's ID
   from retained private result history.
-  Opponents' statistics remain. The Supabase Auth account is shared with another
-  game and is not deleted by that action. Maintain an email workflow for requests
-  to delete all Imperial account/data, including associated shared-auth data;
+  Opponents' statistics remain. The dedicated Imperial Supabase Auth account
+  is not deleted by that action. Maintain an email workflow for requests
+  to delete all Imperial account/data, including associated authentication data;
   do not treat profile deletion alone as completed account deletion.
 - Verify retention and deletion against the deployed database, provider logs
   and backups; the 14-day timeout is not a retention limit. Confirm hosting

@@ -92,7 +92,7 @@ Nothing is sent until all of this is done; each step can be done in any order.
    secret. Delete the local key file afterwards:
 
    ```sh
-   supabase secrets set --project-ref puoxmqovckvfoqyihasl FCM_SERVICE_ACCOUNT="$(cat fcm-key.json)"
+   supabase secrets set --project-ref vkludfsfmqsrvbdakkbf FCM_SERVICE_ACCOUNT="$(cat fcm-key.json)"
    ```
 
 3. **Trigger secret.** Pick a random secret and give it to both the function and the Vault (SQL
@@ -100,18 +100,18 @@ Nothing is sent until all of this is done; each step can be done in any order.
 
    ```sh
    secret=$(openssl rand -hex 32)
-   supabase secrets set --project-ref puoxmqovckvfoqyihasl IB_NOTIFY_SECRET="$secret"
+   supabase secrets set --project-ref vkludfsfmqsrvbdakkbf IB_NOTIFY_SECRET="$secret"
    ```
 
    ```sql
    select vault.create_secret('<the same secret>', 'ib_notify_secret');
-   select vault.create_secret('https://puoxmqovckvfoqyihasl.supabase.co/functions/v1/ib-notify', 'ib_notify_url');
+   select vault.create_secret('https://vkludfsfmqsrvbdakkbf.supabase.co/functions/v1/ib-notify', 'ib_notify_url');
    ```
 
    To rotate it, set both again (`vault.update_secret` for the Vault entry).
 4. **Backend deploy.** Merging to `main` applies migration 0013 and deploys `ib-notify`
-   (`.github/workflows/supabase.yml`). `pg_net`, the Vault and pg_cron are already enabled on the live
-   project (checked 14 October 2026).
+   (`.github/workflows/supabase.yml`). Enable `pg_net`, the Vault and pg_cron on the dedicated
+   Imperial project before deploying.
 5. **Android build.** With `google-services.json` in place, bump `versionCode`, build
    (`bun run cap:build`) and ship through a test track. Without the file the build still succeeds,
    with alerts unavailable, and the game hides every alert control. Installed shells older than this
