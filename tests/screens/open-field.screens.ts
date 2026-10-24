@@ -11,6 +11,15 @@ async function startOpenField(page: Page) {
   await expectUnobstructed(toggle);
   await toggle.tap();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // The first switch-on explains what the wider field changes.
+  const intro = page.locator('#open-field-intro');
+  await expect(intro).toBeVisible();
+  // It opens at its heading; short landscape phones scroll down to the button.
+  await expect(intro.locator('h2')).toBeInViewport({ ratio: 1 });
+  await page.locator('#close-open-field-intro').scrollIntoViewIfNeeded();
+  await expectUnobstructed(page.locator('#close-open-field-intro'));
+  await page.locator('#close-open-field-intro').tap();
+  await expect(intro).toBeHidden();
   await tapMap(page, 1);
   await tapBoardButton(page, 'quickFormation');
   await tapBoardButton(page, 'endTurn'); // Ready

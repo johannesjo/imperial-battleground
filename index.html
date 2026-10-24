@@ -770,8 +770,9 @@
     .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .coach-actions button { padding: 7px 12px; font-size: 14px; border-radius: 4px; }
     #coach-next, #complete-battle { margin-left: auto; font-weight: 700; }
-    #complete-battle { background: linear-gradient(#ead6a1, #c4a96c); color: #18221b; border-color: #edd6a0; }
-    #complete-battle:hover { background: #f3e2b4; }
+    #complete-battle, #close-open-field-intro { background: linear-gradient(#ead6a1, #c4a96c); color: #18221b; border-color: #edd6a0; }
+    #complete-battle:hover, #close-open-field-intro:hover { background: #f3e2b4; }
+    #close-open-field-intro { display: block; margin-left: auto; padding: 7px 16px; font-weight: 700; }
     .coach-pulse { animation: coach-pulse 1.4s ease-in-out infinite; }
     @keyframes coach-pulse { 0%, 100% { box-shadow: 0 0 0 0 #ffd36e00; } 50% { box-shadow: 0 0 0 4px #ffd36e66, 0 0 18px #ffd36e55; } }
     #tutorial-complete { width: min(460px, calc(100vw - 24px)); max-width: none; }
@@ -779,8 +780,9 @@
     .tutorial-art canvas { width: 200px; height: 84px; }
     #tutorial-complete h2 { text-align: center; }
     .briefing-label { margin-bottom: 6px !important; }
-    #complete-recap { margin: 0 0 16px 18px; font-size: 15px; color: #cbd0be; }
-    #complete-recap li { margin: 7px 0; }
+    #complete-recap, .intro-list { margin: 0 0 16px 18px; font-size: 15px; color: #cbd0be; }
+    #complete-recap li, .intro-list li { margin: 7px 0; }
+    #open-field-intro { width: min(460px, calc(100vw - 24px)); max-width: none; }
     .complete-note { margin: 12px 0 0 !important; font-size: 13px; color: #9da591; text-align: center; }
     #tutorial-badge { position: absolute; top: -9px; right: 10px; font-size: 10px; padding: 3px 8px; border: 1px solid #edd6a0; }
     #start-tutorial.suggested { border-color: #d9bd7c; box-shadow: 0 0 0 1px #d9bd7c55, 0 0 24px #e6c36a22; }
@@ -1085,6 +1087,7 @@
       <li><strong>Win</strong> by taking the enemy flag, or by wiping out their army (guns alone don’t count).</li>
       <li><strong>Musketeers</strong> fire next door, <strong>cavalry</strong> charge, <strong>guns</strong> hit hardest two tiles out.</li>
       <li><strong>Gang up:</strong> more tiles and more troop types mean bigger bonuses.</li>
+      <li><strong>Return fire:</strong> troops that hold their tile fire back. Break them, or shell them with guns from two tiles off.</li>
       <li><strong>No dice:</strong> the label on a target shows exactly what will happen.</li>
       <li><strong>Before battle</strong>, place troops on your home row, or just tap Quick formation.</li>
     </ul>
@@ -1093,6 +1096,17 @@
       <button id="complete-battle" autofocus>Fight your first battle →</button>
     </div>
     <p class="complete-note">A gentle warm-up: one regiment of each kind against a Recruit opponent. How to play has the full rules.</p>
+  </dialog>
+  <dialog id="open-field-intro" aria-labelledby="open-field-title">
+    <p class="briefing-label">New battlefield</p>
+    <h2 id="open-field-title">Open Field</h2>
+    <ul class="intro-list">
+      <li><strong>5×5 field:</strong> more room to flank. Both armies deploy along their home row, flags in the middle.</li>
+      <li><strong>Stand to</strong> (musketeers, 1 order): an ambush. In the enemy turn they fire first at anyone stepping next to them, then sit out your next turn.</li>
+      <li><strong>Charges shove:</strong> a cavalry charge drives the front regiment back a tile, and broken troops are pushed away from the main attack. Hit from the flank.</li>
+      <li><strong>Long guns:</strong> guns reach across the whole field (weakly from three or four tiles), so no home row is safe.</li>
+    </ul>
+    <button id="close-open-field-intro">Got it</button>
   </dialog>
   <dialog id="privacy" aria-label="Privacy policy">
     <iframe id="privacy-frame" title="Privacy policy" style="display: block; width: min(392px, 80vw); height: 65vh; border: 0; margin-bottom: 12px; background: #fff"></iframe>
