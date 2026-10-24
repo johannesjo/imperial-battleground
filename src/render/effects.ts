@@ -127,8 +127,8 @@ export function renderBattleEffects(rc: RenderContext, animation: BattleAnimatio
   const result = animation.attack!;
   const before = troopPoses(animation.before, flipped);
   const moving = new Map(poses.map(p => [p.unit.id, p]));
-  const target = boardToScreen(rc, (flipped ? 2 - result.targetSquare.col : result.targetSquare.col) + 0.5,
-    (flipped ? result.targetSquare.row : 3 - result.targetSquare.row) + 0.58);
+  const target = boardToScreen(rc, (flipped ? rc.cols - 1 - result.targetSquare.col : result.targetSquare.col) + 0.5,
+    (flipped ? result.targetSquare.row : rc.rows - 1 - result.targetSquare.row) + 0.58);
   const tx = target.x, ty = target.y;
   const effectScale = Math.max(0.8, Math.min(1.6, cellSize / 140));
   ctx.save();

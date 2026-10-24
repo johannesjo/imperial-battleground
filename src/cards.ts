@@ -166,7 +166,7 @@ export function playCard(state: GameState, slot: number, target: { id?: string; 
     case 'orders': return { ...next, actionPoints: state.actionPoints + 1 };
     case 'rally': return { ...next, grid: state.grid.map(row => row.map(sq => ({ ...sq, units: sq.units.map(u => {
       if (u.owner !== state.currentPlayer || !u.shaken) return u;
-      const { shaken: _, ...rest } = u;
+      const { shaken: _, shakenNext: __, ...rest } = u;
       return rest;
     }) })) as unknown as GridRow) };
   }
@@ -181,20 +181,20 @@ export function cardsFingerprint(cards: CardState): unknown[] {
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const int = (value: unknown, min: number, max: number) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
-const pos = (value: unknown) => isObject(value) && int(value.col, 0, 2) && int(value.row, 0, 3);
+const pos = (value: unknown, board = { cols: 3, rows: 4 }) => isObject(value) && int(value.col, 0, board.cols - 1) && int(value.row, 0, board.rows - 1);
 const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 100;
 const cardHand = (value: unknown) => Array.isArray(value) && value.length <= HAND_SIZE && value.every(card => CARD_IDS.includes(card));
 
 /** Shape check for a replay's starting card state. */
-export function validCards(value: unknown): value is CardState {
+export function validCards(value: unknown, board?: { cols: number; rows: number }): value is CardState {
   if (!isObject(value) || !int(value.seed, 0, 0xffffffff) || !int(value.drawn, 0, 1_000_000)) return false;
   const hands = value.hands;
   if (!isObject(hands) || Object.keys(hands).some(key => key !== '1' && key !== '2') || !cardHand(hands[1]) || !cardHand(hands[2])) return false;
   const p = value.played;
-  if (p !== undefined && !(isObject(p) && int(p.slot, 0, HAND_SIZE - 1) && (p.id === undefined || id(p.id)) && (p.at === undefined || pos(p.at)))) return false;
+  if (p !== undefined && !(isObject(p) && int(p.slot, 0, HAND_SIZE - 1) && (p.id === undefined || id(p.id)) && (p.at === undefined || pos(p.at, board)))) return false;
   if (value.march !== undefined && !id(value.march)) return false;
   if (value.feint !== undefined && !id(value.feint)) return false;
   if (value.volley !== undefined && value.volley !== VOLLEY_POWER) return false;
   const dug = value.dugIn;
-  return dug === undefined || (isObject(dug) && (dug.player === 1 || dug.player === 2) && pos(dug.at));
+  return dug === undefined || (isObject(dug) && (dug.player === 1 || dug.player === 2) && pos(dug.at, board));
 }

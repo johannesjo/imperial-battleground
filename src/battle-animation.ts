@@ -1,4 +1,5 @@
 import { movementRoute } from './rules';
+import { boardCols, boardRows } from './game-state';
 import { returnFireShooter } from './combat';
 import { regimentLayout, IMPACT_TIME, RETURN_IMPACT, RETURN_VOLLEY, volleyTime } from './art';
 import type { FigureMotion, TroopFacing } from './art';
@@ -36,6 +37,7 @@ export function troopFacing(dx: number, dy: number, fallback: TroopFacing): Troo
 /** Coordinates measured in squares from the visible board's top left. */
 export function troopPoses(state: GameState, flipped: boolean): Map<string, TroopPose> {
   const poses = new Map<string, TroopPose>();
+  const cols = boardCols(state), rows = boardRows(state);
   for (const square of state.grid.flat()) {
     const layout = regimentLayout(square.units.length);
     square.units.forEach((unit, i) => {
@@ -46,8 +48,8 @@ export function troopPoses(state: GameState, flipped: boolean): Map<string, Troo
       const forward: TroopFacing = (unit.owner === 1) !== flipped ? 'north' : 'south';
       const facing = enemy ? troopFacing((enemy.position.col - square.position.col) * (flipped ? -1 : 1),
         (enemy.position.row - square.position.row) * (flipped ? 1 : -1), forward) : forward;
-      poses.set(unit.id, { unit, x: (flipped ? 2 - square.position.col : square.position.col) + slot.x,
-        y: (flipped ? square.position.row : 3 - square.position.row) + slot.y, size: slot.size, opacity: 1, facing });
+      poses.set(unit.id, { unit, x: (flipped ? cols - 1 - square.position.col : square.position.col) + slot.x,
+        y: (flipped ? square.position.row : rows - 1 - square.position.row) + slot.y, size: slot.size, opacity: 1, facing });
     });
   }
   return poses;
@@ -78,6 +80,7 @@ export function battlePhase(animation: BattleAnimation, progress: number): strin
 // A battle keeps immutable before/after snapshots. Prepare formation and route data once
 // per orientation; weak keys release it when the animation is no longer referenced.
 function prepareAnimation(animation: BattleAnimation, flipped: boolean) {
+  const cols = boardCols(animation.before), rows = boardRows(animation.before);
   const before = troopPoses(animation.before, flipped), after = troopPoses(animation.after, flipped);
   const fromSquares = new Map(animation.before.grid.flat().flatMap(sq => sq.units.map(u => [u.id, sq] as const)));
   const toSquares = new Map(animation.after.grid.flat().flatMap(sq => sq.units.map(u => [u.id, sq] as const)));
@@ -86,13 +89,13 @@ function prepareAnimation(animation: BattleAnimation, flipped: boolean) {
     const from = fromSquares.get(id)!.position, to = toSquares.get(id)?.position;
     if (!to || Math.abs(from.col - to.col) !== 1 || Math.abs(from.row - to.row) !== 1) continue;
     const via = movementRoute(animation.before, pose.unit, from, to)[1];
-    if (via) corners.set(id, { x: (flipped ? 2 - via.col : via.col) + 0.5, y: (flipped ? via.row : 3 - via.row) + 0.5 });
+    if (via) corners.set(id, { x: (flipped ? cols - 1 - via.col : via.col) + 0.5, y: (flipped ? via.row : rows - 1 - via.row) + 0.5 });
   }
   const shooters = animation.attack ? returnFireShooters(animation).map(u => u.id) : [];
   const fireSquare = animation.attack?.returnFireSquare;
-  const fireAt = fireSquare && { x: (flipped ? 2 - fireSquare.col : fireSquare.col) + 0.5, y: (flipped ? fireSquare.row : 3 - fireSquare.row) + 0.5 };
+  const fireAt = fireSquare && { x: (flipped ? cols - 1 - fireSquare.col : fireSquare.col) + 0.5, y: (flipped ? fireSquare.row : rows - 1 - fireSquare.row) + 0.5 };
   const returnHits = new Set(animation.attack?.returnFire?.map(d => d.unitId));
-  return { before, after, fromSquares, toSquares, corners, shooters, fireAt, returnHits, ids: [...new Set([...before.keys(), ...after.keys()])] };
+  return { before, after, fromSquares, toSquares, corners, shooters, fireAt, returnHits, cols, rows, ids: [...new Set([...before.keys(), ...after.keys()])] };
 }
 const preparedAnimations = new WeakMap<BattleAnimation, Map<boolean, ReturnType<typeof prepareAnimation>>>();
 
@@ -102,11 +105,11 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
   if (!orientations) preparedAnimations.set(animation, orientations = new Map());
   let prepared = orientations.get(flipped);
   if (!prepared) orientations.set(flipped, prepared = prepareAnimation(animation, flipped));
-  const { before, after, fromSquares, toSquares, corners, shooters, fireAt, returnHits, ids } = prepared;
+  const { before, after, fromSquares, toSquares, corners, shooters, fireAt, returnHits, cols, rows, ids } = prepared;
   const t = clamp(progress);
   const attack = animation.attack;
-  const targetX = attack ? (flipped ? 2 - attack.targetSquare.col : attack.targetSquare.col) + 0.5 : 0;
-  const targetY = attack ? (flipped ? attack.targetSquare.row : 3 - attack.targetSquare.row) + 0.5 : 0;
+  const targetX = attack ? (flipped ? cols - 1 - attack.targetSquare.col : attack.targetSquare.col) + 0.5 : 0;
+  const targetY = attack ? (flipped ? attack.targetSquare.row : rows - 1 - attack.targetSquare.row) + 0.5 : 0;
   const travel = attack ? ease((t - 0.62) / 0.3) : ease(t);
   const result: TroopPose[] = [];
   for (const id of ids) {
@@ -114,7 +117,7 @@ export function animatedTroops(animation: BattleAnimation, progress: number, fli
     const newPose = after.get(id);
     const fallback = newPose!;
     const reserveStart = reserveStarts.get(id);
-    const start = oldPose ?? reserveStart ?? { ...fallback, y: (fallback.unit.owner === 1) !== flipped ? 4.3 : -0.3, opacity: 0 };
+    const start = oldPose ?? reserveStart ?? { ...fallback, y: (fallback.unit.owner === 1) !== flipped ? rows + 0.3 : -0.3, opacity: 0 };
     const end = newPose ?? start;
     const killed = !newPose;
     // Attackers caught by return fire keep their figures until the defenders' shot lands.

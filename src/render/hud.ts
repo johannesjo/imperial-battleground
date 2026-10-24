@@ -117,10 +117,11 @@ export function renderInlinePreview(ctx: CanvasRenderingContext2D, preview: Squa
   if (preview.type === 'move') {
     drawBottomLabel(ctx, 'MOVE HERE', '#fff', x, y, cellSize);
   } else if (preview.type === 'attack') {
-    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : 'STANDS'}`;
+    const outcome = `${preview.casualties ?? 0} lost · ${preview.retreatCount ? 'FALL BACK' : preview.corneredCount ? 'CORNERED' : preview.shove ? preview.shove.to ? 'SHOVED' : 'SHAKEN' : 'STANDS'}`;
     // An assault that costs more than it deals says so plainly, in place of the routine "No fallback".
     const losing = losingTrade(preview);
-    const fallback = [preview.retreatCount && `${preview.retreatCount} fall back`, preview.corneredCount && `${preview.corneredCount} cornered`].filter(Boolean).join(' · ');
+    const fallback = [preview.retreatCount && `${preview.retreatCount} fall back`, preview.corneredCount && `${preview.corneredCount} cornered`,
+      preview.shove && (preview.shove.to ? 'shoved' : 'shaken')].filter(Boolean).join(' · ');
     // Once attackers are chosen, the target itself says how to carry the assault out; the main button carries the warning
     // then, unless its label is taken by another one (a reserve order).
     const lines = planned ? [...preview.pools?.length && primaryAction?.ready ? [`TAP TO ${assaultVerb(preview.pools.map(p => p.type))}`] : [], outcome]

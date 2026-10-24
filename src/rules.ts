@@ -1,12 +1,8 @@
 // src/rules.ts
 import type { GameState, Position, Unit, Player } from './types';
-import { GRID_COLS, GRID_ROWS, MAX_UNITS_PER_SQUARE } from './types';
-import { getSquare, getHomeRow } from './game-state';
+import { MAX_UNITS_PER_SQUARE } from './types';
+import { boardRows, getSquare, getHomeRow, inBounds } from './game-state';
 import { isNative } from './combat';
-
-function isInBounds(pos: Position): boolean {
-  return pos.col >= 0 && pos.col < GRID_COLS && pos.row >= 0 && pos.row < GRID_ROWS;
-}
 
 /** Only musketeers can garrison a farmhouse; horses and guns cannot enter or ride through it. */
 export function canEnterTerrain(state: GameState, pos: Position, unit: Unit): boolean {
@@ -51,7 +47,7 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
 function stepMoves(state: GameState, unit: Unit, from: Position): Position[] {
 
   const moves: Position[] = [];
-  const homeRow = getHomeRow(unit.owner);
+  const homeRow = getHomeRow(unit.owner, state);
   const engaged = isEngaged(state, from, unit.owner);
   // Native troops are never pinned: they melt away from an enemy line and slip along it.
   const allowed = (pos: Position) => isNative(unit) || !engaged || !isEngaged(state, pos, unit.owner);
@@ -60,7 +56,7 @@ function stepMoves(state: GameState, unit: Unit, from: Position): Position[] {
     // Artillery: 1 square, home row only
     for (const dir of ORTHOGONAL) {
       const to: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(to) && to.row === homeRow && canFitInSquare(state, to, unit) && allowed(to)) {
+      if (inBounds(state, to) && to.row === homeRow && canFitInSquare(state, to, unit) && allowed(to)) {
         moves.push(to);
       }
     }
@@ -71,7 +67,7 @@ function stepMoves(state: GameState, unit: Unit, from: Position): Position[] {
   if (unit.type === 'infantry' && !forcedMarch(state, unit)) {
     for (const dir of ORTHOGONAL) {
       const to: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(to) && canFitInSquare(state, to, unit) && allowed(to)) {
+      if (inBounds(state, to) && canFitInSquare(state, to, unit) && allowed(to)) {
         moves.push(to);
       }
     }
@@ -82,14 +78,14 @@ function stepMoves(state: GameState, unit: Unit, from: Position): Position[] {
   if (isFast(unit) || forcedMarch(state, unit)) {
     for (const dir of ORTHOGONAL) {
       const step1: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (!isInBounds(step1) || !allowed(step1)) continue;
+      if (!inBounds(state, step1) || !allowed(step1)) continue;
       if (canFitInSquare(state, step1, unit)) moves.push(step1);
       // They may pass through friendly tiles, even full ones, but stop when entering enemy control.
       if (hasEnemyUnits(state, step1, unit.owner) || !canEnterTerrain(state, step1, unit) || isEngaged(state, step1, unit.owner)) continue;
       for (const dir2 of ORTHOGONAL) {
         if (dir2.col === -dir.col && dir2.row === -dir.row) continue; // no backtracking
         const step2: Position = { col: step1.col + dir2.col, row: step1.row + dir2.row };
-        if (isInBounds(step2) && canFitInSquare(state, step2, unit) && allowed(step2) &&
+        if (inBounds(state, step2) && canFitInSquare(state, step2, unit) && allowed(step2) &&
           !moves.some(m => m.col === step2.col && m.row === step2.row)) {
           moves.push(step2);
         }
@@ -128,9 +124,9 @@ export function getValidGroupMoves(state: GameState, units: Unit[], from: Positi
 
 /** Checks whether a player can deploy a unit to the given position */
 export function canDeploy(state: GameState, player: Player, target: Position): boolean {
-  const homeRow = getHomeRow(player);
+  const homeRow = getHomeRow(player, state);
   if (target.row !== homeRow) return false;
-  if (!isInBounds(target)) return false;
+  if (!inBounds(state, target)) return false;
   const sq = getSquare(state, target);
   if (!sq || sq.terrain === 'farmhouse') return false;
   return sq.units.length < MAX_UNITS_PER_SQUARE && sq.units.every(u => u.owner === player);
@@ -150,10 +146,13 @@ function hasEnemyUnits(state: GameState, pos: Position, attackerOwner: Player): 
   return sq.units.some(u => u.owner !== attackerOwner);
 }
 
+/** Field guns reach three tiles along their column: the whole classic board, but not across the Open Field. */
+export const ARTILLERY_RANGE = 3;
+
 /** Whether one unit at `from` can attack `target`: getValidAttacks for that unit alone, without listing every target. */
 export function canAttack(state: GameState, unit: Unit, from: Position, target: Position): boolean {
-  if (!canUnitAttack(unit) || !isInBounds(target) || !hasEnemyUnits(state, target, unit.owner)) return false;
-  return unit.type === 'artillery' ? target.col === from.col && target.row !== from.row
+  if (!canUnitAttack(unit) || !inBounds(state, target) || !hasEnemyUnits(state, target, unit.owner)) return false;
+  return unit.type === 'artillery' ? target.col === from.col && target.row !== from.row && Math.abs(target.row - from.row) <= ARTILLERY_RANGE
     : Math.abs(target.col - from.col) + Math.abs(target.row - from.row) === 1;
 }
 
@@ -178,15 +177,15 @@ export function getValidAttacks(state: GameState, from: Position, unitId?: strin
   if (hasAdjacentAttacker) {
     for (const dir of ORTHOGONAL) {
       const target: Position = { col: from.col + dir.col, row: from.row + dir.row };
-      if (isInBounds(target) && hasEnemyUnits(state, target, owner)) {
+      if (inBounds(state, target) && hasEnemyUnits(state, target, owner)) {
         targets.push(target);
       }
     }
   }
 
   if (hasArtillery) {
-    for (let r = 0; r < GRID_ROWS; r++) {
-      if (r === from.row) continue;
+    for (let r = 0; r < boardRows(state); r++) {
+      if (r === from.row || Math.abs(r - from.row) > ARTILLERY_RANGE) continue;
       const target: Position = { col: from.col, row: r };
       if (hasEnemyUnits(state, target, owner) && !targets.some(t => t.col === target.col && t.row === target.row)) {
         targets.push(target);

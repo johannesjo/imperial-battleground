@@ -1,0 +1,238 @@
+import { describe, expect, test } from 'bun:test';
+import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveSelection, moveUnit, overwatchVolley, standTo, standToRegiments } from '../actions';
+import { computerStep } from '../ai';
+import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
+import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
+import { forecastMove } from '../forecast';
+import { boardCols, boardRows, createInitialState, createUnit, flagSquare, getHomeRow } from '../game-state';
+import { isFairInitialState } from '../online-core';
+import { seeded } from '../random';
+import { canAttack } from '../rules';
+import { openFieldTerrain } from '../terrain';
+import { OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
+import type { GameState, Square, Unit } from '../types';
+
+/** An Open Field battle with Blue to move and the given regiments placed by [col, row]. */
+function field(placements: Array<[number, number, Unit]>, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
+  const state = createInitialState(undefined, true);
+  return { ...state, phase: 'playing', currentPlayer: 1, actionPoints: 2, maxActionPoints: 2, p1Reserve: [], p2Reserve: [],
+    grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
+      units: placements.filter(([col, rr]) => col === c && rr === r).map(([, , u]) => u),
+      terrain: terrain.find(([col, rr]) => col === c && rr === r)?.[2] }))) };
+}
+const at = (state: GameState, col: number, row: number) => state.grid[row]![col]!.units;
+const alert = (unit: Unit): Unit => ({ ...unit, alert: true });
+
+describe('Open Field board', () => {
+  test('deploys both armies along 5-wide home rows, with the flags in the middle', () => {
+    const start = createDeploymentState(SCENARIOS[1]!, true);
+    expect(start.openField).toBe(true);
+    expect([boardCols(start), boardRows(start)]).toEqual([5, 5]);
+    expect(start.p1Reserve).toHaveLength(SCENARIOS[1]!.army.length);
+    expect(start.grid.flat().every(sq => !sq.units.length)).toBe(true);
+    expect([flagSquare(start, 1), flagSquare(start, 2)]).toEqual([{ col: 2, row: 0 }, { col: 2, row: 4 }]);
+    const blue = quickDeployment(start);
+    expect(blue.p1Reserve).toEqual([]);
+    expect(blue.grid.flat().filter(sq => sq.units.length).every(sq => sq.position.row === 0)).toBe(true);
+    const red = quickDeployment(readyDeployment(blue).phase === 'deployment-handoff' ? { ...readyDeployment(blue), phase: 'deployment' } : blue);
+    expect(red.grid.flat().filter(sq => sq.units.some(u => u.owner === 2)).every(sq => sq.position.row === getHomeRow(2, red))).toBe(true);
+  });
+
+  test('ground is mirrored for both armies and keeps farmhouses off the home rows', () => {
+    for (let seed = 1; seed < 40; seed++) {
+      const map = openFieldTerrain(seeded(seed));
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) expect(map[r]![c]).toBe(map[4 - r]![4 - c]!);
+      expect([...map[0]!, ...map[4]!]).not.toContain('farmhouse');
+    }
+  });
+
+  test('field guns reach three tiles, not across the board', () => {
+    const guns = createUnit('artillery', 1, 2);
+    const state = field([[0, 0, guns], [0, 3, createUnit('infantry', 2, 1)], [0, 4, createUnit('infantry', 2, 1)]]);
+    expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 3 })).toBe(true);
+    expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 4 })).toBe(false);
+  });
+
+  test('guns alone cannot hold the field', () => {
+    const state = field([[1, 0, createUnit('infantry', 1, 1)], [3, 4, createUnit('artillery', 2, 3)]]);
+    expect(checkWinCondition(state)).toBe(1);
+    expect(checkWinCondition({ ...state, p2Reserve: [createUnit('cavalry', 2, 1)] })).toBeNull();
+  });
+
+  test('online matches cannot start on the Open Field', () => {
+    expect(isFairInitialState(createDeploymentState(SCENARIOS[0]!, true), 0)).toBe(false);
+  });
+});
+
+describe('Stand to', () => {
+  test('costs an attack order and the musketeers\' activation, and only exists on the Open Field', () => {
+    const musketeers = createUnit('infantry', 1, 3);
+    const state = field([[2, 1, musketeers]]);
+    const after = standTo(state, { col: 2, row: 1 });
+    expect(after.actionPoints).toBe(1);
+    expect(at(after, 2, 1)[0]).toMatchObject({ alert: true, hasMoved: true });
+    expect(standToRegiments(after, { col: 2, row: 1 })).toEqual([]);
+    const classic = { ...state, openField: undefined, grid: createInitialState().grid.map((row, r) => row.map((sq, c) => r === 1 && c === 1 ? { ...sq, units: [musketeers] } : sq)) };
+    expect(standTo(classic, { col: 1, row: 1 })).toBe(classic);
+  });
+
+  test('fires once at the first enemy to move next to it, and the move still happens', () => {
+    const riders = createUnit('cavalry', 1, 3), second = createUnit('cavalry', 1, 2), guard = alert(createUnit('infantry', 2, 3));
+    const state = field([[2, 0, riders], [1, 1, second], [2, 2, guard]]);
+    const moved = moveUnit(state, riders.id, { col: 2, row: 0 }, { col: 2, row: 1 });
+    const volley = overwatchVolley(moved)!;
+    expect(volley.attack).toMatchObject({ overwatch: true, attackerIds: [guard.id], targetSquare: { col: 2, row: 1 }, damagePoints: 3 * OVERWATCH_POWER });
+    expect(at(moved, 2, 1)[0]).toMatchObject({ id: riders.id, level: 2, wounds: 8 });
+    expect(at(moved, 2, 2)[0]!.alert).toBeUndefined();
+    // Spent: the next arrival beside it is not fired at.
+    const next = moveUnit(moved, second.id, { col: 1, row: 1 }, { col: 1, row: 2 });
+    expect(overwatchVolley(next)).toBeUndefined();
+    expect(at(next, 1, 2)[0]!.level).toBe(2);
+  });
+
+  test('two figures lost break the arrivals, driven away from the volley; cover blunts it', () => {
+    const riders = createUnit('cavalry', 1, 3), guard = alert(createUnit('infantry', 2, 5));
+    const broken = moveUnit(field([[2, 0, riders], [2, 2, guard]]), riders.id, { col: 2, row: 0 }, { col: 2, row: 1 });
+    expect(at(broken, 2, 1)).toEqual([]);
+    expect(at(broken, 2, 0)[0]).toMatchObject({ id: riders.id, level: 1, shaken: true });
+    const covered = moveUnit(field([[2, 0, riders], [2, 2, guard]], [[2, 1, 'woods']]), riders.id, { col: 2, row: 0 }, { col: 2, row: 1 });
+    expect(overwatchVolley(covered)!.attack.damagePoints).toBe(5 * (OVERWATCH_POWER - WOODS_COVER));
+    expect(at(covered, 2, 1)[0]).toMatchObject({ level: 2 });
+  });
+
+  test('a volley halts the rest of a selection, and the move forecast warns of it', () => {
+    const a = createUnit('infantry', 1, 2), b = createUnit('infantry', 1, 2), guard = alert(createUnit('infantry', 2, 1));
+    const guarded = field([[1, 1, a], [1, 0, b], [2, 2, guard]]);
+    const halted = moveSelection(guarded, [a.id, b.id], [{ col: 1, row: 1 }, { col: 1, row: 0 }], { col: 1, row: 2 });
+    expect(overwatchVolley(halted)).toBeDefined();
+    expect(at(halted, 1, 0).map(u => u.id)).toEqual([b.id]);
+    expect(forecastMove(guarded, [a.id], { col: 1, row: 1 }, { col: 1, row: 2 })!.notes[0]).toStartWith('Stand to!');
+  });
+
+  test('lapses as its own army\'s next turn begins', () => {
+    const guard = alert(createUnit('infantry', 1, 2));
+    const state = { ...field([[2, 1, guard], [2, 4, createUnit('infantry', 2, 1)]]), currentPlayer: 2 as const };
+    const blueTurn = confirmHandoff(endTurn(state));
+    expect(blueTurn.currentPlayer).toBe(1);
+    expect(at(blueTurn, 2, 1)[0]!.alert).toBeUndefined();
+  });
+});
+
+describe('Open Field displacement', () => {
+  test('broken regiments are driven away from the heaviest attacking tile, so a flank attack pushes them sideways', () => {
+    const flank = createUnit('infantry', 1, 3), front = createUnit('infantry', 1, 1), enemy = createUnit('infantry', 2, 3);
+    const state = field([[1, 2, flank], [2, 1, front], [2, 2, enemy]]);
+    const { state: after, attackResult } = attackSquare(state, [{ col: 1, row: 2 }, { col: 2, row: 1 }], { col: 2, row: 2 });
+    expect(attackResult.retreatMoves).toEqual([{ unitId: enemy.id, to: { col: 3, row: 2 } }]);
+    expect(at(after, 3, 2)[0]).toMatchObject({ id: enemy.id, shaken: true });
+  });
+
+  test('a charge shoves the regiment that holds one tile on, or shakes it with no room', () => {
+    const riders = { ...createUnit('cavalry', 1, 3), hasMoved: true, movedSquares: 1 }, enemy = createUnit('infantry', 2, 5);
+    const state = field([[2, 1, riders], [2, 2, enemy]]);
+    const { state: after, attackResult } = attackSquare(state, [{ col: 2, row: 1 }], { col: 2, row: 2 });
+    expect(attackResult.shove).toEqual({ unitId: enemy.id, to: { col: 2, row: 3 } });
+    expect(at(after, 2, 3)[0]).toMatchObject({ id: enemy.id, level: 4 });
+    expect(at(after, 2, 3)[0]!.shaken).toBeUndefined();
+    expect(attackResult.advanceIds).toEqual([riders.id]);
+    const blocked = field([[2, 1, riders], [2, 2, enemy], ...[0, 1, 2].map(() => [2, 3, createUnit('infantry', 2, 1)] as [number, number, Unit])]);
+    const held = attackSquare(blocked, [{ col: 2, row: 1 }], { col: 2, row: 2 });
+    expect(held.attackResult.shove).toEqual({ unitId: enemy.id });
+    expect(at(held.state, 2, 2)[0]).toMatchObject({ id: enemy.id, shaken: true });
+  });
+
+  test('squares and farmhouse garrisons stand firm against a charge', () => {
+    const riders = { ...createUnit('cavalry', 1, 3), hasMoved: true, movedSquares: 1 };
+    const square = { ...createUnit('infantry', 2, 5), square: true };
+    expect(attackSquare(field([[2, 1, riders], [2, 2, square]]), [{ col: 2, row: 1 }], { col: 2, row: 2 }).attackResult.shove).toBeUndefined();
+  });
+});
+
+describe('Open Field replays', () => {
+  test('a move broken by a volley and a Stand to order record and replay exactly', () => {
+    const riders = createUnit('cavalry', 1, 3), musketeers = createUnit('infantry', 1, 2), guard = alert(createUnit('infantry', 2, 5));
+    const start = field([[2, 0, riders], [0, 1, musketeers], [2, 2, guard], [4, 4, createUnit('infantry', 2, 2)]]);
+    const recording = new BattleRecording();
+    const moved = moveUnit(start, riders.id, { col: 2, row: 0 }, { col: 2, row: 1 });
+    expect(at(moved, 2, 0)[0]!.id).toBe(riders.id); // Broken and driven back where it came from.
+    recording.capture(start, { ...moved, selectedSquare: null });
+    const stood = standTo(moved, { col: 0, row: 1 });
+    recording.capture(moved, stood);
+    const replay = recording.export()!;
+    expect(replay.commands.map(c => c.command.type)).toEqual(['move', 'standTo']);
+    const frames = replayBattle(JSON.parse(JSON.stringify(replay)));
+    expect(stateFingerprint(frames.at(-1)!)).toBe(stateFingerprint(stood));
+  });
+
+  test('classic replays reject regiments standing to', () => {
+    const state = createInitialState();
+    const initial = { ...state, phase: 'playing' as const, p1Reserve: [], p2Reserve: [],
+      grid: state.grid.map((row, r) => row.map((sq, c) => r === 0 && c === 0 ? { ...sq, units: [alert(createUnit('infantry', 1, 2))] }
+        : r === 3 && c === 2 ? { ...sq, units: [createUnit('infantry', 2, 2)] } : sq)) };
+    expect(() => replayBattle({ version: 2, rules: initial.rules ?? 7, initial, commands: [], final: stateFingerprint(initial) })).toThrow();
+  });
+});
+
+describe('Open Field computer', () => {
+  test('the Veteran plays a Border Clash to a result', () => {
+    const random = seeded(3);
+    let state: GameState = { ...createDeploymentState(SCENARIOS[0]!, true) };
+    state = readyDeployment(quickDeployment(state));
+    state = confirmHandoff(readyDeployment(quickDeployment({ ...state, phase: 'deployment' })));
+    for (let steps = 0; steps < 600 && !state.winner && !checkWinCondition(state) && state.turnNumber <= 40; steps++) {
+      const step = computerStep(state, 'veteran', random);
+      state = step ? step.state : confirmHandoff(endTurn(state));
+    }
+    expect(state.winner ?? checkWinCondition(state)).not.toBeNull();
+  });
+});
+
+describe('Open Field fixes', () => {
+  test('a push never lands on the enemy flag: the regiment is cornered or shaken instead', () => {
+    const enemy = createUnit('infantry', 2, 5);
+    const lines = [3, 3, 3].map(level => createUnit('infantry', 1, level));
+    // Attacked from behind, next to Blue's flag at C1: it would be driven onto it.
+    const broken = attackSquare(field([[2, 1, enemy], ...lines.map(u => [2, 2, u] as [number, number, Unit]), [0, 0, createUnit('cavalry', 1, 1)]]),
+      [{ col: 2, row: 2 }], { col: 2, row: 1 });
+    expect(broken.attackResult.cornered).toEqual([enemy.id]);
+    expect(at(broken.state, 2, 0)).toEqual([]);
+    expect(checkWinCondition(broken.state)).toBeNull();
+    const riders = { ...createUnit('cavalry', 1, 3), hasMoved: true, movedSquares: 1 };
+    const shoved = attackSquare(field([[2, 1, enemy], [2, 2, riders], [0, 0, createUnit('infantry', 1, 1)]]), [{ col: 2, row: 2 }], { col: 2, row: 1 });
+    expect(shoved.attackResult.shove).toEqual({ unitId: enemy.id });
+    expect(checkWinCondition(shoved.state)).toBeNull();
+    // A rider broken by a volley beside Red's flag is cornered there, not handed the win.
+    const rider = createUnit('cavalry', 1, 3);
+    const shot = moveUnit(field([[1, 3, rider], [2, 2, alert(createUnit('infantry', 2, 5))], [0, 0, createUnit('infantry', 1, 1)]]),
+      rider.id, { col: 1, row: 3 }, { col: 2, row: 3 });
+    expect(overwatchVolley(shot)!.attack.cornered).toEqual([rider.id]);
+    expect(at(shot, 2, 4)).toEqual([]);
+    expect(checkWinCondition(shot)).toBeNull();
+  });
+
+  test('a volley that decides the battle records and replays', () => {
+    const rider = createUnit('cavalry', 1, 1);
+    const start = field([[1, 1, rider], [0, 0, createUnit('artillery', 1, 2)], [2, 2, alert(createUnit('infantry', 2, 3))]]);
+    const moved = moveUnit(start, rider.id, { col: 1, row: 1 }, { col: 2, row: 1 });
+    expect(checkWinCondition(moved)).toBe(2); // Only guns are left.
+    const decided = { ...moved, phase: 'game-over' as const, winner: 2 as const };
+    const recording = new BattleRecording();
+    recording.capture(start, decided);
+    const replay = recording.export()!;
+    // Riding to C2 or to B3 ends the same way, under the same volley: either replays to this result.
+    expect(replay.commands.map(c => c.command)).toEqual([expect.objectContaining({ type: 'move', ids: [rider.id], from: { col: 1, row: 1 } })]);
+    expect(stateFingerprint(replayBattle(JSON.parse(JSON.stringify(replay))).at(-1)!)).toBe(stateFingerprint(decided));
+  });
+
+  test('regiments broken by a volley in their own turn stay shaken through their next turn', () => {
+    const rider = createUnit('cavalry', 1, 3);
+    const shot = moveUnit(field([[2, 0, rider], [2, 2, alert(createUnit('infantry', 2, 5))]]), rider.id, { col: 2, row: 0 }, { col: 2, row: 1 });
+    expect(at(shot, 2, 0)[0]).toMatchObject({ shaken: true, shakenNext: true });
+    const nextBlueTurn = confirmHandoff(endTurn(confirmHandoff(endTurn(shot))));
+    expect(nextBlueTurn.currentPlayer).toBe(1);
+    expect(at(nextBlueTurn, 2, 0)[0]).toMatchObject({ shaken: true });
+    expect(at(nextBlueTurn, 2, 0)[0]!.shakenNext).toBeUndefined();
+    const after = confirmHandoff(endTurn(confirmHandoff(endTurn(nextBlueTurn))));
+    expect(at(after, 2, 0)[0]!.shaken).toBeUndefined();
+  });
+});

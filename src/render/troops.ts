@@ -1,7 +1,7 @@
 // src/render/troops.ts
 // Regiments on the field and in reserve, their markers and rank badges, and the firing and fall-back previews.
 import type { GameState, Player, Position, SquarePreview, Unit } from '../types';
-import { GRID_COLS, GRID_ROWS, VETERAN_XP } from '../types';
+import { VETERAN_XP } from '../types';
 import { troopFacing } from '../battle-animation';
 import type { TroopPose } from '../battle-animation';
 import { boardToScreen } from '../battlefield-view';
@@ -22,9 +22,9 @@ export function renderReserve(rc: RenderContext, state: GameState, player: Playe
   const { ctx } = rc;
   const top = y < rc.height / 2;
   const depth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
-  const near = top ? -depth : GRID_ROWS;
+  const near = top ? -depth : rc.rows;
   const far = near + depth;
-  const corners = [[0, near], [GRID_COLS, near], [GRID_COLS, far], [0, far]]
+  const corners = [[0, near], [rc.cols, near], [rc.cols, far], [0, far]]
     .map(([x, y]) => boardToScreen(rc, x!, y!));
   ctx.save(); ctx.beginPath();
   corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
@@ -34,7 +34,7 @@ export function renderReserve(rc: RenderContext, state: GameState, player: Playe
   const reserve = sortedReserve(state, player);
   const hidden = state.phase === 'deployment' && state.currentPlayer !== player;
   ctx.fillStyle = '#d2d0b4'; ctx.font = monoFont(9); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.fillText(hidden ? (rc.cellSize * GRID_COLS < 200 ? 'FORMATION HIDDEN' : 'OPPONENT FORMATION HIDDEN') : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3, rc.cellSize * GRID_COLS - 8);
+  ctx.fillText(hidden ? (rc.cellSize * rc.cols < 200 ? 'FORMATION HIDDEN' : 'OPPONENT FORMATION HIDDEN') : reserve.length ? 'RESERVE' : 'RESERVE · EMPTY', rc.width / 2, y + 3, rc.cellSize * rc.cols - 8);
   if (hidden) return;
   const remaining = after ? sortedReserve(after, player) : reserve;
   const destinations = reserveUnitLayout(rc, remaining.length, top);
@@ -119,7 +119,7 @@ export function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: num
       ctx.fillText('1', cx - size * 0.38, cy - size * 0.32);
     }
     ctx.globalAlpha = pose.opacity;
-    const hpY = Math.min(gridTop + cellSize * GRID_ROWS * rc.groundScale - 7, cy + size * 0.43);
+    const hpY = Math.min(gridTop + cellSize * rc.rows * rc.groundScale - 7, cy + size * 0.43);
     drawRankBadge(ctx, unit, cx, cy, size);
     if (unit.level > 0 && unit.wounds) {
       ctx.font = monoFont(8, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -160,7 +160,7 @@ function drawRankBadge(ctx: CanvasRenderingContext2D, unit: Unit, cx: number, cy
 /** Each line begins at a participating regiment, never at an entire selected tile. */
 export function renderFiringPreview(rc: RenderContext, poses: TroopPose[], preview: SquarePreview, target: Position, flipped: boolean): void {
   const { ctx, cellSize } = rc;
-  const to = boardToScreen(rc, (flipped ? 2 - target.col : target.col) + 0.5, (flipped ? target.row : 3 - target.row) + 0.5);
+  const to = boardToScreen(rc, (flipped ? rc.cols - 1 - target.col : target.col) + 0.5, (flipped ? target.row : rc.rows - 1 - target.row) + 0.5);
   ctx.save();
   for (const pool of preview.pools ?? []) {
     const pose = poses.find(p => p.unit.id === pool.unitId);
@@ -191,8 +191,8 @@ export function renderRetreatPreview(rc: RenderContext, poses: TroopPose[], prev
     const from = boardToScreen(rc, pose.x, pose.y);
     const ghost = preview.retreatGhosts?.find(g => g.unit.id === retreat.unitId);
     const slot = ghost ? regimentLayout(ghost.formationSize)[ghost.slotIndex]! : { x: 0.5, y: 0.52, size: 0.46 };
-    const to = boardToScreen(rc, (flipped ? 2 - retreat.to.col : retreat.to.col) + slot.x,
-      (flipped ? retreat.to.row : 3 - retreat.to.row) + slot.y);
+    const to = boardToScreen(rc, (flipped ? rc.cols - 1 - retreat.to.col : retreat.to.col) + slot.x,
+      (flipped ? retreat.to.row : rc.rows - 1 - retreat.to.row) + slot.y);
     ctx.strokeStyle = '#b1eddf'; ctx.fillStyle = '#b1eddf'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.save(); ctx.translate(to.x, to.y); ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
@@ -206,10 +206,25 @@ export function renderRetreatPreview(rc: RenderContext, poses: TroopPose[], prev
     const destination = coordinate(retreat.to);
     if (labeled.has(destination)) continue;
     labeled.add(destination);
-    const label = boardToScreen(rc, (flipped ? 2 - retreat.to.col : retreat.to.col) + 0.5, (flipped ? retreat.to.row : 3 - retreat.to.row) + 0.9);
+    const label = boardToScreen(rc, (flipped ? rc.cols - 1 - retreat.to.col : retreat.to.col) + 0.5, (flipped ? retreat.to.row : rc.rows - 1 - retreat.to.row) + 0.9);
     const text = `FALL BACK ${destination}`, w = ctx.measureText(text).width + 10;
     ctx.fillStyle = '#142b27ed'; ctx.fillRect(label.x - w / 2, label.y - 8, w, 15);
     ctx.fillStyle = '#cbfff1'; ctx.fillText(text, label.x, label.y);
+  }
+  // Open Field: a charge drives the front regiment that holds one tile on.
+  const shove = preview.shove, pose = shove?.to && poses.find(p => p.unit.id === shove.unitId);
+  if (shove?.to && pose) {
+    const from = boardToScreen(rc, pose.x, pose.y);
+    const to = boardToScreen(rc, (flipped ? rc.cols - 1 - shove.to.col : shove.to.col) + 0.5, (flipped ? shove.to.row : rc.rows - 1 - shove.to.row) + 0.52);
+    ctx.strokeStyle = ctx.fillStyle = '#ffd59a'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.save(); ctx.translate(to.x, to.y); ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-10, -6); ctx.lineTo(-10, 6); ctx.closePath(); ctx.fill(); ctx.restore();
+    const label = boardToScreen(rc, (flipped ? rc.cols - 1 - shove.to.col : shove.to.col) + 0.5, (flipped ? shove.to.row : rc.rows - 1 - shove.to.row) + 0.9);
+    ctx.font = monoFont(Math.max(8, Math.min(11, cellSize / 12)), 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const text = `SHOVED ${coordinate(shove.to)}`, w = ctx.measureText(text).width + 10;
+    ctx.fillStyle = '#3d2c14ed'; ctx.fillRect(label.x - w / 2, label.y - 8, w, 15);
+    ctx.fillStyle = '#ffe9c4'; ctx.fillText(text, label.x, label.y);
   }
   ctx.restore();
 }

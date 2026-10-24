@@ -1,6 +1,7 @@
 import { IMPACT_TIME, RETURN_IMPACT, returnVolleyTime, volleyTime } from './art';
 import { returnFireShooters, troopPoses } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
+import { boardCols } from './game-state';
 import type { UnitType } from './types';
 
 type Cue = 'select' | 'cancel' | 'invalid' | 'ready' | 'turn' | 'victory' | 'defeat';
@@ -11,7 +12,8 @@ export interface SoundEvent { kind: Effect; at: number; pan: number; gain: numbe
 export function battleSoundEvents(animation: BattleAnimation, flipped: boolean): SoundEvent[] {
   const events: SoundEvent[] = [], seconds = animation.duration / 1000;
   const before = troopPoses(animation.before, flipped), after = troopPoses(animation.after, flipped);
-  const pan = (x: number) => (x / 3 * 2 - 1) * 0.7;
+  const cols = boardCols(animation.before);
+  const pan = (x: number) => (x / cols * 2 - 1) * 0.7;
   const attack = animation.attack;
   if (attack) {
     const gain = 1 / Math.sqrt(Math.max(1, attack.attackerIds.length));
@@ -28,7 +30,7 @@ export function battleSoundEvents(animation: BattleAnimation, flipped: boolean):
         events.push({ kind: 'reload', at: seconds * 0.74, pan: pan(pose.x), gain: gain * 0.65 });
       }
     });
-    const x = (flipped ? 2 - attack.targetSquare.col : attack.targetSquare.col) + 0.5;
+    const x = (flipped ? cols - 1 - attack.targetSquare.col : attack.targetSquare.col) + 0.5;
     if (attack.attackerIds.some(id => before.get(id)?.unit.type === 'cavalry'))
       events.push({ kind: 'clash', at: seconds * IMPACT_TIME, pan: pan(x), gain: 0.65 });
     if (attack.damagePoints) events.push({ kind: attack.hasArtillery ? 'blast' : 'impact', at: seconds * IMPACT_TIME, pan: pan(x), gain: 1 });
@@ -40,7 +42,7 @@ export function battleSoundEvents(animation: BattleAnimation, flipped: boolean):
         for (let figure = 0; figure < unit.level; figure++)
           events.push({ kind: 'musket', at: seconds * returnVolleyTime(regiment, figure), pan: pan(x), gain: gain / Math.sqrt(unit.level) });
       });
-      events.push({ kind: 'impact', at: seconds * RETURN_IMPACT, pan: pan((flipped ? 2 - struck.col : struck.col) + 0.5), gain: 0.7 });
+      events.push({ kind: 'impact', at: seconds * RETURN_IMPACT, pan: pan((flipped ? cols - 1 - struck.col : struck.col) + 0.5), gain: 0.7 });
     }
   }
   const moving = [...after.values()].filter(p => {

@@ -39,6 +39,9 @@ export interface RenderContext {
   unitScale: number;
   statusBarHeight: number;
   buttonBarHeight: number;
+  /** The board's size: 3 by 4, or 5 by 5 on the Open Field. */
+  cols: number;
+  rows: number;
 }
 
 /** Phones held sideways; matches the landscape layout in index.html. */
@@ -46,7 +49,7 @@ export const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 
 /** Phones in either orientation; matches the phone layout in index.html. */
 export const PHONE_QUERY = `(max-width: 899px), ${LANDSCAPE_PHONE_QUERY}`;
 
-export function createRenderContext(canvas: HTMLCanvasElement, deployment = false): RenderContext {
+export function createRenderContext(canvas: HTMLCanvasElement, deployment = false, cols = GRID_COLS, rows = GRID_ROWS): RenderContext {
   const ctx = canvas.getContext('2d')!;
   const dpr = pixelRatio();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -68,20 +71,20 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const availableWidth = w - (mobile ? 8 : 28);
   // Use extra height on tall phones without shrinking troops on shorter screens.
   const groundScale = mobile ? Math.max(0.56, Math.min(0.84,
-    availableHeight / (GRID_ROWS * Math.max(1, Math.floor(availableWidth / GRID_COLS))))) : GROUND_SCALE;
+    availableHeight / (rows * Math.max(1, Math.floor(availableWidth / cols))))) : GROUND_SCALE;
 
   const cellSize = Math.min(
-    Math.floor(availableWidth / GRID_COLS),
-    Math.max(36, Math.floor(availableHeight / (GRID_ROWS * groundScale)))
+    Math.floor(availableWidth / cols),
+    Math.max(36, Math.floor(availableHeight / (rows * groundScale)))
   );
 
-  const gridWidth = cellSize * GRID_COLS;
-  const totalGridHeight = cellSize * GRID_ROWS * groundScale + reserveHeight * 2;
+  const gridWidth = cellSize * cols;
+  const totalGridHeight = cellSize * rows * groundScale + reserveHeight * 2;
 
   const gridOffsetX = Math.floor((w - gridWidth) / 2);
   const gridOffsetY = statusBarHeight + Math.floor((h - statusBarHeight * 2 - buttonBarHeight - totalGridHeight) / 2);
 
-  return { deployment, mobile, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, unitScale, statusBarHeight, buttonBarHeight };
+  return { deployment, mobile, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, unitScale, statusBarHeight, buttonBarHeight, cols, rows };
 }
 
 export function clamp(value: number, min: number, max: number): number {

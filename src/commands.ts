@@ -1,7 +1,8 @@
-import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack } from './actions';
-import { getSquare } from './game-state';
+import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack, standTo, standToRegiments } from './actions';
+import { boardCols, boardRows, getHomeRow, getReserve, getSquare } from './game-state';
+import { getValidGroupMoves, getValidMoves } from './rules';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, RULES_VERSION } from './types';
+import { DEFAULT_AP, GRID_COLS, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
 import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
@@ -10,6 +11,8 @@ export type BattleCommand =
   | { type: 'deploy'; id: string; to: Position }
   | { type: 'attack'; ids: string[]; target: Position }
   | { type: 'square'; at: Position }
+  /** Open Field only: the regiments `ids` at `at` stand to. */
+  | { type: 'standTo'; at: Position; ids: string[] }
   /** Command Cards only: play the card in hand slot `slot`, on a regiment or a tile if it needs one. */
   | { type: 'card'; slot: number; id?: string; at?: Position }
   | { type: 'endTurn' | 'continue' | 'concede' };
@@ -33,18 +36,25 @@ export function rulesMismatch(rules: unknown, what = 'battle'): string | null {
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const integer = (value: unknown, min: number, max: number): value is number => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
-const position = (value: unknown): value is Position => object(value) && integer(value.col, 0, 2) && integer(value.row, 0, 3);
+/** The board's size: classic, or the Open Field's. */
+type Dimensions = { cols: number; rows: number };
+const CLASSIC: Dimensions = { cols: GRID_COLS, rows: GRID_ROWS };
+const dimensions = (state: GameState): Dimensions => ({ cols: boardCols(state), rows: boardRows(state) });
+const position = (value: unknown, board: Dimensions = CLASSIC): value is Position => object(value)
+  && integer(value.col, 0, board.cols - 1) && integer(value.row, 0, board.rows - 1);
 const ids = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.length <= 36
   && value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 100) && new Set(value).size === value.length;
-function validCommand(value: unknown): value is BattleCommand {
+function validCommand(value: unknown, board: Dimensions): value is BattleCommand {
   if (!object(value)) return false;
+  const at = (v: unknown) => position(v, board);
   switch (value.type) {
-    case 'move': return ids(value.ids) && position(value.from) && position(value.to);
-    case 'deploy': return typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100 && position(value.to);
-    case 'attack': return ids(value.ids) && position(value.target);
-    case 'square': return position(value.at);
+    case 'move': return ids(value.ids) && at(value.from) && at(value.to);
+    case 'deploy': return typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100 && at(value.to);
+    case 'attack': return ids(value.ids) && at(value.target);
+    case 'square': return at(value.at);
+    case 'standTo': return at(value.at) && ids(value.ids);
     case 'card': return integer(value.slot, 0, HAND_SIZE - 1) && (value.id === undefined || (typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100))
-      && (value.at === undefined || position(value.at));
+      && (value.at === undefined || at(value.at));
     case 'endTurn': case 'continue': case 'concede': return true;
     default: return false;
   }
@@ -56,7 +66,8 @@ export function stateFingerprint(state: GameState): string {
     ...(u.experience !== undefined || u.maxLevel !== undefined || u.powerBonus !== undefined
       ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : []),
     // Appended only when set, so fingerprints of earlier battles are unchanged.
-    ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : []), ...(u.square ? ['square'] : [])];
+    ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : []), ...(u.square ? ['square'] : []),
+    ...(u.alert ? ['alert'] : []), ...(u.shakenNext ? ['shaken-next'] : [])];
   // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
@@ -65,7 +76,7 @@ export function stateFingerprint(state: GameState): string {
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
     ...opening, ...canister, ...reserve, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []),
     // Command Cards are appended only when present, so fingerprints of ordinary battles are unchanged.
-    ...(state.cards ? [cardsFingerprint(state.cards)] : []),
+    ...(state.cards ? [cardsFingerprint(state.cards)] : []), ...(state.openField ? ['open-field'] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -81,7 +92,7 @@ export function commandEnvelope(state: GameState, sequence: number, command: Bat
 export function applyBattleCommand(state: GameState, value: unknown, expectedSequence: number): { state: GameState; attackResult?: AttackResult } {
   if (!object(value) || !integer(value.sequence, 0, Number.MAX_SAFE_INTEGER) || value.sequence !== expectedSequence
       || value.player !== state.currentPlayer || value.turn !== state.turnNumber || value.before !== stateFingerprint(state)
-      || !validCommand(value.command)) throw new Error('Invalid, stale, or out-of-turn command');
+      || !validCommand(value.command, dimensions(state))) throw new Error('Invalid, stale, or out-of-turn command');
   const command = value.command;
   if (command.type === 'continue') {
     if (state.phase !== 'handoff') throw new Error('No turn handoff pending');
@@ -107,6 +118,9 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
       break;
     }
     case 'square': next = formSquare(state, command.at); break;
+    case 'standTo':
+      if (standToRegiments(state, command.at, command.ids).length !== command.ids.length) throw new Error('Those regiments cannot stand to');
+      next = standTo(state, command.at, command.ids); break;
     case 'card': next = playCard(state, command.slot, { ...command.id !== undefined ? { id: command.id } : {}, ...command.at ? { at: command.at } : {} }); break;
     case 'endTurn': next = endTurn(state); break;
     case 'concede': next = { ...state, phase: 'game-over', winner: state.currentPlayer === 1 ? 2 : 1 }; break;
@@ -137,11 +151,13 @@ function validOrders(value: Record<string, unknown>): boolean {
 }
 
 function validSnapshot(value: unknown): value is GameState {
+  const board: Dimensions = object(value) && value.openField === true ? { cols: OPEN_FIELD_COLS, rows: OPEN_FIELD_ROWS } : CLASSIC;
   if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
       || (value.holdTurns !== undefined && !integer(value.holdTurns, 1, 100))
-      || (value.cards !== undefined && !validCards(value.cards))
+      || (value.openField !== undefined && value.openField !== true)
+      || (value.cards !== undefined && !validCards(value.cards, board))
       || !validOrders(value) || value.phase !== 'playing' || value.winner !== null
-      || !Array.isArray(value.grid) || value.grid.length !== 4 || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
+      || !Array.isArray(value.grid) || value.grid.length !== board.rows || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
   const seen = new Set<string>();
   const units = (list: unknown, owner?: number): boolean => Array.isArray(list) && list.length <= 36 && list.every(u => {
     if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || seen.has(u.id)
@@ -151,12 +167,14 @@ function validSnapshot(value: unknown): value is GameState {
         || (u.maxLevel !== undefined && !integer(u.maxLevel, Number(u.level), 5))
         || (u.powerBonus !== undefined && !integer(u.powerBonus, 0, Number.MAX_SAFE_INTEGER))
         || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)
-        || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance))
-        || (u.square !== undefined && (typeof u.square !== 'boolean' || u.type !== 'infantry'))) return false;
+        || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance, board))
+        || (u.square !== undefined && (typeof u.square !== 'boolean' || u.type !== 'infantry'))
+        || (u.alert !== undefined && (u.alert !== true || u.type !== 'infantry' || board === CLASSIC))
+        || (u.shakenNext !== undefined && (u.shakenNext !== true || u.shaken !== true || board === CLASSIC))) return false;
     seen.add(u.id); return true;
   });
-  return value.grid.every((row, r) => Array.isArray(row) && row.length === 3 && row.every((sq, c) => object(sq)
-    && position(sq.position) && sq.position.row === r && sq.position.col === c
+  return value.grid.every((row, r) => Array.isArray(row) && row.length === board.cols && row.every((sq, c) => object(sq)
+    && position(sq.position, board) && sq.position.row === r && sq.position.col === c
     && (sq.terrain === undefined || (typeof sq.terrain === 'string' && ['plain', 'woods', 'hill', 'farmhouse'].includes(sq.terrain)))
     && Array.isArray(sq.units) && sq.units.length <= 3 && units(sq.units)
     && new Set(sq.units.map(u => u.owner)).size <= 1
@@ -179,6 +197,38 @@ export function replayBattle(value: unknown): GameState[] {
   for (const [sequence, command] of value.commands.entries()) frames.push(applyBattleCommand(frames.at(-1)!, command, sequence).state);
   if (stateFingerprint(frames.at(-1)!) !== value.final) throw new Error('Replay outcome does not match');
   return frames;
+}
+
+/** Open Field, while enemy musketeers stand to: the one move or deploy that leads from `before` to `after`, if any. */
+function arrivalCommand(before: GameState, after: GameState): BattleCommand | null {
+  if (!before.openField || !before.grid.flat().some(sq => sq.units.some(u => u.alert && u.owner !== before.currentPlayer))) return null;
+  const goal = stateFingerprint(after);
+  const player = before.currentPlayer;
+  // As applyBattleCommand does: a volley may end the battle, and the live board then shows it decided.
+  const reaches = (next: GameState) => {
+    const winner = next.winner ?? checkWinCondition(next);
+    return stateFingerprint(winner ? { ...next, phase: 'game-over', winner } : next) === goal;
+  };
+  for (const sq of before.grid.flat()) {
+    const own = sq.units.filter(u => u.owner === player);
+    for (const unit of own) for (const to of getValidMoves(before, unit, sq.position)) {
+      if (reaches(moveUnit(before, unit.id, sq.position, to))) return { type: 'move', ids: [unit.id], from: sq.position, to };
+    }
+    // Formations: every group of two or more of the tile's regiments, in the tile's order.
+    for (let mask = 1; mask < 1 << own.length; mask++) {
+      const group = own.filter((_, i) => mask & (1 << i));
+      if (group.length < 2) continue;
+      for (const to of getValidGroupMoves(before, group, sq.position)) {
+        const ids = group.map(u => u.id);
+        if (reaches(moveUnits(before, ids, sq.position, to))) return { type: 'move', ids, from: sq.position, to };
+      }
+    }
+  }
+  for (const unit of getReserve(before, player)) for (let col = 0; col < boardCols(before); col++) {
+    const to = { col, row: getHomeRow(player, before) };
+    if (reaches(deployUnit(before, unit.id, to))) return { type: 'deploy', id: unit.id, to };
+  }
+  return null;
 }
 
 /** Record actual play and verify every transition through the same command authority. */
@@ -204,7 +254,11 @@ export class BattleRecording {
       this.fingerprints = [stateFingerprint(before)];
     }
     let command: BattleCommand;
-    if (attack) command = { type: 'attack', ids: attack.attackerIds, target: attack.targetSquare };
+    // Open Field: a move or deploy may set off a Stand to volley, which can kill or drive back the regiments that
+    // moved, so their order is found by trying each one rather than read from where they ended up.
+    const volley = !attack && before.phase === 'playing' && before.currentPlayer === after.currentPlayer && arrivalCommand(before, after);
+    if (volley) command = volley;
+    else if (attack) command = { type: 'attack', ids: attack.attackerIds, target: attack.targetSquare };
     else if (before.phase === 'handoff') command = { type: 'continue' };
     else if (before.currentPlayer !== after.currentPlayer) command = { type: 'endTurn' };
     else if (after.cards?.played && !before.cards?.played) {
@@ -234,8 +288,10 @@ export class BattleRecording {
       else if (after.phase === 'game-over') command = { type: 'concede' };
       else if (after.actionPoints < before.actionPoints) {
         const formed = after.grid.flat().find(sq => sq.units.some(u => u.square && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.square))));
-        if (!formed) throw new Error('Unrecognized battle transition');
-        command = { type: 'square', at: formed.position };
+        const alert = after.grid.flat().find(sq => sq.units.some(u => u.alert && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.alert))));
+        if (formed) command = { type: 'square', at: formed.position };
+        else if (alert) command = { type: 'standTo', at: alert.position, ids: alert.units.filter(u => u.alert && !before.grid.flat().some(old => old.units.some(v => v.id === u.id && v.alert))).map(u => u.id) };
+        else throw new Error('Unrecognized battle transition');
       }
       else throw new Error('Unrecognized battle transition');
     }

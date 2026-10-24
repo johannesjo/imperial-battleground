@@ -31,14 +31,18 @@
     .difficulty-options button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
     .difficulty-options button:last-child { border-radius: 0 4px 4px 0; }
     button:hover { background: #344334; }
-    #command-cards { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px auto 0; padding: 4px 14px; font-size: 13px; border-radius: 4px; }
-    #command-cards .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
-    #command-cards .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
-    #command-cards[aria-pressed="true"] { border-color: #c9b17a; }
-    #command-cards[aria-pressed="true"] .toggle-mark { background: #8a7440; }
-    #command-cards[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
-    #command-cards-note { color: #aeb7a6; font-size: 12px; }
-    #command-cards-note::before { content: '· '; }
+    #battle-variants { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; margin: 6px auto 0; }
+    #battle-variants[hidden] { display: none; }
+    .variant-toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; }
+    .variant-toggle .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
+    .variant-toggle .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
+    .variant-toggle[aria-pressed="true"] { border-color: #c9b17a; }
+    .variant-toggle[aria-pressed="true"] .toggle-mark { background: #8a7440; }
+    .variant-toggle[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
+    .variant-note { color: #aeb7a6; font-size: 12px; }
+    .variant-note::before { content: '· '; }
+    /* Narrow phones: both toggles share one row; the switch shows each one's state. */
+    @media (max-width: 480px) { .variant-note { display: none; } .variant-toggle { padding: 4px 10px; } }
     #card-strip { display: flex; gap: 6px; flex-shrink: 0; }
     #card-strip.waiting { visibility: hidden; }
     /* Each card is a parchment face with its own colour and emblem, so a hand reads at a glance and never looks like a button. */
@@ -151,8 +155,9 @@
       #toggle-commands { margin-left: auto; }
       body:not(.commands-open):not(.primary-action) #command-actions:has(#launch-attack:not([hidden])) #next-ready,
       body:not(.commands-open):not(.primary-action) #command-actions:has(#confirm-move:not([hidden])) #next-ready,
-      body:not(.commands-open) #command-actions:has(#form-square:not([hidden])) #next-ready { display: none; }
-      #form-square .square-hint { display: none; }
+      body:not(.commands-open) #command-actions:has(#form-square:not([hidden])) #next-ready,
+      body:not(.commands-open) #command-actions:has(#stand-to:not([hidden])) #next-ready { display: none; }
+      :is(#form-square, #stand-to) .square-hint { display: none; }
       /* The shorter label keeps Horde's usual row (Next ready, Save & exit, Abandon) on one line on narrow phones. */
       body:not(.commands-open) #command-actions .full-label { display: none; }
       /* Phones carry out a lined-up attack or move with the big button under the thumb, and cancel it beside that. */
@@ -184,6 +189,7 @@
     #confirm-move { background: #a9c68e; color: #18221b; font-weight: bold; }
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
     #form-square { background: #2b3b4a; border-color: #b9d3e6; color: #e4f1fb; font-weight: bold; }
+    #stand-to { background: #3d3324; border-color: #e6c27a; color: #fbefd2; font-weight: bold; }
     button:disabled { opacity: .4; cursor: default; }
     #info-list { padding-left: 18px; font-size: 14px; }
     #info-list li { margin: 9px 0; }
@@ -575,8 +581,8 @@
       #difficulty-label { flex-wrap: nowrap; }
       .difficulty-options button { min-width: 68px; }
       #difficulty-note { flex: 0 1 auto; max-width: 168px; text-align: left; font-size: 11px; line-height: 14px; }
-      #command-cards { margin: 0; }
-      #command-cards-note { display: none; }
+      #battle-variants { margin: 0; }
+      .variant-note { display: none; }
     }
     /* Long dialogs (rules, details, battle log): a fixed heading and footer around a scrolling body, so the way back
        is always in reach. The ranked dialog below shares the footer. */
@@ -918,7 +924,10 @@
     <div id="difficulty-label"><span id="difficulty-title">Opponent</span><div class="difficulty-options" role="radiogroup" aria-labelledby="difficulty-title">
       <button role="radio" data-difficulty="recruit" aria-checked="false" tabindex="-1" data-note="Easy · ignores your replies">Recruit</button><button role="radio" data-difficulty="veteran" aria-checked="true" data-note="Normal · weighs your replies and flanks">Veteran</button><button role="radio" data-difficulty="marshal" aria-checked="false" tabindex="-1" data-note="Hard · plays each order out to turn's end">Marshal</button><button role="radio" data-difficulty="emperor" aria-checked="false" tabindex="-1" data-note="Brutal · plays out your whole reply">Emperor</button>
     </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
-    <button id="command-cards" aria-pressed="false" aria-describedby="command-cards-note"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="command-cards-note">Off · classic battle</span></button>
+    <div id="battle-variants">
+      <button id="open-field" class="variant-toggle" aria-pressed="false" aria-describedby="open-field-note"><span class="toggle-mark" aria-hidden="true"></span>Open Field<span id="open-field-note" class="variant-note">Off · classic 3×4 board</span></button>
+      <button id="command-cards" class="variant-toggle" aria-pressed="false" aria-describedby="command-cards-note"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="command-cards-note" class="variant-note">Off · classic battle</span></button>
+    </div>
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
@@ -951,6 +960,7 @@
       <button id="confirm-move" hidden>Move here</button>
       <button id="launch-attack" hidden>Attack</button>
       <button id="form-square" hidden title="Uses 1 attack order. Cavalry deal 12 less damage per rider; guns deal 10 more damage per gun. Marching off breaks it.">Form square<span class="square-hint"> · cavalry −12 per rider, guns +10 per gun</span></button>
+      <button id="stand-to" hidden title="Open Field. Uses 1 attack order. During the enemy turn these musketeers fire at the first enemy to move or deploy next to them.">Stand to<span class="square-hint"> · fire at the first enemy to come next to them</span></button>
       <button id="cancel-selection" hidden>Cancel</button>
       <button id="online-invite" hidden>Invite link</button>
       <button id="online-leave" hidden>Leave battle</button>
@@ -1006,6 +1016,12 @@
       <p><strong>Previews:</strong> gold firing lines start at participating regiments; their badges show shots × damage per shot. NO SHOT marks selected regiments unable to attack that target. Faded surviving troops mark fallback positions. Target labels show exact damage, figures lost, and fallback counts. Why / details lists each defender’s resulting health in defence order and their fallback tiles.</p>
       <p><strong>Markers:</strong> cyan brackets and pointers mark selected regiments. Gold arrows show your assault; green marks show movement; white chevrons mark the enemy line, a barred arrow ends a ride there, and a Pinned tag means the selected regiment can only move away. Dim regiments with a checkmark are done for this turn. Troops face nearby enemies, aim toward planned targets, and turn along movement routes.</p>
       <p><strong>Sound:</strong> optional battle sounds follow footsteps, hoofbeats, gun carriages, volleys, impacts and signals. Turn them on with Sound in the options menu; muting also stops queued effects. The battle log keeps the last 40 actions.</p>
+    </details>
+    <details class="rules-section">
+      <summary>Open Field</summary>
+      <p><strong>Open Field</strong> (Solo and Pass &amp; Play, never online or ranked): switch it on above the battle choices. Battles are fought on a 5×5 board, with the flags in the middle of each home row. Field guns still reach three tiles, so they can't hit the far home row, and an army left with only guns has lost.</p>
+      <p><strong>Stand to</strong> (1 attack order): musketeers that haven't moved or fired go on alert. During the enemy turn they fire at the first enemy regiments that move or deploy next to their tile: 16 damage per figure, less that tile's cover. Arrivals that lose two figures break and are driven back, shaken through their army's next turn. Each regiment fires once, and the alert ends when its army's next turn begins. Dashed rings show the tiles it covers; the move forecast warns you before you step in.</p>
+      <p><strong>Shoves:</strong> broken regiments are driven straight away from the attacking tile with the most figures, so flank attacks push them sideways, into the board edge or other troops. A cavalry charge with the charge bonus also drives the front regiment that holds back one tile, after it fires back, or shakes it if there is no room. Squares, farmhouse garrisons, Elites and guns stand firm. No regiment is ever pushed onto the enemy flag: with nowhere else to go it is cornered (or, shoved, shaken) instead.</p>
     </details>
     <details class="rules-section">
       <summary>Command Cards</summary>

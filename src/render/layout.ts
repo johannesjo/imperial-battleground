@@ -1,7 +1,6 @@
 // src/render/layout.ts
 // Where things sit on the battle screen: board cells, the bars and buttons, reserve slots, and hit testing for taps.
 import type { GameState, Player, Position } from '../types';
-import { GRID_COLS, GRID_ROWS } from '../types';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
 import { regimentLayout } from '../art';
 import { clamp, primaryAction, type RenderContext } from './context';
@@ -12,9 +11,9 @@ export function gridCellScreen(
   gridTop: number,
   flipped: boolean
 ): { x: number; y: number } {
-  const displayCol = flipped ? GRID_COLS - 1 - pos.col : pos.col;
-  const displayRow = flipped ? GRID_ROWS - 1 - pos.row : pos.row;
-  return boardToScreen(rc, displayCol, GRID_ROWS - 1 - displayRow);
+  const displayCol = flipped ? rc.cols - 1 - pos.col : pos.col;
+  const displayRow = flipped ? rc.rows - 1 - pos.row : pos.row;
+  return boardToScreen(rc, displayCol, rc.rows - 1 - displayRow);
 }
 
 // --- Bars and buttons ---
@@ -22,8 +21,8 @@ export function gridCellScreen(
 /** The bars above and below the battlefield: as wide as the board, but never too narrow for their labels
  *  (landscape phones shrink the board well below the canvas width). */
 export function barSpan(rc: RenderContext, margin: number) {
-  const width = Math.min(rc.width - margin * 2, Math.max(rc.cellSize * GRID_COLS, 320));
-  return { x: Math.max(margin, Math.round(rc.gridOffsetX + (rc.cellSize * GRID_COLS - width) / 2)), width };
+  const width = Math.min(rc.width - margin * 2, Math.max(rc.cellSize * rc.cols, 320));
+  return { x: Math.max(margin, Math.round(rc.gridOffsetX + (rc.cellSize * rc.cols - width) / 2)), width };
 }
 
 export function battleButtons(rc: RenderContext) {
@@ -38,7 +37,7 @@ export function battleButtons(rc: RenderContext) {
 /** The strip above the battlefield: the top status bar and the enemy's reserve. */
 export function upperStrip(rc: RenderContext) {
   const x = Math.max(8, rc.gridOffsetX);
-  return { x, y: 0, width: Math.min(rc.width - 16, rc.cellSize * GRID_COLS), height: rc.gridOffsetY + rc.reserveHeight };
+  return { x, y: 0, width: Math.min(rc.width - 16, rc.cellSize * rc.cols), height: rc.gridOffsetY + rc.reserveHeight };
 }
 
 // --- Reserve slots and hit testing ---
@@ -57,8 +56,8 @@ export function reserveUnitLayout(rc: RenderContext, count: number, top: boolean
   return Array.from({ length: count }, (_, index) => {
     const row = Math.floor(index / columns), column = index % columns;
     const rowCount = Math.min(columns, count - row * columns);
-    const bx = GRID_COLS / 2 + (column - (rowCount - 1) / 2) * spacing;
-    const by = (top ? -depth : GRID_ROWS) + (12 + (row + 0.5) * cellHeight) / (rc.cellSize * rc.groundScale);
+    const bx = rc.cols / 2 + (column - (rowCount - 1) / 2) * spacing;
+    const by = (top ? -depth : rc.rows) + (12 + (row + 0.5) * cellHeight) / (rc.cellSize * rc.groundScale);
     const center = boardToScreen(rc, bx, by);
     return { index, ...center, size, left: bx - spacing / 2, right: bx + spacing / 2,
       upper: by - cellHeight / (2 * rc.cellSize * rc.groundScale), lower: by + cellHeight / (2 * rc.cellSize * rc.groundScale) };
@@ -86,8 +85,8 @@ export function screenToGrid(
 
   const ground = screenToBoard(rc, screenX, screenY);
   const depth = reserveHeight / (cellSize * rc.groundScale);
-  if (ground.x >= 0 && ground.x < GRID_COLS &&
-      ((ground.y >= -depth && ground.y < 0) || (ground.y >= GRID_ROWS && ground.y < GRID_ROWS + depth))) {
+  if (ground.x >= 0 && ground.x < rc.cols &&
+      ((ground.y >= -depth && ground.y < 0) || (ground.y >= rc.rows && ground.y < rc.rows + depth))) {
     const top = ground.y < 0;
     const player: Player = top ? (flipped ? 1 : 2) : (flipped ? 2 : 1);
     const count = reserveCounts ? (player === 1 ? reserveCounts.p1 : reserveCounts.p2) : 0;
@@ -95,17 +94,17 @@ export function screenToGrid(
     return { type: 'reserve', player, unitIndex: slot?.index ?? -1 };
   }
 
-  if (ground.x >= 0 && ground.x < GRID_COLS && ground.y >= 0 && ground.y < GRID_ROWS) {
+  if (ground.x >= 0 && ground.x < rc.cols && ground.y >= 0 && ground.y < rc.rows) {
     const displayCol = Math.floor(ground.x);
     const displayRow = Math.floor(ground.y);
-    const col = flipped ? GRID_COLS - 1 - displayCol : displayCol;
-    const row = flipped ? displayRow : GRID_ROWS - 1 - displayRow;
+    const col = flipped ? rc.cols - 1 - displayCol : displayCol;
+    const row = flipped ? displayRow : rc.rows - 1 - displayRow;
     const units = state?.grid[row]?.[col]?.units ?? [];
     const layout = regimentLayout(units.length);
     // On a valid destination the bottom strip holds the MOVE HERE label (sized as in drawBottomLabel),
     // so a tap there counts as open ground even where it overlaps a regiment.
     if (moveSquares.some(m => m.col === col && m.row === row)) {
-      const labelCell = cellSize * (0.9 + 0.1 * (displayRow + 0.5) / GRID_ROWS);
+      const labelCell = cellSize * (0.9 + 0.1 * (displayRow + 0.5) / rc.rows);
       const labelTop = boardToScreen(rc, displayCol + 0.5, displayRow + 1).y - clamp(labelCell * 0.14, 12, 16) - 6;
       if (screenY >= labelTop) return { type: 'grid', pos: { col, row }, unitIndex: -1 };
     }
