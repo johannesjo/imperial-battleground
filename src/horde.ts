@@ -1,8 +1,8 @@
 import { createDeploymentState } from './deployment';
-import { CLASSIC_TERRAIN, frontierTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
+import { CLASSIC_TERRAIN, frontierTerrain, openFieldTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
-import { ARTILLERY_POWER, CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
+import { ARTILLERY_POWER, CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
 import { withCards } from './cards';
 import type { HordeStats } from './horde-stats';
@@ -27,6 +27,8 @@ export interface HordeRun {
   readonly glory?: number;
   /** Deal Command Cards in this run's battles (ordinary runs only). */
   readonly cards?: boolean;
+  /** Fight every battle on the Open Field: 5×5 ground, Stand to and charge shoves (ordinary runs only). */
+  readonly openField?: boolean;
   /** Waves fought again: a retry after defeat, or a battle resumed after it had begun. */
   readonly retries?: number;
 }
@@ -198,7 +200,7 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
 
 /** A dug-in army fights from woods across its whole home row; the rest of the field is unchanged. */
 export const dugInTerrain = (terrain: TerrainMap): TerrainMap =>
-  terrain.map((row, r) => r === GRID_ROWS - 1 ? row.map(() => 'woods' as const) : row);
+  terrain.map((row, r) => r === terrain.length - 1 ? row.map(() => 'woods' as const) : row);
 
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
 export interface HordePlan {
@@ -301,17 +303,21 @@ export function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): 
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }
 
-export function startHorde(random?: () => number, options: { commander?: HordeCommanderId; seed?: number; glory?: number; cards?: boolean } = {}): HordeRun {
+/** A run's ground: the Open Field's 5×5, always symmetric, or the classic 3×4. */
+const hordeGround = (run: Pick<HordeRun, 'openField'>, symmetric: boolean, random: () => number): TerrainMap =>
+  run.openField ? openFieldTerrain(random) : randomTerrain({ symmetric }, random);
+
+export function startHorde(random?: () => number, options: { commander?: HordeCommanderId; seed?: number; glory?: number; cards?: boolean; openField?: boolean } = {}): HordeRun {
   const { commander, seed } = options;
   const level = Math.max(0, Math.min(MAX_GLORY, Math.floor(options.glory ?? 0)));
   const draw = random ?? hordeRandom({ seed, wave: 1 }, 'start');
   const general = commander && HORDE_COMMANDERS[commander];
   const run: HordeRun = { wave: 1, army: [], ...commander ? { commander } : {}, ...seed !== undefined ? { seed } : {},
-    ...level ? { glory: level } : {}, ...options.cards ? { cards: true } : {},
+    ...level ? { glory: level } : {}, ...options.cards ? { cards: true } : {}, ...options.openField ? { openField: true } : {},
     buffs: { power: { infantry: 0, cavalry: 0, artillery: 0, ...general?.power }, figures: 0,
       ...general?.canister ? { canister: true } : {}, ...general?.army.some(unit => unit.guard) ? { guard: true } : {} },
     // The opening battle is not chosen, so its ground is at least fair.
-    plan: { army: 'line', terrain: randomTerrain({ symmetric: true }, draw) } };
+    plan: { army: 'line', terrain: hordeGround(options, true, draw) } };
   const marshals = commander ? { marshals: shuffled(Object.keys(HORDE_MARSHALS) as HordeMarshalId[], draw).slice(0, MARSHAL_WAVES.length) } : {};
   const army = (general?.army ?? SCENARIOS[0]!.army).map(({ type, level, ...rank }: HordeCommander['army'][number]) => {
     const unit = recruit(run, type, level);
@@ -331,7 +337,7 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
   const march = (forced: boolean) => (forced || hard) && run.wave > 2 && forcedMarchRegiments(run.wave) ? { forced: true } : {};
   // The ground is drawn the same way for every army, so a dug-in army never shifts later draws.
   const ground = (army: HordeArmyId) => {
-    const terrain = randomTerrain({ symmetric: false }, random);
+    const terrain = hordeGround(run, false, random);
     return HORDE_ARMIES[army].dugIn ? dugInTerrain(terrain) : HORDE_ARMIES[army].frontier ? frontierTerrain(terrain) : terrain;
   };
   return [
@@ -347,14 +353,14 @@ export function chooseHordeRoute(run: HordeRun, plan: HordePlan): HordeRun {
 
 /** Both armies enter deployment in reserve; the caller commits the computer formation. */
 export function createHordeBattle(run: HordeRun): GameState {
-  const plan = run.plan ?? { army: 'line', terrain: CLASSIC_TERRAIN };
+  const plan = run.plan ?? { army: 'line', terrain: run.openField ? openFieldTerrain() : CLASSIC_TERRAIN };
   const enemy = HORDE_ARMIES[plan.army], types = enemy.pattern;
   // A third of the enemy regiments gain a figure each wave, instead of the whole army every third wave.
   const level = (i: number) => Math.min(5, 2 + Math.floor((run.wave - 1 + i % 3) / 3) + (glory(run, 4) ? 1 : 0));
   const size = hordeEnemyRegiments(run, plan);
   const state = withTerrain(createDeploymentState({ name: `Horde ${hordeWaveName(run.wave).toLowerCase()}`,
     description: isFinalWave(run) ? 'Break the enemy\'s last and strongest army.' : 'Capture the enemy flag or destroy its army.',
-    army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }),
+    army: Array.from({ length: size }, (_, i) => ({ type: types[i % types.length]!, level: level(i) })) }, run.openField),
   enemy.dugIn ? dugInTerrain(plan.terrain) : plan.terrain);
   const orders = run.buffs.orders ?? 0, first = DEFAULT_AP + orders + (run.buffs.barrage ? OPENING_BARRAGE_ORDERS : 0);
   const marshal = hordeMarshal(run)?.id;
@@ -497,7 +503,7 @@ export function hordeArmySummary(run: HordeRun): { army: string; upgrades: strin
     ...buffs.figures ? [`+${buffs.figures} figure${buffs.figures === 1 ? '' : 's'}`] : [],
     ...buffs.orders ? [`+${buffs.orders} order${buffs.orders === 1 ? '' : 's'}`] : [],
     ...buffs.barrage ? ['Barrage'] : [], ...buffs.canister ? ['Canister'] : [],
-    ...run.glory ? [`Glory ${run.glory}`] : [], ...run.cards ? ['Command Cards'] : [],
+    ...run.glory ? [`Glory ${run.glory}`] : [], ...run.cards ? ['Command Cards'] : [], ...run.openField ? ['Open Field'] : [],
   ];
   return { army: `${run.army.length} regiments, ${figures} figures: ${[...types, ...ranks].join(' · ')}`, upgrades: upgrades.join(' · ') };
 }

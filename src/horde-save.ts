@@ -3,6 +3,7 @@ import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
 import { DIFFICULTIES } from './settings';
 import { validStats } from './horde-stats';
+import { GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS } from './types';
 
 /** A checkpoint contains the wave's opening army, never a partially played battle. */
 export interface HordeSave {
@@ -36,16 +37,18 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
       || !number(run.seed, 0, 0xffffffff) || (run.lost !== undefined && !number(run.lost, 0, 500))
       || !Array.isArray(run.marshals) || run.marshals.length !== 2 || !run.marshals.every(id => member(id, HORDE_MARSHALS))
       || (run.glory !== undefined && !number(run.glory, 0, MAX_GLORY)) || (run.cards !== undefined && typeof run.cards !== 'boolean')
+      || (run.openField !== undefined && typeof run.openField !== 'boolean')
       || (run.retries !== undefined && !number(run.retries, 0, 1000))
-      // Daily runs are the same for everyone: no glory modifiers and no Command Cards.
-      || (daily && (!!run.glory || !!run.cards))) return false;
+      // Daily runs are the same for everyone: no glory modifiers, no Command Cards and the classic field.
+      || (daily && (!!run.glory || !!run.cards || !!run.openField))) return false;
+  const [rows, cols] = run.openField ? [OPEN_FIELD_ROWS, OPEN_FIELD_COLS] : [GRID_ROWS, GRID_COLS];
   const buffs = run.buffs, plan = run.plan;
   if (!object(buffs) || !object(buffs.power) || !['infantry', 'cavalry', 'artillery'].every(t => number((buffs.power as Record<string, unknown>)[t], 0, 100))
       || !number(buffs.figures, 0, 3) || (buffs.orders !== undefined && !number(buffs.orders, 0, 2))
       || !['guard', 'barrage', 'canister'].every(k => buffs[k] === undefined || typeof buffs[k] === 'boolean')
       || !object(plan) || !member(plan.army, HORDE_ARMIES) || (plan.forced !== undefined && typeof plan.forced !== 'boolean')
       || (plan.objective !== undefined && plan.objective !== 'hold')
-      || !Array.isArray(plan.terrain) || plan.terrain.length !== 4 || !plan.terrain.every(row => Array.isArray(row) && row.length === 3
+      || !Array.isArray(plan.terrain) || plan.terrain.length !== rows || !plan.terrain.every(row => Array.isArray(row) && row.length === cols
         && row.every(t => ['plain', 'woods', 'hill', 'farmhouse'].includes(t)))) return false;
   return validArmy(run.army);
 }
