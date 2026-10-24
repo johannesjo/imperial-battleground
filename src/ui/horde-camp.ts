@@ -13,7 +13,8 @@ import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRec
 import { battleReport, battleHighlights } from '../battle-summary';
 import { enemyArt, upgradeArt } from '../card-art';
 import { activeAnimation, bestBlueAssault, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
-import { opponent, setOpponent, setPlayMode, settings } from './menus';
+import { introduceOpenField, opponent, setOpponent, setPlayMode, settings } from './menus';
+import { coordinate } from '../feedback';
 import { leaveOnline } from './online-play';
 import { campaign, dropCampaign, leaveCampaign } from './campaign-map';
 import { draw } from './view';
@@ -221,6 +222,14 @@ function syncHordeOptions() {
   toggle.setAttribute('aria-pressed', String(settings.commandCards));
   document.getElementById('horde-command-cards-note')!.textContent = settings.commandCards ? 'On · 3 a turn, play 1' : 'Off';
   toggle.onclick = () => { if (hordeCamp.dataset.screen !== 'commander') return; settings.commandCards = !settings.commandCards; saveSettings(settings); syncHordeOptions(); };
+  const field = document.getElementById('horde-open-field')!;
+  field.setAttribute('aria-pressed', String(settings.openField));
+  document.getElementById('horde-open-field-note')!.textContent = settings.openField ? 'On · 5×5, Stand to' : 'Off · 3×4';
+  field.onclick = () => {
+    if (hordeCamp.dataset.screen !== 'commander') return;
+    settings.openField = !settings.openField; saveSettings(settings); syncHordeOptions();
+    if (settings.openField) introduceOpenField();
+  };
 }
 function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   hordeCamp.close();
@@ -229,7 +238,7 @@ function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   setOpponent(dailyDay ? 'veteran' : settings.difficulty);
   const glory = dailyDay ? 0 : Math.min(records.glory, unlockedGlory(records, settings.difficulty));
   horde = startHorde(undefined, { commander, seed: seed ?? Math.floor(Math.random() * 0x100000000),
-    ...!dailyDay ? { glory, cards: settings.commandCards } : {} });
+    ...!dailyDay ? { glory, cards: settings.commandCards, openField: settings.openField } : {} });
   campReport = []; campSummary = '';
   boardRun = !!dailyDay && dailyCounts(dailyDay);
   if (boardRun) beginDailyRecord(dailyDay!, commander);
@@ -349,6 +358,7 @@ export function terrainSketch(plan: { terrain: TerrainMap }): HTMLElement {
   const sketch = document.createElement('div');
   sketch.className = 'route-map';
   sketch.setAttribute('aria-hidden', 'true');
+  sketch.style.gridTemplateColumns = `repeat(${plan.terrain[0]?.length ?? 3}, 1fr)`;
   for (const row of [...plan.terrain].reverse()) for (const terrain of row) {
     const cell = document.createElement('i');
     cell.className = terrain;
@@ -361,7 +371,7 @@ export function terrainSummary(plan: { terrain: TerrainMap }): string {
   const woods = count('woods'), hills = count('hill'), farmhouses = count('farmhouse');
   const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`,
     farmhouses && `${farmhouses} farmhouse${farmhouses === 1 ? '' : 's'}`].filter(Boolean);
-  return parts.length ? parts.join(', ') : 'Open field';
+  return parts.length ? parts.join(', ') : 'All plain';
 }
 function showHordeRoutes() {
   if (!horde) return;
@@ -405,7 +415,7 @@ function showHordeRoutes() {
       : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);
     fact('You gain', isFinalWave(run) ? 'Victory: the run is won' : hordeSpoils(run, plan).join('\n'));
     // The usual objective is in the marching orders above; only a held line is spelled out.
-    if (plan.objective === 'hold') fact('Objective', `Hold B1 for ${HORDE_HOLD_TURNS} enemy turns, or win as usual`, 'hold');
+    if (plan.objective === 'hold') fact('Objective', `Hold ${coordinate({ col: Math.floor(plan.terrain[0]!.length / 2), row: 0 })} for ${HORDE_HOLD_TURNS} enemy turns, or win as usual`, 'hold');
     fact('Ground', terrainSummary(plan));
     button.append(visuals, title, description, facts);
     button.onclick = () => {

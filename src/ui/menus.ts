@@ -79,8 +79,31 @@ export function syncMenus(): boolean {
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
   // Command Cards and the Open Field are local variants: online and ranked battles stay classic.
   document.getElementById('battle-variants')!.hidden = onlineMode;
+  syncVariants();
   syncDifficulty();
   return choosingMode;
+}
+
+/** The Command Cards and Open Field toggles; Horde runs set the same settings from their commander screen. */
+function syncVariants() {
+  const sync = (id: string, on: boolean, note: string) => {
+    document.getElementById(id)!.setAttribute('aria-pressed', String(on));
+    const element = document.getElementById(`${id}-note`)!;
+    if (element.textContent !== note) element.textContent = note;
+  };
+  sync('command-cards', settings.commandCards, settings.commandCards ? 'On · hold 3, play 1 a turn' : 'Off · classic battle');
+  sync('open-field', settings.openField, settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board');
+}
+
+/** The first time the Open Field is switched on, say what the wider field changes; How to play keeps the full rules. */
+export function introduceOpenField() {
+  if (seen(OPEN_FIELD_INTRO_KEY)) return;
+  remember(OPEN_FIELD_INTRO_KEY);
+  const intro = document.getElementById('open-field-intro') as HTMLDialogElement;
+  intro.showModal();
+  // Open at the top so short landscape phones show the heading first, as the tutorial's closing dialog does.
+  document.getElementById('close-open-field-intro')!.focus({ preventScroll: true });
+  intro.scrollTop = 0;
 }
 
 /** The Resume card shows while a Solo or Pass & Play battle is saved on this device. */
@@ -188,31 +211,13 @@ export function setupMenus() {
     battleHaptics.buzz('hit');
   };
   syncHaptics();
-  const syncCards = () => {
-    cardsButton.setAttribute('aria-pressed', String(settings.commandCards));
-    document.getElementById('command-cards-note')!.textContent = settings.commandCards ? 'On · hold 3, play 1 a turn' : 'Off · classic battle';
+  cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncVariants(); };
+  document.getElementById('close-open-field-intro')!.onclick = () => (document.getElementById('open-field-intro') as HTMLDialogElement).close();
+  document.getElementById('open-field')!.onclick = () => {
+    settings.openField = !settings.openField; saveSettings(settings); syncVariants();
+    if (settings.openField) introduceOpenField();
   };
-  cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncCards(); };
-  syncCards();
-  const openFieldButton = document.getElementById('open-field') as HTMLButtonElement;
-  const syncOpenField = () => {
-    openFieldButton.setAttribute('aria-pressed', String(settings.openField));
-    document.getElementById('open-field-note')!.textContent = settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board';
-  };
-  const openFieldIntro = document.getElementById('open-field-intro') as HTMLDialogElement;
-  document.getElementById('close-open-field-intro')!.onclick = () => openFieldIntro.close();
-  openFieldButton.onclick = () => {
-    settings.openField = !settings.openField; saveSettings(settings); syncOpenField();
-    // The first time it is switched on, say what the wider field changes; How to play keeps the full rules.
-    if (settings.openField && !seen(OPEN_FIELD_INTRO_KEY)) {
-      remember(OPEN_FIELD_INTRO_KEY);
-      openFieldIntro.showModal();
-      // Open at the top so short landscape phones show the heading first, as the tutorial's closing dialog does.
-      document.getElementById('close-open-field-intro')!.focus({ preventScroll: true });
-      openFieldIntro.scrollTop = 0;
-    }
-  };
-  syncOpenField();
+  syncVariants();
   settingToggle('quick-battles', 'quickBattles', 'Quick battles');
   settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
   difficultyButtons.forEach((button, index) => {
