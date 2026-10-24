@@ -17,9 +17,9 @@ const shown = (element: HTMLElement) => !element.hidden && element.offsetParent 
 
 /** Closes the topmost dialog the way its own way-back button would; returns whether one was open. */
 function closeDialog(): boolean {
-  // Privacy opens over How to play and Ranked, so it goes first; the others never stack.
-  const open = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')]
-    .sort((a, b) => Number(b.id === 'privacy') - Number(a.id === 'privacy'))[0];
+  // Privacy opens over How to play and Ranked, and the Open Field briefing over the Horde camp, so they go first.
+  const over = (dialog: HTMLDialogElement) => Number(dialog.id === 'privacy' || dialog.id === 'open-field-intro');
+  const open = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].sort((a, b) => over(b) - over(a))[0];
   if (!open) return false;
   // The camp and the campaign map refuse a plain close: back leaves them as their Save & exit or Main menu does.
   if (open.id === 'horde-camp') (shown(button('horde-camp-pause')) ? button('horde-camp-pause') : button('horde-leave')).click();
