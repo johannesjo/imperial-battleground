@@ -81,6 +81,9 @@ too well, games felt slow, and everything was too small on a phone.
 - **Clearer Stand to:** phones show a second line on the Form square and Stand to buttons ("vs cavalry",
   "ambush"), and selecting musketeers that could stand to explains the order until it has been given three times on
   the device. Rules text and the after-order note call it an ambush.
+- **Teaching it:** the first time Open Field is switched on, a short briefing lists what changes (5×5 field, Stand to,
+  shoves, long guns). The tutorial's first two drills now point out return fire (it hits the volley, not the guns two
+  tiles off), and the closing recap lists it and the guns-alone rule.
 - **Bigger on phones:** portrait phones let a width-bound board stand up to square tiles (`MAX_PHONE_GROUND_SCALE`)
   and draw troops up to 1.45× on narrow tiles (`NARROW_TILE`), so the Open Field's regiments are about a quarter
   larger. Landscape is unchanged.

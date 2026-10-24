@@ -12,6 +12,15 @@ import { resumeBattle, state } from '../battle-controller';
 import { battleSaveSummary } from '../battle-save';
 import { canvas, draw, rc } from './view';
 
+/** Set once the Open Field briefing has been shown on this device. */
+const OPEN_FIELD_INTRO_KEY = 'open-field-intro';
+function seen(key: string): boolean {
+  try { return localStorage.getItem(key) === '1'; } catch { return true; }
+}
+function remember(key: string): void {
+  try { localStorage.setItem(key, '1'); } catch { /* shown again next session */ }
+}
+
 /** Who commands the armies: the computer, two players at one screen, or an online opponent. */
 export type PlayMode = 'solo' | 'local' | 'online' | 'ranked';
 export let solo = true;
@@ -190,7 +199,19 @@ export function setupMenus() {
     openFieldButton.setAttribute('aria-pressed', String(settings.openField));
     document.getElementById('open-field-note')!.textContent = settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board';
   };
-  openFieldButton.onclick = () => { settings.openField = !settings.openField; saveSettings(settings); syncOpenField(); };
+  const openFieldIntro = document.getElementById('open-field-intro') as HTMLDialogElement;
+  document.getElementById('close-open-field-intro')!.onclick = () => openFieldIntro.close();
+  openFieldButton.onclick = () => {
+    settings.openField = !settings.openField; saveSettings(settings); syncOpenField();
+    // The first time it is switched on, say what the wider field changes; How to play keeps the full rules.
+    if (settings.openField && !seen(OPEN_FIELD_INTRO_KEY)) {
+      remember(OPEN_FIELD_INTRO_KEY);
+      openFieldIntro.showModal();
+      // Open at the top so short landscape phones show the heading first, as the tutorial's closing dialog does.
+      document.getElementById('close-open-field-intro')!.focus({ preventScroll: true });
+      openFieldIntro.scrollTop = 0;
+    }
+  };
   syncOpenField();
   settingToggle('quick-battles', 'quickBattles', 'Quick battles');
   settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');

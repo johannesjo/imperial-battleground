@@ -134,7 +134,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   {
     title: 'First volley',
     tip: 'Welcome! You lead Blue. Musketeers fire next door. No dice: what you see is what you get.',
-    success: 'Great shot! 48 damage: one redcoat down, another wounded.',
+    success: 'Great shot! 48 damage. Red held its tile, so it fired back.',
     setup: () => drillField([['infantry', 1, 3, 'B2'], ['infantry', 2, 2, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasMelee),
     guide: view => assaultSteps(view, B3, blue(view.state, 'infantry'), 'See the label on B3? That is exactly what will happen. '),
@@ -154,7 +154,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   {
     title: 'Big guns',
     tip: 'Guns fire up their column, right over anything in the way, and hit hardest two tiles out.',
-    success: 'Boom! 40 damage, and the enemy falls back, shaken.',
+    success: 'Boom! 40 damage and they fall back. Two tiles off, nobody fires back.',
     setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 1, 2, 'A1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasArtillery && a.targetSquare.row === 2),
     guide: view => assaultSteps(view, B3, blue(view.state, 'artillery'), 'Two tiles out is the sweet spot: 20 damage per gun. '),
