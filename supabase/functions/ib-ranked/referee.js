@@ -44,7 +44,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 7;
+var RULES_VERSION = 8;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -63,7 +63,8 @@ var ELITE_FIGURE_HP = 20;
 var ARTILLERY_POWER = {
   1: 12,
   2: 20,
-  3: 6
+  3: 6,
+  4: 6
 };
 var BONUS_VALUES = {
   "combined-arms-2": 6,
@@ -375,7 +376,7 @@ function hasEnemyUnits(state, pos, attackerOwner) {
     return false;
   return sq.units.some((u) => u.owner !== attackerOwner);
 }
-var ARTILLERY_RANGE = 3;
+var ARTILLERY_RANGE = 4;
 function canAttack(state, unit, from, target) {
   if (!canUnitAttack(unit) || !inBounds(state, target) || !hasEnemyUnits(state, target, unit.owner))
     return false;
@@ -630,7 +631,7 @@ function overwatch(state, ids, at) {
   const squares = shooters.map((s) => s.from).filter((p, i, all) => all.findIndex((q) => same(p, q)) === i);
   let next = { ...state, grid: mapGrid(state, (sq, c, r) => {
     if (squares.some((p) => p.col === c && p.row === r))
-      return { ...sq, units: sq.units.map((u) => shooterIds.includes(u.id) ? (({ alert: _, ...rest }) => rest)(u) : u) };
+      return { ...sq, units: sq.units.map((u) => shooterIds.includes(u.id) ? { ...(({ alert: _, ...rest }) => rest)(u), volleyed: true } : u) };
     if (r !== at.row || c !== at.col)
       return sq;
     return { ...sq, units: sq.units.flatMap((u) => {
@@ -729,7 +730,12 @@ var same = (a, b) => a.col === b.col && a.row === b.row;
 function resetPlayerUnits(state, player) {
   const grid = mapGrid(state, (sq) => ({
     ...sq,
-    units: sq.units.map((u) => u.owner === player ? { ...(({ alert: _, ...rest }) => rest)(withoutAdvance(u)), hasMoved: false, hasAttacked: false, movedSquares: 0 } : u)
+    units: sq.units.map((u) => {
+      if (u.owner !== player)
+        return u;
+      const ready = !u.volleyed;
+      return { ...(({ alert: _, ...rest }) => rest)(withoutAdvance(u)), hasMoved: !ready, hasAttacked: !ready, movedSquares: 0 };
+    })
   }));
   return { ...state, grid };
 }
@@ -737,14 +743,15 @@ function ordersPerTurn(state, player, turn = state.turnNumber) {
   return DEFAULT_AP + (state.extraOrders?.[player] ?? 0) + (turn <= OPENING_TURNS ? state.openingOrders?.[player] ?? 0 : 0) + (state.reserveOrders?.[player] ?? 0);
 }
 function recoverPlayerUnits(state, player) {
-  if (!state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === player && (u.shaken || u.advance)))))
+  const recovers = (u) => u.owner === player && (u.shaken || u.advance || u.volleyed);
+  if (!state.grid.some((row) => row.some((sq) => sq.units.some(recovers))))
     return state;
   const grid = mapGrid(state, (sq) => ({
     ...sq,
     units: sq.units.map((u) => {
-      if (u.owner !== player || !u.shaken && !u.advance)
+      if (!recovers(u))
         return u;
-      const { shaken: _, shakenNext, ...rest } = withoutAdvance(u);
+      const { shaken: _, shakenNext, volleyed: __, ...rest } = withoutAdvance(u);
       return shakenNext ? { ...rest, shaken: true } : rest;
     })
   }));
@@ -1036,14 +1043,10 @@ function checkWinCondition(state) {
     if (getSquare(state, flagSquare(state, player === 1 ? 2 : 1))?.units.some((u) => u.owner === player))
       return player;
   }
-  const fights = (u) => !state.openField || u.type !== "artillery";
-  const p1OnGrid = state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === 1 && fights(u))));
-  const p1InReserve = state.p1Reserve.some(fights);
-  const p2OnGrid = state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === 2 && fights(u))));
-  const p2InReserve = state.p2Reserve.some(fights);
-  if (!p2OnGrid && !p2InReserve)
+  const fights = (player) => getReserve(state, player).some((u) => u.type !== "artillery") || state.grid.some((row) => row.some((sq) => sq.units.some((u) => u.owner === player && u.type !== "artillery")));
+  if (!fights(2))
     return 1;
-  if (!p1OnGrid && !p1InReserve)
+  if (!fights(1))
     return 2;
   return null;
 }
@@ -1484,7 +1487,8 @@ function stateFingerprint(state) {
     ...u.advance ? [["advance", u.advance.col, u.advance.row]] : [],
     ...u.square ? ["square"] : [],
     ...u.alert ? ["alert"] : [],
-    ...u.shakenNext ? ["shaken-next"] : []
+    ...u.shakenNext ? ["shaken-next"] : [],
+    ...u.volleyed ? ["volleyed"] : []
   ];
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [["opening", state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];

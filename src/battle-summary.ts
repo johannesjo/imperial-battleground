@@ -1,4 +1,4 @@
-import { confirmHandoff, endTurn } from './actions';
+import { checkWinCondition, confirmHandoff, endTurn } from './actions';
 import { getReserve, getSquare, flagSquare } from './game-state';
 import { getValidMoves } from './rules';
 import { armyName } from './feedback';
@@ -25,7 +25,8 @@ export function victoryReason(state: GameState): string {
   if (getSquare(state, flagSquare(state, enemy))?.units.some(u => u.owner === state.winner)) return `${armyName(state.winner)} captured the ${enemy === 1 ? 'Blue' : 'Red'} flag.`;
   if (state.winner === 1 && state.holdTurns !== undefined && state.turnNumber > state.holdTurns
       && armyTotals(state, enemy).regiments) return `Blue held the line through ${state.holdTurns} enemy turns.`;
-  return armyTotals(state, enemy).regiments ? `${armyName(enemy)} conceded.` : `${armyName(enemy)} was eliminated.`;
+  if (!armyTotals(state, enemy).regiments) return `${armyName(enemy)} was eliminated.`;
+  return checkWinCondition(state) === state.winner ? `${armyName(enemy)} has only guns left, and guns can't hold the field.` : `${armyName(enemy)} conceded.`;
 }
 
 export function battleReport(initial: GameState, final: GameState): string[] {

@@ -31,6 +31,7 @@ export interface Unit {
   square?: boolean; // Musketeers formed square: cavalry barely hurt them, guns hurt them badly. Moving or breaking ends it.
   shakenNext?: boolean; // Open Field: broken by a Stand to volley during its own turn, so it stays shaken through its army's next turn too.
   alert?: boolean; // Open Field: musketeers standing to fire at the first enemy that moves next to them. Lapses at their army's next turn.
+  volleyed?: boolean; // Open Field: fired its Stand to volley in the enemy turn, so it sits out its army's next turn (cleared as that turn ends).
 }
 
 export interface Position {
@@ -205,7 +206,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 7;
+export const RULES_VERSION = 8;
 
 // Constants
 export const GRID_COLS = 3;
@@ -240,12 +241,13 @@ export const UNIT_STACK_COST: Record<UnitType, number> = {
   warriors: 1,
 };
 
-// Fixed artillery damage per figure at ranges one, two, and three. Two tiles out is the sweet spot; point-blank
-// guns still hurt, while long-range fire stays weak, or opening barrages favour the army moving first.
+// Fixed artillery damage per figure at ranges one to four (four only on the Open Field). Two tiles out is the sweet spot;
+// point-blank guns still hurt, while long-range fire stays weak, or opening barrages favour the army moving first.
 export const ARTILLERY_POWER: Record<number, number> = {
   1: 12,
   2: 20,
   3: 6,
+  4: 6,
 };
 
 export const BONUS_VALUES: Record<BonusType, number> = {

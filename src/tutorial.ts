@@ -155,7 +155,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     title: 'Big guns',
     tip: 'Guns fire up their column, right over anything in the way, and hit hardest two tiles out.',
     success: 'Boom! 40 damage, and the enemy falls back, shaken.',
-    setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
+    setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 1, 2, 'A1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasArtillery && a.targetSquare.row === 2),
     guide: view => assaultSteps(view, B3, blue(view.state, 'artillery'), 'Two tiles out is the sweet spot: 20 damage per gun. '),
   },

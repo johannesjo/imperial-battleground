@@ -67,7 +67,7 @@ export function stateFingerprint(state: GameState): string {
       ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : []),
     // Appended only when set, so fingerprints of earlier battles are unchanged.
     ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : []), ...(u.square ? ['square'] : []),
-    ...(u.alert ? ['alert'] : []), ...(u.shakenNext ? ['shaken-next'] : [])];
+    ...(u.alert ? ['alert'] : []), ...(u.shakenNext ? ['shaken-next'] : []), ...(u.volleyed ? ['volleyed'] : [])];
   // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
@@ -170,7 +170,8 @@ function validSnapshot(value: unknown): value is GameState {
         || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance, board))
         || (u.square !== undefined && (typeof u.square !== 'boolean' || u.type !== 'infantry'))
         || (u.alert !== undefined && (u.alert !== true || u.type !== 'infantry' || board === CLASSIC))
-        || (u.shakenNext !== undefined && (u.shakenNext !== true || u.shaken !== true || board === CLASSIC))) return false;
+        || (u.shakenNext !== undefined && (u.shakenNext !== true || u.shaken !== true || board === CLASSIC))
+        || (u.volleyed !== undefined && (u.volleyed !== true || u.type !== 'infantry' || board === CLASSIC))) return false;
     seen.add(u.id); return true;
   });
   return value.grid.every((row, r) => Array.isArray(row) && row.length === board.cols && row.every((sq, c) => object(sq)

@@ -149,7 +149,8 @@ const ORTHOGONAL = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }
 
 /** Open Field: regiments `ids` have just arrived at `at`. Enemy musketeers standing to on the tiles beside it fire
  *  once, together: OVERWATCH_POWER per figure, less the arrival tile's cover. Arrivals that lose two figures break
- *  and are driven away from the heaviest fire; their move still happened. */
+ *  and are driven away from the heaviest fire; their move still happened. Having fired early, the shooters sit out
+ *  their army's next turn (Unit.volleyed). */
 function overwatch(state: GameState, ids: readonly string[], at: Position): GameState {
   if (!state.openField) return state;
   const shooters = ORTHOGONAL.flatMap(d => {
@@ -164,7 +165,7 @@ function overwatch(state: GameState, ids: readonly string[], at: Position): Game
   const shooterIds = shooters.map(s => s.unit.id);
   const squares = shooters.map(s => s.from).filter((p, i, all) => all.findIndex(q => same(p, q)) === i);
   let next: GameState = { ...state, grid: mapGrid(state, (sq, c, r) => {
-    if (squares.some(p => p.col === c && p.row === r)) return { ...sq, units: sq.units.map(u => shooterIds.includes(u.id) ? (({ alert: _, ...rest }) => rest)(u) : u) };
+    if (squares.some(p => p.col === c && p.row === r)) return { ...sq, units: sq.units.map(u => shooterIds.includes(u.id) ? { ...(({ alert: _, ...rest }) => rest)(u), volleyed: true } : u) };
     if (r !== at.row || c !== at.col) return sq;
     return { ...sq, units: sq.units.flatMap(u => {
       const hit = unitDamage.find(d => d.unitId === u.id);
@@ -298,12 +299,12 @@ export function locateSelection(state: GameState, selectedUnitIds: string[], sel
 function resetPlayerUnits(state: GameState, player: Player): GameState {
   const grid = mapGrid(state, (sq) => ({
     ...sq,
-    units: sq.units.map(u =>
-      // A Stand to lapses as its army's next turn begins.
-      u.owner === player
-        ? { ...(({ alert: _, ...rest }) => rest)(withoutAdvance(u)), hasMoved: false, hasAttacked: false, movedSquares: 0 }
-        : u
-    ),
+    units: sq.units.map(u => {
+      if (u.owner !== player) return u;
+      // A Stand to lapses as its army's next turn begins; musketeers that fired their volley have spent this turn.
+      const ready = !u.volleyed;
+      return { ...(({ alert: _, ...rest }) => rest)(withoutAdvance(u)), hasMoved: !ready, hasAttacked: !ready, movedSquares: 0 };
+    }),
   }));
   return { ...state, grid };
 }
@@ -315,14 +316,16 @@ export function ordersPerTurn(state: GameState, player: Player, turn = state.tur
     + (state.reserveOrders?.[player] ?? 0);
 }
 
-/** Shaken regiments recover once their own turn has passed; unused advances lapse. */
+/** Shaken regiments recover once their own turn has passed, and so do musketeers that sat it out after a Stand to volley;
+ *  unused advances lapse. */
 function recoverPlayerUnits(state: GameState, player: Player): GameState {
-  if (!state.grid.some(row => row.some(sq => sq.units.some(u => u.owner === player && (u.shaken || u.advance))))) return state;
+  const recovers = (u: Unit) => u.owner === player && (u.shaken || u.advance || u.volleyed);
+  if (!state.grid.some(row => row.some(sq => sq.units.some(recovers)))) return state;
   const grid = mapGrid(state, (sq) => ({
     ...sq,
     units: sq.units.map(u => {
-      if (u.owner !== player || (!u.shaken && !u.advance)) return u;
-      const { shaken: _, shakenNext, ...rest } = withoutAdvance(u);
+      if (!recovers(u)) return u;
+      const { shaken: _, shakenNext, volleyed: __, ...rest } = withoutAdvance(u);
       // Broken by a Stand to volley in this same turn: still shaken for the army's next one.
       return shakenNext ? { ...rest, shaken: true } : rest;
     }),
@@ -697,25 +700,16 @@ export function chargeApproach(state: GameState, unitIds: string[], from: Positi
   return plan && { via: plan.rides[0]!.via, moved: plan.moved };
 }
 
-/** Check flag capture first, then army elimination (including reserves; on the Open Field, guns don't count). */
+/** Check flag capture first, then army elimination: an army with nothing but guns left, on the board or in
+ *  reserve, has lost. Guns can't take ground or the flag, so they alone cannot hold the field. */
 export function checkWinCondition(state: GameState): Player | null {
   // A breakthrough onto the central enemy home square captures the standard.
   for (const player of [1, 2] as const) {
     if (getSquare(state, flagSquare(state, player === 1 ? 2 : 1))?.units.some(u => u.owner === player)) return player;
   }
-  // On the Open Field the far home rows lie beyond the guns' reach, so guns alone cannot hold the field.
-  const fights = (u: Unit) => !state.openField || u.type !== 'artillery';
-  const p1OnGrid = state.grid.some(row =>
-    row.some(sq => sq.units.some(u => u.owner === 1 && fights(u)))
-  );
-  const p1InReserve = state.p1Reserve.some(fights);
-  const p2OnGrid = state.grid.some(row =>
-    row.some(sq => sq.units.some(u => u.owner === 2 && fights(u)))
-  );
-  const p2InReserve = state.p2Reserve.some(fights);
-
-  if (!p2OnGrid && !p2InReserve) return 1;
-  if (!p1OnGrid && !p1InReserve) return 2;
-
+  const fights = (player: Player) => getReserve(state, player).some(u => u.type !== 'artillery')
+    || state.grid.some(row => row.some(sq => sq.units.some(u => u.owner === player && u.type !== 'artillery')));
+  if (!fights(2)) return 1;
+  if (!fights(1)) return 2;
   return null;
 }

@@ -65,18 +65,21 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   // Taller reserve strips on phones keep two-row reserves from shrinking into specks.
   const reserveHeight = short ? (deployment ? clamp(Math.round(h * 0.2), 60, 92) : clamp(Math.round(h * 0.13), 44, 92))
     : mobile ? clamp(Math.round(h * 0.15), 92, 120) : 90;
-  const unitScale = mobile ? 1.15 : 1;
 
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
   const availableWidth = w - (mobile ? 8 : 28);
-  // Use extra height on tall phones without shrinking troops on shorter screens.
-  const groundScale = mobile ? Math.max(0.56, Math.min(0.84,
+  // Use extra height on tall phones without shrinking troops on shorter screens. A board held back by the screen's
+  // width (the Open Field's five columns on a portrait phone) may stand up to square tiles, so troops get the room.
+  const groundScale = mobile ? Math.max(0.56, Math.min(MAX_PHONE_GROUND_SCALE,
     availableHeight / (rows * Math.max(1, Math.floor(availableWidth / cols))))) : GROUND_SCALE;
 
   const cellSize = Math.min(
     Math.floor(availableWidth / cols),
     Math.max(36, Math.floor(availableHeight / (rows * groundScale)))
   );
+  // Portrait phones draw troops larger, the more so on narrow tiles, so regiments stay legible on the Open Field's wider
+  // board. Landscape tiles are too short for that.
+  const unitScale = mobile ? short ? 1.15 : clamp(1.15 * Math.sqrt(NARROW_TILE / cellSize), 1.15, 1.45) : 1;
 
   const gridWidth = cellSize * cols;
   const totalGridHeight = cellSize * rows * groundScale + reserveHeight * 2;
@@ -86,6 +89,11 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
 
   return { deployment, mobile, canvas, ctx, width: w, height: h, cellSize, groundScale, gridOffsetX, gridOffsetY, reserveHeight, unitScale, statusBarHeight, buttonBarHeight, cols, rows };
 }
+
+/** Phone tiles may stand up to square when the board's width holds it back. */
+const MAX_PHONE_GROUND_SCALE = 1;
+/** Tiles narrower than this (in CSS pixels) draw their troops larger on phones. */
+const NARROW_TILE = 110;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));

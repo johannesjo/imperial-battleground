@@ -19,7 +19,7 @@ import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
 import { screenToScenario } from './renderer';
 import type { GameAction } from './input';
-import { SCENARIOS } from './types';
+import { OVERWATCH_POWER, SCENARIOS } from './types';
 import { hordeMarshal } from './horde';
 import { openFieldTerrain, randomTerrain, withTerrain } from './terrain';
 import { CARDS, cardTargets, cardUnavailable, hand, playCard, withCards } from './cards';
@@ -256,7 +256,9 @@ export function computeSquarePreviews(): void {
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? flagSquare(state, u.owner));
-    setFeedback(selectionFeedback(state, units, positions, deployMode));
+    // Open Field: until a player has given the order a few times, selecting musketeers that could stand to explains it.
+    const tip = standToOrderAt() && standToTip();
+    setFeedback(tip || selectionFeedback(state, units, positions, deployMode), tip ? 'pin' : null);
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
@@ -353,9 +355,25 @@ export function orderFormSquare() {
   beginAnimation(state, formSquare(state, pos));
   computeSquarePreviews(); draw();
 }
+/** Stand to orders given on this device, so the explanation stops popping up once the order is familiar. */
+const STAND_TO_KEY = 'stand-to-orders';
+const STAND_TO_LESSONS = 3;
+function standToOrders(): number {
+  try { return Number(localStorage.getItem(STAND_TO_KEY)) || 0; } catch { return STAND_TO_LESSONS; }
+}
+function standToTip(): Feedback | null {
+  if (standToOrders() >= STAND_TO_LESSONS) return null;
+  const enemy = state.currentPlayer === 1 ? 'Red' : 'Blue';
+  return { title: 'Stand to · 1 attack order',
+    summary: `An ambush: these musketeers skip this turn. In ${enemy}'s turn they fire first at any enemy that steps onto a tile next to them (${OVERWATCH_POWER} per figure).`,
+    reasons: ['Stand to uses the musketeers\' activation and 1 attack order. Each regiment fires once, together with any others standing to beside the same tile.',
+      'Dashed tiles show where they fire. Arrivals that lose two figures are driven back and stay shaken through their next turn.',
+      'The alert ends when your next turn begins.'], tags: ['Open Field', '1 attack order'] };
+}
 export function orderStandTo() {
   const pos = standToOrderAt();
   if (!pos || activeAnimation) return;
+  try { localStorage.setItem(STAND_TO_KEY, String(standToOrders() + 1)); } catch { /* the tip keeps showing this session */ }
   beginAnimation(state, standTo(state, pos, selectedUnitIds));
   computeSquarePreviews(); draw();
 }
