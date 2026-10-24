@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+const require = createRequire(import.meta.url);
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 const SCREENSHOT_CSS = fileURLToPath(new URL('./screenshot.css', import.meta.url));
@@ -148,9 +152,28 @@ export async function expectUnobstructed(locator: Locator): Promise<void> {
 
 /** Compares the viewport against the committed baseline for this phone size. */
 export async function expectScreen(page: Page, name: string): Promise<void> {
-  await expect(page).toHaveScreenshot(`${name}.png`, { stylePath: SCREENSHOT_CSS });
+  try { await expect(page).toHaveScreenshot(`${name}.png`, { stylePath: SCREENSHOT_CSS }); }
+  catch (error) { if (name === 'battle-select' || process.env.DUMP_SCREEN === name) dumpPixels(name); throw error; }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow, 'the page should not scroll sideways').toBeLessThanOrEqual(0);
+}
+
+// TEMPORARY: prints the pixels where this machine's screenshot differs from the baseline, gzipped and base64-encoded,
+// so a baseline can be rebuilt exactly from the CI log. To be removed with the next commit.
+function dumpPixels(name: string): void {
+  const { PNG } = require('playwright-core/lib/utilsBundle') as { PNG: { sync: { read(b: Buffer): { width: number; data: Buffer } } } };
+  const info = base.info();
+  const actual = PNG.sync.read(readFileSync(info.outputPath(`${name}-actual.png`)));
+  const expected = PNG.sync.read(readFileSync(info.outputPath(`${name}-expected.png`)));
+  const out: number[] = [];
+  for (let i = 0; i < actual.data.length; i += 4) {
+    if ([0, 1, 2, 3].every(k => actual.data[i + k] === expected.data[i + k])) continue;
+    const p = i / 4;
+    out.push(p >>> 16, (p >>> 8) & 255, p & 255, actual.data[i]!, actual.data[i + 1]!, actual.data[i + 2]!, actual.data[i + 3]!);
+  }
+  const text = gzipSync(Buffer.from(out)).toString('base64');
+  console.log(`@@PIX ${info.project.name} ${name} ${out.length / 7} px ${text.length} chars`);
+  for (let i = 0; i < text.length; i += 4000) console.log(`@@PIX ${info.project.name} ${i / 4000} ${text.slice(i, i + 4000)}`);
 }
 
 export const test = base;
