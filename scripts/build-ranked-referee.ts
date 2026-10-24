@@ -1,4 +1,10 @@
 // Run before deploying the Edge Function. No runtime import escapes its deployment directory.
+// Other Bun versions name locals differently, so build with the version CI pins in .bun-version.
+const pinned = (await Bun.file('.bun-version').text()).trim();
+if (Bun.version !== pinned) {
+  const proc = Bun.spawn(['bunx', `bun@${pinned}`, ...Bun.argv.slice(1)], { stdio: ['inherit', 'inherit', 'inherit'] });
+  process.exit(await proc.exited);
+}
 const result = await Bun.build({
   entrypoints: ['src/ranked-referee.ts'],
   target: 'browser', format: 'esm', minify: false,
