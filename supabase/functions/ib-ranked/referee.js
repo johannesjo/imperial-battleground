@@ -175,7 +175,7 @@ function createSquare(col, row) {
   return { position: { col, row }, units: [] };
 }
 function createGrid(cols = GRID_COLS, rows = GRID_ROWS) {
-  return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => createSquare(c, r)));
+  return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_2, c) => createSquare(c, r)));
 }
 var boardCols = (state) => state.grid[0]?.length ?? GRID_COLS;
 var boardRows = (state) => state.grid.length || GRID_ROWS;
@@ -502,7 +502,7 @@ function playCard(state, slot, target = {}) {
       return { ...next, grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: sq.units.map((u) => {
         if (u.owner !== state.currentPlayer || !u.shaken)
           return u;
-        const { shaken: _, ...rest } = u;
+        const { shaken: _, shakenNext: __, ...rest } = u;
         return rest;
       }) }))) };
   }
@@ -641,7 +641,8 @@ function overwatch(state, ids, at) {
   const figuresAt = (p) => shooters.filter((s) => same(s.from, p)).reduce((n, s) => n + s.unit.level, 0);
   const heaviest = squares.reduce((best, p) => figuresAt(p) > figuresAt(best) || figuresAt(p) === figuresAt(best) && (p.row - best.row || p.col - best.col) < 0 ? p : best);
   const broken = breakRegiments(next, at, unitDamage, 2, () => away(heaviest, at), getSquare(state, at)?.terrain === "farmhouse");
-  next = broken.state;
+  const shaken = [...broken.retreatMoves.map((m) => m.unitId), ...broken.cornered];
+  next = shaken.length ? { ...broken.state, grid: mapGrid(broken.state, (sq) => sq.units.some((u) => shaken.includes(u.id)) ? { ...sq, units: sq.units.map((u) => shaken.includes(u.id) ? { ...u, shakenNext: true } : u) } : sq) } : broken.state;
   const attack = {
     attackerIds: shooterIds,
     attackerSquares: squares,
@@ -662,6 +663,9 @@ function overwatch(state, ids, at) {
   volleys.set(next, { moved: state, attack });
   return next;
 }
+function roomToGiveGround(state, to, unit) {
+  return canFitInSquare(state, to, unit) && !same(to, flagSquare(state, unit.owner === 1 ? 2 : 1));
+}
 function away(from, to) {
   return { col: Math.sign(to.col - from.col), row: Math.sign(to.row - from.row) };
 }
@@ -679,7 +683,7 @@ function breakRegiments(state, target, damage, minLoss, direction, garrison) {
       continue;
     const step = direction(unit);
     const to = { col: target.col + step.col, row: target.row + step.row };
-    if (canFitInSquare(newState, to, unit)) {
+    if (roomToGiveGround(newState, to, unit)) {
       newState = removeUnitFromSquare(newState, target, unit.id);
       newState = addUnitToSquare(newState, to, { ...marching(unit), hasMoved: true, movedSquares: 1, shaken: true });
       retreats.push(to);
@@ -740,8 +744,8 @@ function recoverPlayerUnits(state, player) {
     units: sq.units.map((u) => {
       if (u.owner !== player || !u.shaken && !u.advance)
         return u;
-      const { shaken: _, ...rest } = withoutAdvance(u);
-      return rest;
+      const { shaken: _, shakenNext, ...rest } = withoutAdvance(u);
+      return shakenNext ? { ...rest, shaken: true } : rest;
     })
   }));
   return { ...state, grid };
@@ -1000,7 +1004,7 @@ function returnFire(state, target, attackerIds, attackerSquares) {
   const shooter = returnFireShooter(getSquare(state, target)?.units.filter((u) => u.owner !== state.currentPlayer) ?? []);
   if (!shooter)
     return null;
-  const exposed = (from) => getSquare(state, from)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
+  const exposed = (from2) => getSquare(state, from2)?.units.filter((u) => attackerIds.includes(u.id)) ?? [];
   const from = attackerSquares.filter((p) => distance(p, target) === 1 && exposed(p).length).reduce((best, p) => !best || figures(exposed(p)) > figures(exposed(best)) || figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0 ? p : best, null);
   if (!from)
     return null;
@@ -1020,7 +1024,7 @@ function chargeShove(state, target, plan) {
   if (!from || !front || front.shaken || front.square || front.type === "artillery" || isElite(front) || getSquare(state, target)?.terrain === "farmhouse" && front.type === "infantry")
     return null;
   const step = away(from, target), to = { col: target.col + step.col, row: target.row + step.row };
-  if (canFitInSquare(state, to, front)) {
+  if (roomToGiveGround(state, to, front)) {
     const moved = addUnitToSquare(removeUnitFromSquare(state, target, front.id), to, marching(front));
     return { state: moved, shove: { unitId: front.id, to } };
   }
@@ -1116,19 +1120,19 @@ var AI_PROFILES = {
 function coordinationValue(state) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
-  const distance = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+  const distance2 = (a, b) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
   let value = 0;
   for (const sq of own) {
     if (sq.units.some((u) => u.type === "artillery")) {
       const screened = own.some((guard) => guard.units.some((u) => u.type === "infantry") && guard.position.col === sq.position.col && (guard.position.row === sq.position.row || guard.position.row === sq.position.row + (state.currentPlayer === 1 ? 1 : -1)));
-      const threatened = enemy.some((target) => target.units.some((u) => u.type !== "artillery") && distance(target.position, sq.position) <= 2);
+      const threatened = enemy.some((target) => target.units.some((u) => u.type !== "artillery") && distance2(target.position, sq.position) <= 2);
       value += screened ? threatened ? 2 : 0.6 : threatened ? -1 : 0;
     }
     if (sq.units.some((u) => u.type === "cavalry" || u.type === "warriors"))
       for (const target of enemy) {
-        if (distance(sq.position, target.position) !== 1)
+        if (distance2(sq.position, target.position) !== 1)
           continue;
-        const otherDirection = own.some((ally) => ally !== sq && distance(ally.position, target.position) === 1 && ally.units.some((u) => u.type !== "artillery"));
+        const otherDirection = own.some((ally) => ally !== sq && distance2(ally.position, target.position) === 1 && ally.units.some((u) => u.type !== "artillery"));
         if (otherDirection)
           value += 1.4;
         if (target.units.every((u) => u.type === "artillery"))
@@ -1291,8 +1295,8 @@ function planStep(state, profile, random, cards = true, leading) {
         const moved = moveTracked(state, unit.id, square.position, to);
         if (checkWinCondition(moved) === state.currentPlayer)
           return { state: moved };
-        const distance = (pos) => artillery ? Math.min(3, ...enemy.map((sq) => Math.abs(sq.position.col - pos.col))) : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - flagCol(state));
-        const progress = distance(square.position) - distance(to);
+        const distance2 = (pos) => artillery ? Math.min(3, ...enemy.map((sq) => Math.abs(sq.position.col - pos.col))) : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - flagCol(state));
+        const progress = distance2(square.position) - distance2(to);
         const enemiesNearby = enemy.filter((sq) => Math.abs(sq.position.row - to.row) + Math.abs(sq.position.col - to.col) === 1);
         const support = getSquare(moved, to).units.reduce((sum, u) => sum + u.level, 0);
         const danger = enemiesNearby.reduce((sum, sq) => sum + sq.units.reduce((n, u) => n + remainingHealth(u) / FIGURE_HP, 0), 0);
@@ -1408,8 +1412,8 @@ var PLAYOUT = { candidates: 12, replies: false, coordination: true, rollouts: 0 
 var ENEMY_OPENINGS = 3;
 function foresightOutcome(next, start) {
   const me = start.currentPlayer;
-  const result = (state) => {
-    const winner = state.winner ?? checkWinCondition(state);
+  const result = (state2) => {
+    const winner = state2.winner ?? checkWinCondition(state2);
     return winner ? winner === me ? 1000 : -1000 : 0;
   };
   let state = next ? playOut(next, PLAYOUT) : start;
@@ -1479,7 +1483,8 @@ function stateFingerprint(state) {
     ...u.shaken ? ["shaken"] : [],
     ...u.advance ? [["advance", u.advance.col, u.advance.row]] : [],
     ...u.square ? ["square"] : [],
-    ...u.alert ? ["alert"] : []
+    ...u.alert ? ["alert"] : [],
+    ...u.shakenNext ? ["shaken-next"] : []
   ];
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [["opening", state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
@@ -1574,11 +1579,15 @@ function arrivalCommand(before, after) {
     return null;
   const goal = stateFingerprint(after);
   const player = before.currentPlayer;
+  const reaches = (next) => {
+    const winner = next.winner ?? checkWinCondition(next);
+    return stateFingerprint(winner ? { ...next, phase: "game-over", winner } : next) === goal;
+  };
   for (const sq of before.grid.flat()) {
     const own = sq.units.filter((u) => u.owner === player);
     for (const unit of own)
       for (const to of getValidMoves(before, unit, sq.position)) {
-        if (stateFingerprint(moveUnit(before, unit.id, sq.position, to)) === goal)
+        if (reaches(moveUnit(before, unit.id, sq.position, to)))
           return { type: "move", ids: [unit.id], from: sq.position, to };
       }
     for (let mask = 1;mask < 1 << own.length; mask++) {
@@ -1586,16 +1595,16 @@ function arrivalCommand(before, after) {
       if (group.length < 2)
         continue;
       for (const to of getValidGroupMoves(before, group, sq.position)) {
-        const ids = group.map((u) => u.id);
-        if (stateFingerprint(moveUnits(before, ids, sq.position, to)) === goal)
-          return { type: "move", ids, from: sq.position, to };
+        const ids2 = group.map((u) => u.id);
+        if (reaches(moveUnits(before, ids2, sq.position, to)))
+          return { type: "move", ids: ids2, from: sq.position, to };
       }
     }
   }
   for (const unit of getReserve(before, player))
     for (let col = 0;col < boardCols(before); col++) {
       const to = { col, row: getHomeRow(player, before) };
-      if (stateFingerprint(deployUnit(before, unit.id, to)) === goal)
+      if (reaches(deployUnit(before, unit.id, to)))
         return { type: "deploy", id: unit.id, to };
     }
   return null;

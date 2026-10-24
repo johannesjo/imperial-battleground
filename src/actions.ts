@@ -174,7 +174,10 @@ function overwatch(state: GameState, ids: readonly string[], at: Position): Game
   const figuresAt = (p: Position) => shooters.filter(s => same(s.from, p)).reduce((n, s) => n + s.unit.level, 0);
   const heaviest = squares.reduce((best, p) => figuresAt(p) > figuresAt(best) || (figuresAt(p) === figuresAt(best) && (p.row - best.row || p.col - best.col) < 0) ? p : best);
   const broken = breakRegiments(next, at, unitDamage, 2, () => away(heaviest, at), getSquare(state, at)?.terrain === 'farmhouse');
-  next = broken.state;
+  // Broken in their own turn, they stay shaken through their army's next turn too, like any other break.
+  const shaken = [...broken.retreatMoves.map(m => m.unitId), ...broken.cornered];
+  next = shaken.length ? { ...broken.state, grid: mapGrid(broken.state, sq => sq.units.some(u => shaken.includes(u.id))
+    ? { ...sq, units: sq.units.map(u => shaken.includes(u.id) ? { ...u, shakenNext: true } : u) } : sq) } : broken.state;
   const attack: AttackResult = { attackerIds: shooterIds, attackerSquares: squares, targetSquare: at,
     totalShots: shooters.reduce((n, s) => n + s.unit.level, 0), power: Math.max(MIN_POWER, OVERWATCH_POWER - cover),
     damagePoints: broken.unitDamage.reduce((sum, d) => sum + d.healthDamage, 0), bonuses: [], unitDamage: broken.unitDamage,
@@ -184,13 +187,18 @@ function overwatch(state: GameState, ids: readonly string[], at: Position): Game
   return next;
 }
 
+/** Whether a regiment driven back can stand at `to`. Never the enemy's flag: being pushed there is no capture. */
+function roomToGiveGround(state: GameState, to: Position, unit: Unit): boolean {
+  return canFitInSquare(state, to, unit) && !same(to, flagSquare(state, unit.owner === 1 ? 2 : 1));
+}
+
 /** One step from `from` toward `to` and on past it: the way a regiment hit from `from` is driven. */
 function away(from: Position, to: Position): Position {
   return { col: Math.sign(to.col - from.col), row: Math.sign(to.row - from.row) };
 }
 
 /** Losing `minLoss` figures breaks a regiment: it falls back one tile (`direction`) and is shaken for its army's
- *  next turn. With no room there (board edge, a full square or the enemy) it is cornered and loses one more figure
+ *  next turn. With no room there (board edge, a full square, the enemy or the enemy's flag) it is cornered and loses one more figure
  *  instead. Elites, and musketeers garrisoning a farmhouse, hold their ground. All of this is deterministic. */
 function breakRegiments(state: GameState, target: Position, damage: AttackResult['unitDamage'], minLoss: number,
   direction: (unit: Unit) => Position, garrison: boolean) {
@@ -205,7 +213,7 @@ function breakRegiments(state: GameState, target: Position, damage: AttackResult
     if (!unit || isElite(unit) || (garrison && unit.type === 'infantry')) continue;
     const step = direction(unit);
     const to = { col: target.col + step.col, row: target.row + step.row };
-    if (canFitInSquare(newState, to, unit)) {
+    if (roomToGiveGround(newState, to, unit)) {
       newState = removeUnitFromSquare(newState, target, unit.id);
       newState = addUnitToSquare(newState, to, { ...marching(unit), hasMoved: true, movedSquares: 1, shaken: true });
       retreats.push(to);
@@ -314,8 +322,9 @@ function recoverPlayerUnits(state: GameState, player: Player): GameState {
     ...sq,
     units: sq.units.map(u => {
       if (u.owner !== player || (!u.shaken && !u.advance)) return u;
-      const { shaken: _, ...rest } = withoutAdvance(u);
-      return rest;
+      const { shaken: _, shakenNext, ...rest } = withoutAdvance(u);
+      // Broken by a Stand to volley in this same turn: still shaken for the army's next one.
+      return shakenNext ? { ...rest, shaken: true } : rest;
     }),
   }));
   return { ...state, grid };
@@ -602,7 +611,7 @@ function chargeShove(state: GameState, target: Position, plan: AttackPlan) {
   if (!from || !front || front.shaken || front.square || front.type === 'artillery' || isElite(front)
       || (getSquare(state, target)?.terrain === 'farmhouse' && front.type === 'infantry')) return null;
   const step = away(from, target), to = { col: target.col + step.col, row: target.row + step.row };
-  if (canFitInSquare(state, to, front)) {
+  if (roomToGiveGround(state, to, front)) {
     const moved = addUnitToSquare(removeUnitFromSquare(state, target, front.id), to, marching(front));
     return { state: moved, shove: { unitId: front.id, to } };
   }

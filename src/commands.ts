@@ -67,7 +67,7 @@ export function stateFingerprint(state: GameState): string {
       ? [u.experience ?? 0, u.maxLevel ?? u.level, u.powerBonus ?? 0] : []),
     // Appended only when set, so fingerprints of earlier battles are unchanged.
     ...(u.shaken ? ['shaken'] : []), ...(u.advance ? [['advance', u.advance.col, u.advance.row]] : []), ...(u.square ? ['square'] : []),
-    ...(u.alert ? ['alert'] : [])];
+    ...(u.alert ? ['alert'] : []), ...(u.shakenNext ? ['shaken-next'] : [])];
   // Extra orders are appended only when present, so fingerprints of ordinary battles are unchanged.
   const extra = state.extraOrders ? [[state.extraOrders[1] ?? 0, state.extraOrders[2] ?? 0]] : [];
   const opening = state.openingOrders ? [['opening', state.openingOrders[1] ?? 0, state.openingOrders[2] ?? 0]] : [];
@@ -169,7 +169,8 @@ function validSnapshot(value: unknown): value is GameState {
         || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)
         || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance, board))
         || (u.square !== undefined && (typeof u.square !== 'boolean' || u.type !== 'infantry'))
-        || (u.alert !== undefined && (u.alert !== true || u.type !== 'infantry' || board === CLASSIC))) return false;
+        || (u.alert !== undefined && (u.alert !== true || u.type !== 'infantry' || board === CLASSIC))
+        || (u.shakenNext !== undefined && (u.shakenNext !== true || u.shaken !== true || board === CLASSIC))) return false;
     seen.add(u.id); return true;
   });
   return value.grid.every((row, r) => Array.isArray(row) && row.length === board.cols && row.every((sq, c) => object(sq)
@@ -203,10 +204,15 @@ function arrivalCommand(before: GameState, after: GameState): BattleCommand | nu
   if (!before.openField || !before.grid.flat().some(sq => sq.units.some(u => u.alert && u.owner !== before.currentPlayer))) return null;
   const goal = stateFingerprint(after);
   const player = before.currentPlayer;
+  // As applyBattleCommand does: a volley may end the battle, and the live board then shows it decided.
+  const reaches = (next: GameState) => {
+    const winner = next.winner ?? checkWinCondition(next);
+    return stateFingerprint(winner ? { ...next, phase: 'game-over', winner } : next) === goal;
+  };
   for (const sq of before.grid.flat()) {
     const own = sq.units.filter(u => u.owner === player);
     for (const unit of own) for (const to of getValidMoves(before, unit, sq.position)) {
-      if (stateFingerprint(moveUnit(before, unit.id, sq.position, to)) === goal) return { type: 'move', ids: [unit.id], from: sq.position, to };
+      if (reaches(moveUnit(before, unit.id, sq.position, to))) return { type: 'move', ids: [unit.id], from: sq.position, to };
     }
     // Formations: every group of two or more of the tile's regiments, in the tile's order.
     for (let mask = 1; mask < 1 << own.length; mask++) {
@@ -214,13 +220,13 @@ function arrivalCommand(before: GameState, after: GameState): BattleCommand | nu
       if (group.length < 2) continue;
       for (const to of getValidGroupMoves(before, group, sq.position)) {
         const ids = group.map(u => u.id);
-        if (stateFingerprint(moveUnits(before, ids, sq.position, to)) === goal) return { type: 'move', ids, from: sq.position, to };
+        if (reaches(moveUnits(before, ids, sq.position, to))) return { type: 'move', ids, from: sq.position, to };
       }
     }
   }
   for (const unit of getReserve(before, player)) for (let col = 0; col < boardCols(before); col++) {
     const to = { col, row: getHomeRow(player, before) };
-    if (stateFingerprint(deployUnit(before, unit.id, to)) === goal) return { type: 'deploy', id: unit.id, to };
+    if (reaches(deployUnit(before, unit.id, to))) return { type: 'deploy', id: unit.id, to };
   }
   return null;
 }

@@ -166,7 +166,7 @@ export function playCard(state: GameState, slot: number, target: { id?: string; 
     case 'orders': return { ...next, actionPoints: state.actionPoints + 1 };
     case 'rally': return { ...next, grid: state.grid.map(row => row.map(sq => ({ ...sq, units: sq.units.map(u => {
       if (u.owner !== state.currentPlayer || !u.shaken) return u;
-      const { shaken: _, ...rest } = u;
+      const { shaken: _, shakenNext: __, ...rest } = u;
       return rest;
     }) })) as unknown as GridRow) };
   }

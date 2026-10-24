@@ -29,6 +29,7 @@ export interface Unit {
   shaken?: boolean; // Broke formation: cannot attack during its army's next turn.
   advance?: Position; // Emptied enemy square this attacker may still advance into this turn.
   square?: boolean; // Musketeers formed square: cavalry barely hurt them, guns hurt them badly. Moving or breaking ends it.
+  shakenNext?: boolean; // Open Field: broken by a Stand to volley during its own turn, so it stays shaken through its army's next turn too.
   alert?: boolean; // Open Field: musketeers standing to fire at the first enemy that moves next to them. Lapses at their army's next turn.
 }
 

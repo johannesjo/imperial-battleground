@@ -495,10 +495,11 @@ async function runComputer() {
       // The battle moved on while the order was planned: it is no longer this turn to finish.
       if (state !== before) return;
       if (!next) break;
-      beginAnimation(before, next.state, next.attackResult);
+      beginAnimation(before, next.state, next.attackResult, next.volley);
       draw();
+      await animationEnd();
       // A move may be followed by a Stand to volley: wait for that too.
-      do await animationEnd(); while (activeAnimation);
+      if (activeAnimation?.attack?.overwatch) await animationEnd();
     }
     if (state.phase === 'playing' && !tutorial) {
       handOverTurn();
