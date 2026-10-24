@@ -150,7 +150,7 @@ graphics and code. This build does not change the GitHub Pages base path.
 
 ## Android builds
 
-Install Node.js 22+, Bun 1.3.9, JDK 21, and Android Studio with Android SDK 36.
+Install Node.js 22+, Bun 1.3.9 (see `.bun-version`), JDK 21, and Android Studio with Android SDK 36.
 Set `ANDROID_HOME` to your SDK directory, or create an ignored
 `android/local.properties` containing `sdk.dir=/absolute/path/to/Android/Sdk`.
 The checked-in Gradle wrapper supplies Gradle 8.14.3.
