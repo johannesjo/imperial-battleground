@@ -68,8 +68,8 @@ export function syncMenus(): boolean {
   const modeHint = document.getElementById('mode-hint')!;
   if (modeHint.textContent !== hint) modeHint.textContent = hint; // A live region: only changes are announced.
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
-  // Command Cards are a local variant: online and ranked battles stay classic.
-  cardsButton.hidden = onlineMode;
+  // Command Cards and the Open Field are local variants: online and ranked battles stay classic.
+  document.getElementById('battle-variants')!.hidden = onlineMode;
   syncDifficulty();
   return choosingMode;
 }
@@ -185,6 +185,13 @@ export function setupMenus() {
   };
   cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncCards(); };
   syncCards();
+  const openFieldButton = document.getElementById('open-field') as HTMLButtonElement;
+  const syncOpenField = () => {
+    openFieldButton.setAttribute('aria-pressed', String(settings.openField));
+    document.getElementById('open-field-note')!.textContent = settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board';
+  };
+  openFieldButton.onclick = () => { settings.openField = !settings.openField; saveSettings(settings); syncOpenField(); };
+  syncOpenField();
   settingToggle('quick-battles', 'quickBattles', 'Quick battles');
   settingToggle('auto-end-turn', 'autoEndTurn', 'Auto end turn');
   difficultyButtons.forEach((button, index) => {

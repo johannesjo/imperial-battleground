@@ -1,4 +1,4 @@
-import { previewAttack, attackSquare, locateSelection, moveSelection, deployUnits, checkWinCondition } from './actions';
+import { previewAttack, attackSquare, locateSelection, moveSelection, deployUnits, checkWinCondition, overwatchVolley } from './actions';
 import { getSquare, getReserve } from './game-state';
 import { movementRoute, getValidAttacks, isFast } from './rules';
 import { flagExposed } from './battle-summary';
@@ -20,7 +20,7 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
     retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [],
     corneredCount: outcome.cornered?.length ?? 0, advanceIds: outcome.advanceIds ?? [],
-    returnFire: outcome.returnFire ?? [], returnFireSquare: outcome.returnFireSquare,
+    returnFire: outcome.returnFire ?? [], returnFireSquare: outcome.returnFireSquare, shove: outcome.shove,
     returnLosses: (outcome.returnFire ?? []).reduce((n, d) => n + d.damage, 0),
     returnDamage: (outcome.returnFire ?? []).reduce((n, d) => n + d.healthDamage, 0) };
 }
@@ -57,11 +57,18 @@ export function forecastMove(state: GameState, ids: string[], from: Position | P
   if (left) notes.push(`Only ${ids.length - left} of ${ids.length} fit here; the rest stay in reserve.`);
   if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
   if (getSquare(after, to)?.terrain === 'farmhouse') notes.push(`Farmhouse garrison: incoming damage −${FARMHOUSE_COVER} per shot, and it never breaks.`);
+  // Open Field: enemy musketeers standing to beside the destination fire as the regiments arrive.
+  const volley = overwatchVolley(after)?.attack;
+  if (volley) {
+    const lost = volley.unitDamage.reduce((n, d) => n + d.damage, 0);
+    const broken = volley.retreatMoves?.length ? ` and ${volley.retreatMoves.length === 1 ? 'it breaks' : 'they break'} back to ${volley.retreatMoves.map(m => `${String.fromCharCode(65 + m.to.col)}${m.to.row + 1}`).join(', ')}` : '';
+    notes.unshift(`Stand to! Enemy musketeers fire as you arrive: ${volley.damagePoints} damage, ${lost} figure${lost === 1 ? '' : 's'} lost${broken}.`);
+  }
   const wins = checkWinCondition(after) === state.currentPlayer;
   const exposed = !wins && flagExposed(after, state.currentPlayer);
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);
   if (exposed) notes.unshift(exposesFlag ? 'This move exposes your flag to capture next turn!' : 'Your flag remains exposed to capture next turn.');
   if (wins) notes.unshift('This order wins the battle.');
-  return { route: placed[0]!.from ? movementRoute(state, units[0]!, placed[0]!.from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins };
+  return { route: placed[0]!.from ? movementRoute(state, units[0]!, placed[0]!.from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins, volley: !!volley };
 }
 export type MoveForecast = NonNullable<ReturnType<typeof forecastMove>>;

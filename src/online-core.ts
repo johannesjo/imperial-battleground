@@ -24,7 +24,7 @@ export function seatForTurn(index: number): Player {
 }
 
 export function extractFormation(state: GameState, player: Player): Formation {
-  const row = getHomeRow(player);
+  const row = getHomeRow(player, state);
   return state.grid[row]!.flatMap(sq => sq.units.filter(u => u.owner === player).map(u => ({ id: u.id, col: sq.position.col })));
 }
 
@@ -65,7 +65,7 @@ export function placeFormation(state: GameState, player: Player, formation: unkn
   if (state.phase !== 'deployment' || !validFormation(formation)) throw new Error('Invalid formation');
   let next = resetDeployment({ ...state, currentPlayer: player });
   for (const { id, col } of formation) {
-    const placed = placeDeployment(next, id, { col, row: getHomeRow(player) });
+    const placed = placeDeployment(next, id, { col, row: getHomeRow(player, state) });
     if (placed === next) throw new Error('Illegal formation placement');
     next = placed;
   }

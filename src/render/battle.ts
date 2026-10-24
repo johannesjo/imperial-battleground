@@ -9,11 +9,10 @@ import { enemyControl, feinting, forcedMarch, isFast } from '../rules';
 import type { MoveForecast } from '../forecast';
 import { defenceOrder, isNative } from '../combat';
 import { regimentBounds, regimentLayout } from '../art';
-import { GRID_COLS, GRID_ROWS } from '../types';
 import { COLORS, themeFont, drawTextWithShadow, roundRect, drawRadialGradientBg } from '../theme';
 import { animTime, coachFocus, type CoachFocus, type RenderContext } from './context';
 import { battleButtons, gridCellScreen, reserveUnitLayout } from './layout';
-import { renderCellLabels, renderFlags, renderGround, renderPinnedTag } from './board';
+import { renderCellLabels, renderFlags, renderGround, renderPinnedTag, renderStandToCover, renderStandToTags } from './board';
 import { renderFiringPreview, renderReserve, renderRetreatPreview, renderTroops } from './troops';
 import { renderBattleEffects } from './effects';
 import { renderButtons, renderInlinePreview, renderStatusBar } from './hud';
@@ -48,7 +47,7 @@ export function render(
   renderStatusBar(rc, state, bottomPlayer, height - rc.buttonBarHeight - rc.statusBarHeight, flipped);
 
   const topReserveY = rc.gridOffsetY;
-  const bottomReserveY = rc.gridOffsetY + rc.reserveHeight + rc.cellSize * GRID_ROWS * rc.groundScale;
+  const bottomReserveY = rc.gridOffsetY + rc.reserveHeight + rc.cellSize * rc.rows * rc.groundScale;
 
 
   const gridTop = rc.gridOffsetY + rc.reserveHeight;
@@ -72,9 +71,10 @@ export function render(
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped,
     nearby.length ? { control: nearby, halts } : null, moveFrom);
   renderCellLabels(rc, state, flipped);
+  if (state.openField) renderStandToCover(rc, state, flipped);
   if (movePreview && !animation) {
-    const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? 2 - p.col : p.col) + 0.5, (flipped ? p.row : 3 - p.row) + 0.5));
-    ctx.save(); ctx.strokeStyle = ctx.fillStyle = movePreview.exposed ? '#f5b277' : '#d1ecc0'; ctx.lineWidth = 3;
+    const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? rc.cols - 1 - p.col : p.col) + 0.5, (flipped ? p.row : rc.rows - 1 - p.row) + 0.5));
+    ctx.save(); ctx.strokeStyle = ctx.fillStyle = movePreview.exposed || movePreview.volley ? '#f5b277' : '#d1ecc0'; ctx.lineWidth = 3;
     ctx.setLineDash([6, 5]); ctx.beginPath();
     points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.setLineDash([]);
     const end = points.at(-1)!, previous = points.at(-2);
@@ -100,8 +100,8 @@ export function render(
   }
   const poses = animation ? animatedTroops(animation, animationProgress, flipped, reserveStarts) : [...troopPoses(state, flipped).values()];
   if (!animation && plannedTarget) {
-    const tx = (flipped ? 2 - plannedTarget.col : plannedTarget.col) + 0.5;
-    const ty = (flipped ? plannedTarget.row : 3 - plannedTarget.row) + 0.5;
+    const tx = (flipped ? rc.cols - 1 - plannedTarget.col : plannedTarget.col) + 0.5;
+    const ty = (flipped ? plannedTarget.row : rc.rows - 1 - plannedTarget.row) + 0.5;
     for (const pose of poses) if (squarePreviews.get(`${plannedTarget.col},${plannedTarget.row}`)?.pools?.some(p => p.unitId === pose.unit.id)) {
       pose.facing = troopFacing(tx - pose.x, ty - pose.y, pose.facing);
     }
@@ -113,8 +113,8 @@ export function render(
     state.grid[ghost.to.row]![ghost.to.col]!.units.forEach((unit, index) => {
       const pose = poses.find(p => p.unit.id === unit.id), slot = layout[index];
       if (pose && slot) {
-        pose.x = (flipped ? 2 - ghost.to.col : ghost.to.col) + slot.x;
-        pose.y = (flipped ? ghost.to.row : 3 - ghost.to.row) + slot.y;
+        pose.x = (flipped ? rc.cols - 1 - ghost.to.col : ghost.to.col) + slot.x;
+        pose.y = (flipped ? ghost.to.row : rc.rows - 1 - ghost.to.row) + slot.y;
       }
     });
   }
@@ -123,13 +123,14 @@ export function render(
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates, state.cards?.feint);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   if (pinnedFrom) renderPinnedTag(rc, pinnedFrom, flipped);
+  if (state.openField && !animation) renderStandToTags(rc, state, flipped);
   // The tutorial outline goes under the forecast labels so it never hides their numbers.
   if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
   for (const [key, preview] of squarePreviews) {
     const [col, row] = key.split(',').map(Number);
     if (plannedTarget && (col !== plannedTarget.col || row !== plannedTarget.row)) continue;
     const pos = gridCellScreen(rc, { col: col!, row: row! }, gridTop, flipped);
-    renderInlinePreview(ctx, preview, pos.x, pos.y, rc.cellSize * (0.9 + 0.1 * ((flipped ? row! : 3 - row!) + 0.5) / 4), !!plannedTarget && col === plannedTarget.col && row === plannedTarget.row, rc.cellSize * rc.groundScale);
+    renderInlinePreview(ctx, preview, pos.x, pos.y, rc.cellSize * (0.9 + 0.1 * ((flipped ? row! : rc.rows - 1 - row!) + 0.5) / rc.rows), !!plannedTarget && col === plannedTarget.col && row === plannedTarget.row, rc.cellSize * rc.groundScale);
   }
 
 
@@ -143,8 +144,8 @@ export function render(
     row.some(sq => sq.units.some(u => u.owner === state.currentPlayer))
   );
   if (!hasUnitsOnGrid && currentReserve.length > 0 && !animation && selectedUnitIds.length === 0 && !coachFocus) {
-    const gridCenterX = rc.gridOffsetX + (rc.cellSize * GRID_COLS) / 2;
-    const gridCenterY = gridTop + (rc.cellSize * GRID_ROWS * rc.groundScale) / 2;
+    const gridCenterX = rc.gridOffsetX + (rc.cellSize * rc.cols) / 2;
+    const gridCenterY = gridTop + (rc.cellSize * rc.rows * rc.groundScale) / 2;
 
     ctx.save();
     ctx.textAlign = 'center';
@@ -205,13 +206,13 @@ function renderCoachFocus(rc: RenderContext, focus: CoachFocus, flipped: boolean
   }
   const inset = 0.05;
   for (const tile of focus.tiles) {
-    const x = flipped ? GRID_COLS - 1 - tile.col : tile.col, y = flipped ? tile.row : GRID_ROWS - 1 - tile.row;
+    const x = flipped ? rc.cols - 1 - tile.col : tile.col, y = flipped ? tile.row : rc.rows - 1 - tile.row;
     outline([[x + inset, y + inset], [x + 1 - inset, y + inset], [x + 1 - inset, y + 1 - inset], [x + inset, y + 1 - inset]]
       .map(([bx, by]) => boardToScreen(rc, bx!, by!)), true);
   }
   if (focus.reserve) {
     const depth = rc.reserveHeight / (rc.cellSize * rc.groundScale);
-    outline([[0.04, GRID_ROWS + 0.08], [GRID_COLS - 0.04, GRID_ROWS + 0.08], [GRID_COLS - 0.04, GRID_ROWS + depth - 0.08], [0.04, GRID_ROWS + depth - 0.08]]
+    outline([[0.04, rc.rows + 0.08], [rc.cols - 0.04, rc.rows + 0.08], [rc.cols - 0.04, rc.rows + depth - 0.08], [0.04, rc.rows + depth - 0.08]]
       .map(([bx, by]) => boardToScreen(rc, bx!, by!)), true);
   }
   if (focus.endTurn) {

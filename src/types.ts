@@ -29,6 +29,8 @@ export interface Unit {
   shaken?: boolean; // Broke formation: cannot attack during its army's next turn.
   advance?: Position; // Emptied enemy square this attacker may still advance into this turn.
   square?: boolean; // Musketeers formed square: cavalry barely hurt them, guns hurt them badly. Moving or breaking ends it.
+  shakenNext?: boolean; // Open Field: broken by a Stand to volley during its own turn, so it stays shaken through its army's next turn too.
+  alert?: boolean; // Open Field: musketeers standing to fire at the first enemy that moves next to them. Lapses at their army's next turn.
 }
 
 export interface Position {
@@ -42,10 +44,11 @@ export interface Square {
   readonly terrain?: 'plain' | 'woods' | 'hill' | 'farmhouse';
 }
 
-export type GridRow = readonly [Square, Square, Square];
+/** A row of the board: GRID_COLS squares, or OPEN_FIELD_COLS on the Open Field. */
+export type GridRow = readonly Square[];
 
 export interface GameState {
-  readonly grid: readonly GridRow[]; // 4 rows of 3 columns
+  readonly grid: readonly GridRow[]; // 4 rows of 3 columns (Open Field: 5 by 5)
   readonly p1Reserve: Unit[];
   readonly p2Reserve: Unit[];
   readonly currentPlayer: Player;
@@ -73,6 +76,9 @@ export interface GameState {
   readonly rules?: number;
   /** Command Cards variant (Solo and Pass & Play only): absent in ordinary, online and ranked battles. */
   readonly cards?: CardState;
+  /** Open Field variant (Solo and Pass & Play only): a wider board (see OPEN_FIELD_COLS), Stand to and shoves.
+   *  Absent in ordinary, online and ranked battles. */
+  readonly openField?: true;
 }
 
 export type CardId = 'march' | 'rally' | 'volley' | 'dig-in' | 'feint' | 'orders';
@@ -181,6 +187,10 @@ export interface AttackResult {
   readonly returnFire?: AttackResult['unitDamage'];
   /** The attacking tile that took the return fire. */
   readonly returnFireSquare?: Position;
+  /** Open Field: musketeers standing to fired at regiments that moved next to them (the target square). */
+  readonly overwatch?: true;
+  /** Open Field: the front regiment that held against a cavalry charge, driven one tile on (`to`), or shaken where it had no room. */
+  readonly shove?: { unitId: string; to?: Position };
 }
 
 export type BonusType =
@@ -257,6 +267,12 @@ export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, numbe
 /** Return fire: damage per figure that the front defender (not a gun) holding its tile deals back to the attackers beside it. */
 export const RETURN_FIRE_POWER = 12;
 
+/** Open Field: a 5×5 board, so flanks, approach routes and the ground between the armies matter. */
+export const OPEN_FIELD_COLS = 5;
+export const OPEN_FIELD_ROWS = 5;
+/** Open Field Stand to: damage per figure when musketeers on alert fire at an enemy moving next to them. */
+export const OVERWATCH_POWER = 16;
+
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */
 export const CANISTER_POWER = 20;
 
@@ -294,6 +310,7 @@ export interface SquarePreview {
   readonly roleNotes?: string[];
   readonly unitDamage?: AttackResult['unitDamage'];
   readonly retreatMoves?: Array<{ unitId: string; to: Position }>;
+  readonly shove?: AttackResult['shove'];
   readonly retreatGhosts?: Array<{ unit: Unit; to: Position; slotIndex: number; formationSize: number }>;
   readonly pools?: Array<{ unitId: string; type: UnitType; brave?: true; shots: number; power: number; distance?: number; modifiers: string[] }>;
   readonly damagePoints?: number;

@@ -1,4 +1,4 @@
-import { GRID_COLS, GRID_ROWS, type GameState, type GridRow, type Square } from './types';
+import { GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, type GameState, type GridRow, type Square } from './types';
 
 export type Terrain = NonNullable<Square['terrain']>;
 /** Terrain by [row][col]; row 0 is blue's home row. */
@@ -44,6 +44,28 @@ export function randomTerrain(options: { symmetric: boolean }, random: () => num
     map[row]![col] = terrain;
     if (options.symmetric) map[GRID_ROWS - 1 - row]![GRID_COLS - 1 - col] = terrain;
   }
+  return map;
+}
+
+/** Open Field: features per half of the 5×5 board, from none to five; two to four are most common. */
+const OPEN_FIELD_WEIGHTS = [0.5, 1, 3, 3, 2, 0.5];
+
+/** Open Field ground: always rotationally symmetric, so each army faces the same field. Home rows get hills or
+ *  woods, the three midfield rows woods and farmhouses; the centre tile, its own mirror image, is sometimes a farmhouse. */
+export function openFieldTerrain(random: () => number = Math.random): TerrainMap {
+  const rows = OPEN_FIELD_ROWS, cols = OPEN_FIELD_COLS;
+  const map: Terrain[][] = Array.from({ length: rows }, () => Array<Terrain>(cols).fill('plain'));
+  // The tiles before the centre, in reading order; each one's mirror lies after it.
+  const half = Math.floor(rows * cols / 2);
+  const squares = Array.from({ length: half }, (_, i) => ({ row: Math.floor(i / cols), col: i % cols }));
+  const count = weightedCount(OPEN_FIELD_WEIGHTS, random);
+  for (let placed = 0; placed < count; placed++) {
+    const { row, col } = squares.splice(Math.floor(random() * squares.length), 1)[0]!;
+    const terrain: Terrain = row === 0 ? (random() < 0.5 ? 'hill' : 'woods') : random() < FARMHOUSE_CHANCE ? 'farmhouse' : 'woods';
+    map[row]![col] = terrain;
+    map[rows - 1 - row]![cols - 1 - col] = terrain;
+  }
+  if (random() < 0.25) map[Math.floor(rows / 2)]![Math.floor(cols / 2)] = 'farmhouse';
   return map;
 }
 
