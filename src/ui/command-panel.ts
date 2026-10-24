@@ -173,6 +173,9 @@ function primaryAction(): PrimaryAction | null {
     const verb = assaultVerb(plan?.pools?.map(p => p.type) ?? []);
     if (state.actionPoints <= 0) return { label: 'NO ATTACK ORDERS LEFT', short: 'NO ORDERS', ready: false };
     if (launchButton.disabled || !plan?.pools?.length) return { label: 'CHOOSE ATTACKERS', short: 'CHOOSE', ready: false };
+    // Ending the battle outranks every other note on the button.
+    if (plan.decides) return plan.decides === state.currentPlayer ? { label: `${verb} · WINS THE BATTLE`, short: `${verb} · WINS`, ready: true }
+      : { label: `${verb} · LOSES THE BATTLE`, short: `${verb} · LOSES`, ready: true, warn: true };
     // Spending a battle-long reserve order should never happen unnoticed.
     if (!ordersLeft(state).regular) return { label: `${verb} · USES RESERVE ORDER`, short: `${verb} · RESERVE`, ready: true, warn: losingTrade(plan) };
     if (losingTrade(plan)) return { label: `${verb} · ${LOSING_TRADE}`, short: `${verb} · LOSE MORE`, ready: true, warn: true };
@@ -180,6 +183,7 @@ function primaryAction(): PrimaryAction | null {
   }
   if (plannedMove && movePreview) {
     const label = deployMode ? 'DEPLOY HERE' : 'MOVE HERE';
+    if (movePreview.loses) return { label: `${label} · LOSES THE BATTLE`, short: `${deployMode ? 'DEPLOY' : 'MOVE'} · LOSES`, ready: true, warn: true };
     return { label: `${label}  →`, short: deployMode ? 'DEPLOY' : 'MOVE', ready: true };
   }
   return null;

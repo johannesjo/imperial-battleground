@@ -15,7 +15,7 @@ export function forecastAttack(state: GameState, sources: Position[], target: Po
     return { unit: units.find(u => u.id === move.unitId)!, to: move.to,
       slotIndex: units.findIndex(u => u.id === move.unitId), formationSize: units.length };
   });
-  return { ...plan, retreatGhosts, unitDamage: outcome.unitDamage,
+  return { ...plan, retreatGhosts, unitDamage: outcome.unitDamage, decides: checkWinCondition(resolved.state),
     healthDamage: outcome.damagePoints,
     casualties: outcome.unitDamage.reduce((n, d) => n + d.damage, 0),
     retreatCount: outcome.retreats?.length ?? 0, retreats: outcome.retreats ?? [], retreatMoves: outcome.retreatMoves ?? [],
@@ -64,11 +64,12 @@ export function forecastMove(state: GameState, ids: string[], from: Position | P
     const broken = volley.retreatMoves?.length ? ` and ${volley.retreatMoves.length === 1 ? 'it breaks' : 'they break'} back to ${volley.retreatMoves.map(m => `${String.fromCharCode(65 + m.to.col)}${m.to.row + 1}`).join(', ')}` : '';
     notes.unshift(`Stand to! Enemy musketeers fire as you arrive: ${volley.damagePoints} damage, ${lost} figure${lost === 1 ? '' : 's'} lost${broken}.`);
   }
-  const wins = checkWinCondition(after) === state.currentPlayer;
+  const decides = checkWinCondition(after), wins = decides === state.currentPlayer, loses = !!decides && !wins;
   const exposed = !wins && flagExposed(after, state.currentPlayer);
   const exposesFlag = exposed && !flagExposed(state, state.currentPlayer);
   if (exposed) notes.unshift(exposesFlag ? 'This move exposes your flag to capture next turn!' : 'Your flag remains exposed to capture next turn.');
   if (wins) notes.unshift('This order wins the battle.');
-  return { route: placed[0]!.from ? movementRoute(state, units[0]!, placed[0]!.from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins, volley: !!volley };
+  if (loses) notes.unshift('This move loses the battle: the ambush leaves you only guns, and guns can\'t hold the field.');
+  return { route: placed[0]!.from ? movementRoute(state, units[0]!, placed[0]!.from, to) : [to], notes: [...new Set(notes)], exposed, exposesFlag, wins, loses, volley: !!volley };
 }
 export type MoveForecast = NonNullable<ReturnType<typeof forecastMove>>;
