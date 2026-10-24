@@ -59,3 +59,13 @@ test('stats survive the autosave, and damaged stats are dropped without losing t
   expect(loaded.run.stats).toBeUndefined();
   expect(loaded.run.army).toEqual(run.army);
 });
+
+test('an Open Field battle counts the flag on its own home row, not the classic one', () => {
+  const run = startHorde(undefined, { commander: 'guard', seed: 7, openField: true }), opening = createHordeBattle(run);
+  const blue = opening.p1Reserve[0]!;
+  const on = (col: number, row: number): GameState => ({ ...opening, p2Reserve: [], phase: 'game-over', winner: 1, turnNumber: 4,
+    grid: opening.grid.map((cells, r) => cells.map((square, c) => ({ ...square, units: r === row && c === col ? [blue] : [] }))) as unknown as GameState['grid'] });
+  expect(tallyBattle(run, opening, on(2, 4), null).flags).toBe(1);
+  // B4 is midfield on the 5×5 board.
+  expect(tallyBattle(run, opening, on(1, 3), null).flags).toBe(0);
+});

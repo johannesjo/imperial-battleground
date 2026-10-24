@@ -371,7 +371,7 @@ export function terrainSummary(plan: { terrain: TerrainMap }): string {
   const woods = count('woods'), hills = count('hill'), farmhouses = count('farmhouse');
   const parts = [woods && `${woods} wood${woods === 1 ? '' : 's'}`, hills && `${hills} hill${hills === 1 ? '' : 's'}`,
     farmhouses && `${farmhouses} farmhouse${farmhouses === 1 ? '' : 's'}`].filter(Boolean);
-  return parts.length ? parts.join(', ') : 'Open field';
+  return parts.length ? parts.join(', ') : 'All plain';
 }
 function showHordeRoutes() {
   if (!horde) return;
