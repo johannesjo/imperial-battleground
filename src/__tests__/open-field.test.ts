@@ -3,7 +3,7 @@ import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveSelection
 import { computerStep } from '../ai';
 import { applyBattleCommand, BattleRecording, replayBattle, stateFingerprint } from '../commands';
 import { rested } from '../horde';
-import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
+import { createDeploymentState, deploymentView, quickDeployment, readyDeployment, seesEnemyFormation } from '../deployment';
 import { forecastMove } from '../forecast';
 import { boardCols, boardRows, createInitialState, createUnit, flagSquare, getHomeRow } from '../game-state';
 import { isFairInitialState } from '../online-core';
@@ -79,6 +79,35 @@ describe('Open Field board', () => {
 
   test('online matches cannot start on the Open Field', () => {
     expect(isFairInitialState(createDeploymentState(SCENARIOS[0]!, true), 0)).toBe(false);
+  });
+});
+
+describe('Open Field deployment', () => {
+  const blueReady = (openField: boolean) => readyDeployment(quickDeployment(createDeploymentState(SCENARIOS[0]!, openField)));
+  const units = (state: GameState, owner: number) => state.grid.flat().flatMap(sq => sq.units).filter(u => u.owner === owner);
+
+  test('Red sees Blue\'s placed troops, but not its reserve', () => {
+    const red = { ...blueReady(true), phase: 'deployment' as const };
+    expect(seesEnemyFormation(red)).toBe(true);
+    expect(units(deploymentView(red), 1).length).toBe(units(red, 1).length);
+    expect(units(red, 1).length).toBeGreaterThan(0);
+    expect(deploymentView(red).p1Reserve).toEqual([]);
+  });
+
+  test('Blue never sees Red, and the classic board stays hidden for both', () => {
+    expect(seesEnemyFormation(createDeploymentState(SCENARIOS[0]!, true))).toBe(false);
+    const classic = { ...blueReady(false), phase: 'deployment' as const };
+    expect(seesEnemyFormation(classic)).toBe(false);
+    expect(units(deploymentView(classic), 1)).toEqual([]);
+  });
+
+  test('Red\'s quick formation aims its guns down the columns Blue\'s troops hold', () => {
+    const red = { ...blueReady(true), phase: 'deployment' as const };
+    const line = (col: number) => red.grid.flat().filter(sq => sq.position.col === col).flatMap(sq => sq.units)
+      .filter(u => u.owner === 1 && u.type !== 'artillery').length;
+    const most = Math.max(...[0, 1, 2, 3, 4].map(line));
+    const gunCols = quickDeployment(red).grid.flat().filter(sq => sq.units.some(u => u.owner === 2 && u.type === 'artillery')).map(sq => sq.position.col);
+    expect(gunCols.some(col => line(col) === most)).toBe(true);
   });
 });
 

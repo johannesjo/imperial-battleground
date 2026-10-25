@@ -1494,6 +1494,9 @@ function placeDeployment(state, id, to) {
     return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
   });
 }
+function seesEnemyFormation(state) {
+  return !!state.openField && state.phase === "deployment" && state.currentPlayer === 2 && !!state.deploymentReady?.includes(1);
+}
 function quickDeployment(state) {
   if (!editable(state))
     return state;
@@ -1503,6 +1506,8 @@ function quickDeployment(state) {
   const hill = (col) => getSquare(state, { col, row })?.terrain === "hill";
   const woods = (col) => getSquare(state, { col, row })?.terrain === "woods";
   const cols = boardCols(state);
+  const seen = seesEnemyFormation(state);
+  const enemies = (col, type) => seen ? state.grid.flat().filter((sq) => sq.position.col === col).flatMap((sq) => sq.units).filter((u) => u.owner !== state.currentPlayer && (type ? u.type === type : u.type !== "artillery")).length : 0;
   const columns = cols === 3 ? [[1, 0, 2], [0, 2, 1], [2, 1, 0]] : [[2, 1, 3, 0, 4], [0, 4, 1, 3, 2], [1, 3, 2, 0, 4]];
   for (let rank = 0;rank < 3; rank++)
     for (const [type, queue] of queues.entries()) {
@@ -1511,7 +1516,11 @@ function quickDeployment(state) {
         continue;
       const preferred = columns[type === 3 ? 0 : type].map((col) => state.currentPlayer === 1 ? col : cols - 1 - col);
       if (type === 2)
-        preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
+        preferred.sort((a, b) => enemies(b) - enemies(a) || Number(hill(b)) - Number(hill(a)));
+      if (type === 1)
+        preferred.sort((a, b) => enemies(a, "infantry") - enemies(b, "infantry"));
+      if (type === 0)
+        preferred.sort((a, b) => enemies(a, "artillery") - enemies(b, "artillery"));
       if (type === 3)
         preferred.sort((a, b) => Number(woods(b)) - Number(woods(a)));
       for (let offset = 0;offset < cols; offset++) {
