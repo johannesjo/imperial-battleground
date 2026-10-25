@@ -63,15 +63,14 @@ export function renderReserve(rc: RenderContext, state: GameState, player: Playe
 
 // --- Unit rendering in grid ---
 
-export function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string, candidates: string[] = [], feint?: string): void {
+export function renderTroops(rc: RenderContext, poses: TroopPose[], gridTop: number, selectedUnitIds: string[], flipped: boolean, preview?: SquarePreview, frontId?: string, candidates: string[] = []): void {
   const { ctx, cellSize, gridOffsetX } = rc;
   for (const pose of [...poses].sort((a, b) => a.y - b.y)) {
     const unit = pose.unit;
     const { x: cx, y: cy } = boardToScreen(rc, pose.x, pose.y);
     const size = pose.size * cellSize * rc.unitScale;
     const selected = selectedUnitIds.includes(unit.id);
-    // A Feint card leaves a regiment that has fired free to move.
-    const spent = !unit.advance && ((unit.hasAttacked && !(unit.id === feint && !unit.hasMoved)) || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
+    const spent = !unit.advance && (unit.hasAttacked || (unit.hasMoved && (!isFast(unit) || unit.movedSquares !== 1)));
     ctx.save();
     ctx.globalAlpha = pose.opacity;
     if (selected) {

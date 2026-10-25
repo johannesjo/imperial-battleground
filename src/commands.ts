@@ -4,7 +4,6 @@ import { getValidGroupMoves, getValidMoves } from './rules';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
 import { DEFAULT_AP, GRID_COLS, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION } from './types';
 import { figureHp } from './combat';
-import { HAND_SIZE, cardsFingerprint, playCard, playedCard, validCards } from './cards';
 
 export type BattleCommand =
   | { type: 'move'; ids: string[]; from: Position; to: Position }
@@ -13,8 +12,6 @@ export type BattleCommand =
   | { type: 'square'; at: Position }
   /** The regiments `ids` at `at` stand to. */
   | { type: 'standTo'; at: Position; ids: string[] }
-  /** Command Cards only: play the card in hand slot `slot`, on a regiment or a tile if it needs one. */
-  | { type: 'card'; slot: number; id?: string; at?: Position }
   | { type: 'endTurn' | 'continue' | 'concede' };
 export interface CommandEnvelope {
   sequence: number;
@@ -53,8 +50,6 @@ function validCommand(value: unknown, board: Dimensions): value is BattleCommand
     case 'attack': return ids(value.ids) && at(value.target);
     case 'square': return at(value.at);
     case 'standTo': return at(value.at) && ids(value.ids);
-    case 'card': return integer(value.slot, 0, HAND_SIZE - 1) && (value.id === undefined || (typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 100))
-      && (value.at === undefined || at(value.at));
     case 'endTurn': case 'continue': case 'concede': return true;
     default: return false;
   }
@@ -75,8 +70,7 @@ export function stateFingerprint(state: GameState): string {
   const reserve = state.reserveOrders ? [['reserve', state.reserveOrders[1] ?? 0, state.reserveOrders[2] ?? 0]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
     ...opening, ...canister, ...reserve, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []),
-    // Command Cards are appended only when present, so fingerprints of ordinary battles are unchanged.
-    ...(state.cards ? [cardsFingerprint(state.cards)] : []), ...(state.openField ? ['open-field'] : []),
+    ...(state.openField ? ['open-field'] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -121,7 +115,6 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
     case 'standTo':
       if (standToRegiments(state, command.at, command.ids).length !== command.ids.length) throw new Error('Those regiments cannot stand to');
       next = standTo(state, command.at, command.ids); break;
-    case 'card': next = playCard(state, command.slot, { ...command.id !== undefined ? { id: command.id } : {}, ...command.at ? { at: command.at } : {} }); break;
     case 'endTurn': next = endTurn(state); break;
     case 'concede': next = { ...state, phase: 'game-over', winner: state.currentPlayer === 1 ? 2 : 1 }; break;
   }
@@ -145,9 +138,7 @@ function validOrders(value: Record<string, unknown>): boolean {
   const player = value.currentPlayer as Player;
   const max = DEFAULT_AP + Number(extra?.[player] ?? 0) + (Number(value.turnNumber) <= OPENING_TURNS ? Number(opening?.[player] ?? 0) : 0)
     + Number(reserve?.[player] ?? 0);
-  // An Extra Orders card played this turn adds one order above the usual number.
-  const card = value.cards !== undefined && playedCard(value as unknown as GameState) === 'orders' ? 1 : 0;
-  return value.maxActionPoints === max && integer(value.actionPoints, 0, max + card);
+  return value.maxActionPoints === max && integer(value.actionPoints, 0, max);
 }
 
 function validSnapshot(value: unknown): value is GameState {
@@ -155,7 +146,8 @@ function validSnapshot(value: unknown): value is GameState {
   if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
       || (value.holdTurns !== undefined && !integer(value.holdTurns, 1, 100))
       || (value.openField !== undefined && value.openField !== true)
-      || (value.cards !== undefined && !validCards(value.cards, board))
+      // Command Cards were removed: a saved battle that dealt them can no longer be replayed.
+      || value.cards !== undefined
       || !validOrders(value) || value.phase !== 'playing' || value.winner !== null
       || !Array.isArray(value.grid) || value.grid.length !== board.rows || !Array.isArray(value.p1Reserve) || !Array.isArray(value.p2Reserve)) return false;
   const seen = new Set<string>();
@@ -262,10 +254,7 @@ export class BattleRecording {
     else if (attack) command = { type: 'attack', ids: attack.attackerIds, target: attack.targetSquare };
     else if (before.phase === 'handoff') command = { type: 'continue' };
     else if (before.currentPlayer !== after.currentPlayer) command = { type: 'endTurn' };
-    else if (after.cards?.played && !before.cards?.played) {
-      const { slot, id, at } = after.cards.played;
-      command = { type: 'card', slot, ...id !== undefined ? { id } : {}, ...at ? { at } : {} };
-    } else {
+    else {
       const moved = after.grid.flat().flatMap(sq => sq.units.map(unit => ({ unit, to: sq.position,
         from: before.grid.flat().find(old => old.units.some(u => u.id === unit.id))?.position })))
         .filter(p => !p.from || p.from.col !== p.to.col || p.from.row !== p.to.row);
