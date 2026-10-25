@@ -52,6 +52,11 @@ export function renderReserve(rc: RenderContext, state: GameState, player: Playe
     drawRegiment(ctx, unit.type, player, x, cy, size, facing, unit.level, undefined,
       moving ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined, undefined, flairOf(unit));
     drawRankBadge(ctx, unit, x, cy, size);
+    // Horde wounds carry over between waves: a regiment short of figures says so, since resting it in reserve heals it.
+    if (unit.maxLevel && unit.level < unit.maxLevel) {
+      ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#ffb38a';
+      ctx.fillText(`${unit.level}/${unit.maxLevel}`, x, cy + size * 0.4);
+    }
     if (selectedUnitIds.includes(unit.id)) {
       const bounds = regimentBounds(unit.type, player, size, facing, unit.level);
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 2;

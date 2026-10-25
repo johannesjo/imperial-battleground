@@ -114,7 +114,7 @@ export function hordeMarshal(run: HordeRun): HordeMarshal | undefined {
 /** Harder levels after a win, each adding its modifier to those below it. Winning at a level unlocks the next. */
 export const HORDE_GLORY = [
   { title: 'Seasoned foe', description: 'Enemy regiments deal +2 damage per figure.' },
-  { title: 'Lean camp', description: 'Two upgrades to choose from after a victory, not three.' },
+  { title: 'Lean camp', description: 'Two cards to choose from after a victory, not three.' },
   { title: 'Hard marches', description: 'From wave 3, every battle is a forced march.' },
   { title: 'Full ranks', description: 'Enemy regiments bring +1 figure (max 5).' },
   { title: 'Old soldiers', description: 'Every enemy regiment is a Veteran.' },
@@ -124,7 +124,7 @@ export const GLORY_POWER = 2;
 const glory = (run: Pick<HordeRun, 'glory'>, level: number) => (run.glory ?? 0) >= level;
 
 /** Each wave and purpose draws its own stream, so one player's choices never shift another's offers. */
-export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'cards' | 'start'): () => number {
+export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'rewards' | 'cards' | 'start'): () => number {
   if (run.seed === undefined) return Math.random;
   let hash = 2166136261;
   for (const char of `${run.seed}:${run.wave}:${purpose}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -199,13 +199,24 @@ export const HORDE_ARMIES: Record<HordeArmyId, HordeArmy> = {
 export const dugInTerrain = (terrain: TerrainMap): TerrainMap =>
   terrain.map((row, r) => r === terrain.length - 1 ? row.map(() => 'woods' as const) : row);
 
+/** What winning a route's battle earns on top of the usual spoils: a choice of upgrade or reinforcement cards,
+ *  or a camp that heals the whole army. */
+export type HordeReward = 'upgrade' | 'reinforcements' | 'camp';
+export const HORDE_REWARDS: readonly HordeReward[] = ['upgrade', 'reinforcements', 'camp'];
+
 /** A forced march brings the enemy reinforcements, and its victors greater spoils. */
 export interface HordePlan {
   readonly army: HordeArmyId;
   readonly terrain: TerrainMap;
   readonly forced?: boolean;
   readonly objective?: 'hold';
+  /** Missing on the opening battle and in saves from before route rewards: an upgrade. */
+  readonly reward?: HordeReward;
 }
+
+export const hordeReward = (plan: HordePlan | undefined): HordeReward => plan?.reward ?? 'upgrade';
+/** Experience for every regiment after a camp. */
+export const CAMP_EXPERIENCE = 1;
 
 /** The run ends in victory once this wave is cleared. */
 export const HORDE_FINAL_WAVE = 10;
@@ -294,10 +305,14 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
   return { ...createUnit(type, 1, maxLevel), maxLevel, experience: 0, powerBonus: run.buffs.power[type] ?? 0 };
 }
 
+/** Ready for the next battle with the figures it has: orders and battle flags reset, partial wounds cleared. */
+export function readied({ shaken: _, advance: __, square: ___, alert: _a, volleyed: _v, shakenNext: _n, ...unit }: Unit): Unit {
+  return { ...unit, wounds: 0, hasMoved: false, hasAttacked: false, movedSquares: 0 };
+}
+
 /** Healed back to full strength and ready for the next battle. */
-export function rested({ shaken: _, advance: __, square: ___, alert: _a, volleyed: _v, shakenNext: _n, ...unit }: Unit): Unit {
-  return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
-    hasMoved: false, hasAttacked: false, movedSquares: 0 };
+export function rested(unit: Unit): Unit {
+  return { ...readied(unit), level: unit.maxLevel ?? unit.level };
 }
 
 /** A run's ground: the Open Field's 4×5, always symmetric, or the classic 3×4. */
@@ -323,9 +338,10 @@ export function startHorde(random?: () => number, options: { commander?: HordeCo
   return { ...run, ...marshals, army };
 }
 
-/** Two different battles to march into next; often one of them is a forced march.
- *  The final wave is the strongest battle of the run: both enemies come by forced march. */
-export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random): HordePlan[] {
+/** Two different battles to march into next; often one of them is a forced march. Each earns a different reward,
+ *  drawn from its own stream so the routes' own draws never shift.
+ *  The final wave is the strongest battle of the run: both enemies come by forced march, for no reward but victory. */
+export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random, rewards: () => number = hordeRandom(run, 'rewards')): HordePlan[] {
   const armies = Object.keys(HORDE_ARMIES) as HordeArmyId[];
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
@@ -337,11 +353,24 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
     const terrain = hordeGround(run, false, random);
     return HORDE_ARMIES[army].dugIn ? dugInTerrain(terrain) : HORDE_ARMIES[army].frontier ? frontierTerrain(terrain) : terrain;
   };
-  return [
+  const plans: HordePlan[] = [
     { army: first, terrain: ground(first), ...march(isFinalWave(run)),
       ...([3, 6, 9].includes(run.wave) ? { objective: 'hold' as const } : {}) },
     { army: second, terrain: ground(second), ...march(random() < 0.5 || isFinalWave(run)) },
   ];
+  if (isFinalWave(run)) return plans;
+  const kinds = [...HORDE_REWARDS];
+  const firstReward = kinds.splice(Math.floor(rewards() * kinds.length), 1)[0]!;
+  const secondReward = kinds[Math.floor(rewards() * kinds.length)]!;
+  return [{ ...plans[0]!, reward: firstReward }, { ...plans[1]!, reward: secondReward }];
+}
+
+/** The route card's lead line: what winning its battle earns beyond the usual spoils. */
+export function hordeRewardText(run: HordeRun, plan: HordePlan): string {
+  const cards = glory(run, 2) ? 2 : 3, reward = hordeReward(plan);
+  if (reward === 'camp') return `Camp: every regiment heals to full, +${CAMP_EXPERIENCE} XP`;
+  if (reward === 'reinforcements' && run.army.length < 24) return `Reinforcements: choose 1 of ${cards} sets of new regiments`;
+  return `Upgrade: choose 1 of ${cards} upgrades`;
 }
 
 export function chooseHordeRoute(run: HordeRun, plan: HordePlan): HordeRun {
@@ -367,7 +396,8 @@ export function createHordeBattle(run: HordeRun): GameState {
   const redOpening = Math.min(OPENING_BARRAGE_ORDERS, Math.max(marshal === 'hammer' ? OPENING_BARRAGE_ORDERS : 0, enemy.openingOrders ?? 0));
   const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...redOpening ? { 2: redOpening } : {} };
   const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' || enemy.canister ? [2 as const] : []];
-  return { ...state, p1Reserve: run.army.map(rested),
+  // Wounds carry over between waves: only resting in reserve or a camp heals (completeHordeWave).
+  return { ...state, p1Reserve: run.army.map(readied),
     ...(plan.objective === 'hold' ? { holdTurns: HORDE_HOLD_TURNS } : {}),
     // Blue opens the battle, so its first turn already carries the extra orders.
     ...(Object.keys(extraOrders).length ? { extraOrders } : {}),
@@ -399,9 +429,10 @@ export function hordeRunLosses(run: HordeRun, finalState: GameState): number {
   return (run.lost ?? 0) + run.army.filter(original => !surviving.has(original.id)).length;
 }
 
-/** Blue's survivors of a won battle, healed, with experience for those that fought; and the regiments lost.
- *  Shared by Horde waves and campaign battles. */
-export function carryOverSurvivors(army: readonly Unit[], finalState: GameState, experience: number): { army: Unit[]; lost: Unit[] } {
+/** Blue's survivors of a won battle, with experience for those that fought; and the regiments lost. Shared by Horde
+ *  waves and campaign battles. The campaign heals every survivor; Horde (`heal: false`) heals only regiments that
+ *  stayed in reserve all battle, and the rest keep the figures they lost. */
+export function carryOverSurvivors(army: readonly Unit[], finalState: GameState, experience: number, heal = true): { army: Unit[]; lost: Unit[] } {
   const deployed = finalState.grid.flat().flatMap(square => square.units).filter(unit => unit.owner === 1 && unit.level > 0);
   const surviving = survivors(finalState);
   const fought = new Set(deployed.map(unit => unit.id));
@@ -409,8 +440,9 @@ export function carryOverSurvivors(army: readonly Unit[], finalState: GameState,
     army: army.flatMap(original => {
       const survivor = surviving.get(original.id);
       if (!survivor) return [];
-      return [rested({ ...survivor, maxLevel: original.maxLevel ?? original.level,
-        experience: (original.experience ?? 0) + (fought.has(original.id) ? experience : 0) })];
+      const carried = { ...survivor, maxLevel: original.maxLevel ?? original.level,
+        experience: (original.experience ?? 0) + (fought.has(original.id) ? experience : 0) };
+      return [heal || !fought.has(original.id) ? rested(carried) : readied(carried)];
     }),
     lost: army.filter(original => !surviving.has(original.id)),
   };
@@ -418,7 +450,10 @@ export function carryOverSurvivors(army: readonly Unit[], finalState: GameState,
 
 export function completeHordeWave(run: HordeRun, finalState: GameState): HordeRun {
   if (finalState.phase !== 'game-over' || finalState.winner !== 1) return run;
-  const { army, lost } = carryOverSurvivors(run.army, finalState, hordeExperience(run.plan));
+  const carried = carryOverSurvivors(run.army, finalState, hordeExperience(run.plan), false), lost = carried.lost;
+  // A camp heals every survivor and adds experience; the wave advances once the camp is broken (breakCamp).
+  const army = hordeReward(run.plan) !== 'camp' ? carried.army
+    : carried.army.map(unit => rested({ ...unit, experience: (unit.experience ?? 0) + CAMP_EXPERIENCE }));
   const captured = run.plan && HORDE_ARMIES[run.plan.army].captured;
   const joining = [...Array.from({ length: replacementCount(run) }, (_, i) => lost[i]?.type ?? fallbackType(run)), ...captured ? [captured] : []]
     .map(type => recruit(run, type));
@@ -434,11 +469,20 @@ const GUARD_WAVE = 5;
 const GUARD_CHANCE = 0.25;
 const guardAvailable = (run: HordeRun) => run.wave >= GUARD_WAVE && !run.buffs.guard && run.army.length < 24;
 
+/** Cards that add regiments, offered by a Reinforcements route; every other card is an upgrade. */
+const REINFORCEMENT_CARDS = ['infantry-reinforcements', 'combined-reinforcements', 'artillery-reinforcements', 'conscript-reinforcements'];
+
+/** After a camp, the march goes on without a card. */
+export const breakCamp = (run: HordeRun): HordeRun => ({ ...run, wave: run.wave + 1 });
+
 /** The whole deck is shuffled with a fixed number of draws before ineligible cards are dropped, so on a daily
- *  run two armies eligible for the same cards are offered them in the same order. */
-export function chooseHordeCards(run: HordeRun, random: () => number = Math.random): HordeCard[] {
+ *  run two armies eligible for the same cards are offered them in the same order. A full army offered
+ *  reinforcements gets upgrades instead. */
+export function chooseHordeCards(run: HordeRun, random: () => number = Math.random, reward: HordeReward = hordeReward(run.plan)): HordeCard[] {
   const guardRoll = random() < GUARD_CHANCE;
-  return shuffled(CARDS, random).filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
+  const reinforcements = reward === 'reinforcements' && run.army.length < 24;
+  return shuffled(CARDS, random).filter(card => REINFORCEMENT_CARDS.includes(card.id) === reinforcements)
+    .filter(card => (card.id !== 'figures' || run.buffs.figures < 3)
     && (card.id !== 'orders' || (run.buffs.orders ?? 0) < MAX_EXTRA_ORDERS)
     && (!card.id.endsWith('reinforcements') || run.army.length < 24)
     && !taken(run, card.id)
@@ -491,7 +535,7 @@ export function hordeArmySummary(run: HordeRun): { army: string; upgrades: strin
     .filter(([, count]) => count).map(([type, count]) => `${count} ${ROSTER_NAMES[type][count === 1 ? 0 : 1]}`);
   const ranks = (['Guard', 'Elite', 'Veteran'] as const).map(rank => [rank, run.army.filter(unit => troopRank(unit) === rank).length] as const)
     .filter(([, count]) => count).map(([rank, count]) => `${count} ${rank}${count === 1 || rank === 'Guard' ? '' : 's'}`);
-  const figures = run.army.reduce((sum, unit) => sum + (unit.maxLevel ?? unit.level), 0);
+  const figures = run.army.reduce((sum, unit) => sum + unit.level, 0), full = run.army.reduce((sum, unit) => sum + (unit.maxLevel ?? unit.level), 0);
   const { buffs } = run;
   const upgrades = [
     ...(['infantry', 'cavalry', 'artillery'] as const).filter(type => buffs.power[type]).map(type => `${ROSTER_NAMES[type][1][0]!.toUpperCase()}${ROSTER_NAMES[type][1].slice(1)} +${buffs.power[type]}`),
@@ -500,7 +544,7 @@ export function hordeArmySummary(run: HordeRun): { army: string; upgrades: strin
     ...buffs.barrage ? ['Barrage'] : [], ...buffs.canister ? ['Canister'] : [],
     ...run.glory ? [`Glory ${run.glory}`] : [], ...run.openField ? ['Open Field'] : [],
   ];
-  return { army: `${run.army.length} regiments, ${figures} figures: ${[...types, ...ranks].join(' · ')}`, upgrades: upgrades.join(' · ') };
+  return { army: `${run.army.length} regiments, ${figures === full ? figures : `${figures}/${full}`} figures: ${[...types, ...ranks].join(' · ')}`, upgrades: upgrades.join(' · ') };
 }
 
 // Ranks live in their own module so the ranked referee bundle needs no Horde data.

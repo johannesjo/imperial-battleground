@@ -2,8 +2,8 @@
 // Horde runs between battles: the commander choice, the camp after each wave (upgrade, then route),
 // defeat and the final result, autosaves, and the Daily March board.
 import type { HordeCommander, HordeCommanderId, HordeRun } from '../horde';
-import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, hordeExperience, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, HORDE_HOLD_TURNS, HORDE_GLORY, isFinalWave, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses, hordeArmySummary } from '../horde';
-import { loadHordeSave, writeHordeSave, type HordeSave } from '../horde-save';
+import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, hordeExperience, hordeReward, hordeRewardText, breakCamp, CAMP_EXPERIENCE, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, HORDE_HOLD_TURNS, HORDE_GLORY, isFinalWave, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses, hordeArmySummary } from '../horde';
+import { loadHordeSave, writeHordeSave, type HordeBattleSave, type HordeSave } from '../horde-save';
 import { levelRecord, loadHordeRecords, recordHordeRun, saveHordeRecords, unlockedGlory } from '../horde-records';
 import type { AIDifficulty } from '../ai';
 import { saveSettings } from '../settings';
@@ -12,7 +12,7 @@ import type { TerrainMap } from '../terrain';
 import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from '../daily';
 import { battleReport, battleHighlights } from '../battle-summary';
 import { enemyArt, upgradeArt } from '../card-art';
-import { activeAnimation, bestBlueAssault, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
+import { activeAnimation, bestBlueAssault, computerRunning, hordeBattle, hordeBattleProgress, openingState, resumeHordeBattle, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
 import { introduceOpenField, opponent, setOpponent, setPlayMode, settings } from './menus';
 import { coordinate } from '../feedback';
 import { leaveOnline } from './online-play';
@@ -60,10 +60,13 @@ export function resetWave() {
   waveSettled = false;
 }
 
-function checkpointHorde(stage: HordeSave['stage'], begun = false) {
+/** How far the saved battle had got, so the save is rewritten only after a new order. */
+let savedProgress: string | null = null;
+function checkpointHorde(stage: HordeSave['stage'], battle?: HordeBattleSave) {
   if (!horde) return;
+  if (!battle) savedProgress = null;
   const save: HordeSave = { version: 1, run: horde, stage, dailyDay, boardRun,
-    difficulty: opponent, ...begun ? { begun } : {},
+    difficulty: opponent, ...battle ? { battle } : {},
     report: campReport, summary: campSummary };
   if (dailyDay) savedDaily = save; else savedHorde = save;
   hordeSaved = writeHordeSave(!!dailyDay, save);
@@ -77,16 +80,14 @@ function openHorde(daily: boolean) {
   setOpponent(save.difficulty);
   hideBoard();
   if (save.stage === 'battle') {
-    // Switching runs from the commander screen goes straight back into battle.
+    // Switching runs from the commander screen goes straight back into battle, where it was left. A battle that
+    // can't be replayed (saved under other rules, or damaged) starts again from the wave's opening army.
     hordeCamp.close();
-    // A battle that had begun is fought again from its start: after a defeat, or after leaving it.
-    if (save.begun) {
-      // Capped like the save check and the board, so a long run never writes a save it then rejects.
-      horde = { ...horde, retries: Math.min(1000, (horde.retries ?? 0) + 1) };
-      if (boardRun && dailyDay) updateDailyRecord(dailyDay, horde.wave - 1, horde.lost ?? 0, horde.retries);
+    const opening = createHordeBattle(horde);
+    if (!save.battle || !resumeHordeBattle(save.battle, opening)) {
       checkpointHorde('battle');
+      startBattle(opening);
     }
-    startBattle(createHordeBattle(horde));
   }
   else {
     waveSettled = true;
@@ -152,7 +153,7 @@ function showHordeCommanders(daily: boolean) {
     ? 'Your commander sets your starting army and how it grows. Enemy marshals lead the 5th and final waves.'
     : practice
     ? 'Everyone faces the same commanders, battles and Veteran opponent today. Your board run is already in; this one is practice.'
-    : 'Everyone faces the same commanders, battles and Veteran opponent today. Retried waves show on the board. Saved until you finish or end it.';
+    : 'Everyone faces the same commanders, battles and Veteran opponent today. Saved until you finish or end it.';
   document.getElementById('horde-choice')!.textContent = `Choose a commander → Wave 1${practice ? ' · practice run' : dailyDay ? ' · counts for the board' : ''}`;
   hordeMarshalNote.hidden = true;
   syncHordeMode();
@@ -298,7 +299,8 @@ export function campAfterBattle() {
 function showHordeCamp() {
   if (!horde) return;
   waveSettled = true;
-  if (state.winner !== 1) { showHordeFinal(horde.wave - 1, hordeRunLosses(horde, state), false); return; }
+  // No retries: a defeat ends the run.
+  if (state.winner !== 1) { showHordeFinal(horde.wave - 1, hordeRunLosses(horde, state)); return; }
   if (isFinalWave(horde)) { showHordeFinal(horde.wave, hordeRunLosses(horde, state)); return; }
   const previousArmy = horde.army;
   const stats = openingState ? tallyBattle(horde, openingState, state, bestBlueAssault) : horde.stats;
@@ -309,7 +311,13 @@ function showHordeCamp() {
   const reinforcements = horde.army.filter(unit => !previousArmy.some(previous => previous.id === unit.id));
   const recruited = (['infantry', 'warriors', 'cavalry', 'artillery'] as const).map(type => [type, reinforcements.filter(unit => unit.type === type).length] as const)
     .filter(([, count]) => count).map(([type, count]) => `+${regimentCount(type, count)}`).join(' · ');
-  document.getElementById('horde-summary')!.textContent = `${horde.commander ? `${commanderTitle(horde)} · ` : ''}Army healed · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
+  const camp = hordeReward(horde.plan) === 'camp';
+  const healed = horde.army.filter(unit => {
+    const previous = previousArmy.find(u => u.id === unit.id);
+    return previous && previous.level < (previous.maxLevel ?? previous.level) && unit.level === unit.maxLevel;
+  }).length, wounded = horde.army.filter(unit => unit.level < (unit.maxLevel ?? unit.level)).length;
+  const health = camp ? `Camp: army healed, +${CAMP_EXPERIENCE} XP` : [healed && `${healed} rested to full`, wounded ? `${wounded} wounded` : 'No wounded'].filter(Boolean).join(' · ');
+  document.getElementById('horde-summary')!.textContent = `${horde.commander ? `${commanderTitle(horde)} · ` : ''}${health} · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -318,6 +326,8 @@ function showHordeCamp() {
   if (promotions.length) campReport.push(`Promoted: ${(['Veteran', 'Elite'] as const).map(rank => [rank, promotions.filter(u => troopRank(u) === rank).length] as const)
     .filter(([, count]) => count).map(([rank, count]) => `${count} ${rank}`).join(' · ')}`);
   campSummary = document.getElementById('horde-summary')!.textContent!;
+  // A camp has no card to choose: the march goes straight on to the next battle.
+  if (camp) { horde = breakCamp(horde); renderHordeReport(campReport); showHordeRoutes(); return; }
   checkpointHorde('reward');
   showHordeReward();
 }
@@ -326,7 +336,8 @@ function showHordeReward() {
   hordeCamp.dataset.screen = 'reward';
   renderHordeReport(campReport);
   renderHordeArmy();
-  document.getElementById('horde-choice')!.textContent = `Choose an upgrade → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
+  const reinforcements = hordeReward(horde.plan) === 'reinforcements' && horde.army.length < 24;
+  document.getElementById('horde-choice')!.textContent = `Choose ${reinforcements ? 'reinforcements' : 'an upgrade'} → ${horde.wave + 1 >= HORDE_FINAL_WAVE ? 'Final wave' : `Wave ${horde.wave + 1} of ${HORDE_FINAL_WAVE}`}`;
   const cards = document.getElementById('horde-cards')!;
   const offered = chooseHordeCards(horde, hordeRandom(horde, 'cards'));
   cards.replaceChildren(...offered.map(card => {
@@ -406,6 +417,7 @@ function showHordeRoutes() {
     };
     // What differs between the routes comes first, so they compare without scrolling back on a phone.
     // Each row states its numbers outright; the orange edge alone marks the forced march.
+    if (plan.reward) fact('Reward', hordeRewardText(run, plan), `reward ${plan.reward}`);
     const enemies = hordeEnemyRegiments(run, plan), extra = forcedMarchRegiments(run.wave);
     fact('Enemy', isFinalWave(run) ? `${enemies} regiments, all Veterans`
       : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);
@@ -431,19 +443,17 @@ function showHordeRoutes() {
 export function hordeConceded() {
   if (horde) { waveSettled = true; showHordeFinal(horde.wave - 1, hordeRunLosses(horde, state)); }
 }
-/** A defeat keeps the opening checkpoint. Only completion or deliberate abandonment ends the run. */
-function showHordeFinal(cleared: number, lost = horde?.lost ?? 0, finished = true) {
-  if (finished) {
-    if (dailyDay) savedDaily = null; else savedHorde = null;
-    hordeSaved = writeHordeSave(!!dailyDay, null);
-  }
+/** The run is over: won, lost (there are no retries) or ended. Its autosave goes. */
+function showHordeFinal(cleared: number, lost = horde?.lost ?? 0) {
+  if (dailyDay) savedDaily = null; else savedHorde = null;
+  hordeSaved = writeHordeSave(!!dailyDay, null);
   // The battle that ended the run is still on the board; earlier ones are in the run's tallies.
-  const lastBattle = ['battle', 'defeat'].includes(hordeCamp.dataset.screen ?? '') ? openingState : null;
+  const lastBattle = hordeCamp.dataset.screen === 'battle' ? openingState : null;
   renderHordeReport(lastBattle ? [...battleReport(lastBattle, state), ...battleHighlights(state, strongestAssault)] : campReport);
-  renderHordeStats(finished && horde ? lastBattle ? tallyBattle(horde, lastBattle, state, bestBlueAssault) : horde.stats : undefined, horde?.retries ?? 0);
+  renderHordeStats(horde ? lastBattle ? tallyBattle(horde, lastBattle, state, bestBlueAssault) : horde.stats : undefined, horde?.retries ?? 0);
   const retry = document.getElementById('horde-retry')!;
-  retry.textContent = !finished ? `Retry wave ${horde?.wave}` : dailyDay ? 'Rally again → Today\'s Daily March' : 'Rally again → New run';
-  if (finished && dailyDay && horde?.commander) {
+  retry.textContent = dailyDay ? 'Rally again → Today\'s Daily March' : 'Rally again → New run';
+  if (dailyDay && horde?.commander) {
     const day = dailyDay, run = horde;
     if (dailyFinish?.run !== run) {
       if (boardRun) updateDailyRecord(day, cleared, lost, run.retries ?? 0);
@@ -460,21 +470,18 @@ function showHordeFinal(cleared: number, lost = horde?.lost ?? 0, finished = tru
   } else hideBoard();
   hordeMarshalNote.hidden = true;
   const level = runLevel(), won = cleared >= HORDE_FINAL_WAVE;
-  // Each finished run is recorded once; a defeat still waiting on a retry only counts toward the best.
+  // Each finished run is recorded once.
   let newBest = false, unlocked: number | null = null;
   if (horde && recordedRun !== horde) {
     const result = recordHordeRun(records, { level, commander: horde.commander, cleared, glory: horde.glory });
     records = result.records; newBest = result.newBest; unlocked = result.unlocked;
     saveHordeRecords(records);
-    if (finished) recordedRun = horde;
-    else newBest = false;
+    recordedRun = horde;
   }
   const best = levelRecord(records, level).best;
-  hordeCamp.dataset.screen = finished ? 'final' : 'defeat';
-  document.getElementById('horde-title')!.textContent = !finished ? `Wave ${horde?.wave} lost` : won ? 'The horde is broken' : newBest ? 'A new personal best' : 'Your next stand awaits';
-  document.getElementById('horde-summary')!.textContent = !finished
-    ? `Your army at the start of this wave is saved. Retry the wave${boardRun ? ' (shown on the board as a retry)' : ''}, or save and return later.`
-    : won
+  hordeCamp.dataset.screen = 'final';
+  document.getElementById('horde-title')!.textContent = won ? 'The horde is broken' : newBest ? 'A new personal best' : 'Your next stand awaits';
+  document.getElementById('horde-summary')!.textContent = won
     ? `All ${HORDE_FINAL_WAVE} waves cleared. The enemy's last and strongest army has fallen.`
     : cleared
     ? 'Well fought. Now take it one wave further.'
@@ -486,7 +493,7 @@ function showHordeFinal(cleared: number, lost = horde?.lost ?? 0, finished = tru
     : best >= HORDE_FINAL_WAVE
     ? `${LEVEL_NAMES[level]} best: ${best} · Horde conquered${horde?.glory ? ` · Glory ${horde.glory}` : ''}`
     : `${LEVEL_NAMES[level]} best: ${best} · Next target: ${best + 1} cleared`;
-  document.getElementById('horde-leave')!.textContent = finished ? 'Main menu' : 'Abandon run';
+  document.getElementById('horde-leave')!.textContent = 'Main menu';
   presentCamp(retry);
 }
 /** The run's tallies as a grid of tiles under the score; hidden before any battle was fought. */
@@ -506,21 +513,24 @@ function renderHordeStats(stats: HordeStats | undefined, retries: number) {
 
 /** Menu buttons and in-battle Horde controls, refreshed on every draw. */
 export function syncHordeControls() {
-  // Once the armies meet, leaving or losing the battle makes its next start a retry.
-  const save = dailyDay ? savedDaily : savedHorde;
-  if (horde && !waveSettled && save?.stage === 'battle' && !save.begun && ['playing', 'handoff'].includes(state.phase)) checkpointHorde('battle', true);
+  // Once the armies meet, the battle is saved after every order, so leaving it (or Android closing the app) is never a retry.
+  const save = dailyDay ? savedDaily : savedHorde, progress = horde && !waveSettled && save?.stage === 'battle' ? hordeBattleProgress() : null;
+  if (progress && progress !== savedProgress) {
+    const battle = hordeBattle();
+    if (battle) { checkpointHorde('battle', battle); savedProgress = progress; }
+  }
   // Short titles: on a phone a long one wraps and strands its last word. The details go in the line below.
   const daily = opensDaily();
   hordeButton.querySelector('strong')!.textContent = savedDaily || (savedHorde && !daily) ? 'Continue Horde' : 'Play Horde';
   hordeButton.querySelector('.mode-text > span')!.textContent = savedDaily
     ? `Daily March · wave ${savedDaily.run.wave} · autosaved`
     : daily ? `Today's Daily March · ${savedHorde ? 'free run saved' : 'leaderboard'}`
-    : savedHorde ? `Wave ${savedHorde.run.wave} · ${savedHorde.stage === 'battle' ? 'resumes at the start of the wave' : 'choose your next upgrade or battle'}`
-    : `Survive ${HORDE_FINAL_WAVE} waves · upgrade after every win`;
+    : savedHorde ? `Wave ${savedHorde.run.wave} · ${savedHorde.stage === 'battle' ? savedHorde.battle ? 'battle in progress' : 'ready to march' : 'choose your next upgrade or battle'}`
+    : `Survive ${HORDE_FINAL_WAVE} waves · one life`;
   for (const id of ['horde-pause', 'horde-abort']) {
     const button = document.getElementById(id) as HTMLButtonElement;
     button.hidden = !(horde || (campaign && id === 'horde-pause')) || state.phase === 'game-over' || state.phase === 'scenario-select';
-    button.title = id !== 'horde-pause' ? '' : `Save and leave; resume at the start of this ${campaign ? 'battle' : 'wave'}`;
+    button.title = id !== 'horde-pause' ? '' : campaign ? 'Save and leave; resume at the start of this battle' : 'Save and leave; resume where you left off';
     button.disabled = !!activeAnimation || computerRunning;
   }
   const bestBadge = document.getElementById('horde-best-badge')!;
@@ -539,14 +549,10 @@ export function setupHordeCamp() {
     showHordeFinal(horde.wave - 1, state.phase === 'deployment' ? horde.lost ?? 0 : hordeRunLosses(horde, state));
   };
   hordeButton.onclick = () => openHorde(opensDaily());
-  document.getElementById('horde-retry')!.onclick = () => {
-    if (hordeCamp.dataset.screen === 'defeat') { hordeCamp.close(); openHorde(!!dailyDay); }
-    else showHordeCommanders(!!dailyDay);
-  };
+  document.getElementById('horde-retry')!.onclick = () => showHordeCommanders(!!dailyDay);
   document.getElementById('horde-leave')!.onclick = () => {
-    if (horde && ['reward', 'route', 'defeat'].includes(hordeCamp.dataset.screen ?? '')
+    if (horde && ['reward', 'route'].includes(hordeCamp.dataset.screen ?? '')
         && !window.confirm('End this Horde run? Its autosave will be deleted.')) return;
-    if (horde && hordeCamp.dataset.screen === 'defeat') { showHordeFinal(horde.wave - 1, hordeRunLosses(horde, state)); return; }
     if (horde && hordeCamp.dataset.screen === 'reward') { showHordeFinal(horde.wave); return; }
     // The upgrade already advanced the wave counter.
     if (horde && hordeCamp.dataset.screen === 'route') { showHordeFinal(horde.wave - 1); return; }

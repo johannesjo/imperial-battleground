@@ -2,6 +2,9 @@ import { expect, test } from 'bun:test';
 import { applyHordeCard, chooseHordeRoutes, createHordeBattle, startHorde } from '../horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from '../horde-save';
 import { createUnit } from '../game-state';
+import { quickDeployment, readyDeployment } from '../deployment';
+import { confirmHandoff, endTurn } from '../actions';
+import { BattleRecording, replayBattle } from '../commands';
 
 function memory() {
   const values = new Map<string, string>();
@@ -103,4 +106,38 @@ test('a Horde run keeps the Marshal opponent it was started against', () => {
   const storage = memory(), save = checkpoint({ difficulty: 'marshal' });
   writeHordeSave(false, save, storage);
   expect(loadHordeSave(false, storage)?.difficulty).toBe('marshal');
+});
+
+test('a Horde battle in progress, with a wounded army, is saved as a replay that replays to where it was left', () => {
+  const storage = memory();
+  const start = startHorde(undefined, { commander: 'drillmaster', seed: 5 });
+  const run = { ...start, army: start.army.map((unit, i) => i ? unit : { ...unit, level: 1 }) };
+  let state = readyDeployment(quickDeployment({ ...createHordeBattle(run), currentPlayer: 2 }));
+  state = confirmHandoff(readyDeployment(quickDeployment({ ...state, phase: 'deployment' })));
+  const recording = new BattleRecording(), after = confirmHandoff(endTurn(state));
+  recording.capture(state, endTurn(state)); recording.capture(endTurn(state), after);
+  const save = checkpoint({ run, battle: { replay: recording.export()!, strongest: null, bestBlue: null } });
+  writeHordeSave(false, save, storage);
+  const loaded = loadHordeSave(false, storage)!;
+  expect(loaded.battle).toBeDefined();
+  const frames = replayBattle(loaded.battle!.replay);
+  expect(frames.at(-1)!.currentPlayer).toBe(after.currentPlayer);
+  expect([...frames[0]!.grid.flat().flatMap(sq => sq.units), ...frames[0]!.p1Reserve].some(unit => unit.owner === 1 && unit.level < unit.maxLevel!)).toBe(true);
+  // Only a battle stage holds a battle, and a replay from other rules is refused whole.
+  storage.setItem('ib-horde-save', JSON.stringify({ ...save, stage: 'route' }));
+  expect(loadHordeSave(false, storage)).toBeNull();
+  storage.setItem('ib-horde-save', JSON.stringify({ ...save, battle: { ...save.battle, replay: { ...save.battle!.replay, rules: 1 } } }));
+  expect(loadHordeSave(false, storage)).toBeNull();
+});
+
+test('route rewards and carried wounds are validated', () => {
+  const storage = memory(), run = startHorde(undefined, { commander: 'gunner', seed: 8 });
+  const save = checkpoint({ run: { ...run, plan: { ...run.plan!, reward: 'camp' } }, stage: 'battle' });
+  writeHordeSave(false, save, storage);
+  expect(loadHordeSave(false, storage)).toEqual(save);
+  for (const bad of [{ ...save.run, plan: { ...save.run.plan!, reward: 'gold' } },
+    { ...save.run, army: save.run.army.map(unit => ({ ...unit, wounds: 40 })) }]) {
+    storage.setItem('ib-horde-save', JSON.stringify({ ...save, run: bad }));
+    expect(loadHordeSave(false, storage)).toBeNull();
+  }
 });

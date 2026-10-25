@@ -1,8 +1,8 @@
 // Horde runs fought AI against AI, to compare the classic field with the Open Field:
-// `bun scripts/horde-sim.ts [recruit|veteran|marshal|emperor] [runs] [open]`. Blue takes the first upgrade offered and the first route.
+// `bun scripts/horde-sim.ts [recruit|veteran|marshal|emperor] [runs] [open]`. Blue takes the first route and the first card its reward offers.
 import { computerStep, type AIDifficulty } from '../src/ai';
 import { checkWinCondition, confirmHandoff, endTurn } from '../src/actions';
-import { applyHordeCard, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_COMMANDERS, HORDE_FINAL_WAVE, startHorde, type HordeCommanderId } from '../src/horde';
+import { applyHordeCard, breakCamp, chooseHordeCards, hordeReward, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_COMMANDERS, HORDE_FINAL_WAVE, startHorde, type HordeCommanderId } from '../src/horde';
 import { quickDeployment, readyDeployment } from '../src/deployment';
 import { seeded } from '../src/random';
 import type { GameState } from '../src/types';
@@ -36,9 +36,9 @@ for (const commander of Object.keys(HORDE_COMMANDERS) as HordeCommanderId[]) {
       waves++;
       if (run.wave >= HORDE_FINAL_WAVE) { wins++; break; }
       run = completeHordeWave(run, final);
-      const card = chooseHordeCards(run, random)[0];
-      run = card ? applyHordeCard(run, card.id) : { ...run, wave: run.wave + 1 };
-      run = chooseHordeRoute(run, chooseHordeRoutes(run, random)[0]!);
+      const card = hordeReward(run.plan) === 'camp' ? undefined : chooseHordeCards(run, random)[0];
+      run = card ? applyHordeCard(run, card.id) : breakCamp(run);
+      run = chooseHordeRoute(run, chooseHordeRoutes(run, random, random)[0]!);
     }
   }
   console.log(`${commander.padEnd(12)} ${openField ? 'open' : 'classic'} · waves cleared ${(waves / runs).toFixed(1)} · runs won ${wins}/${runs} · avg turns ${(turns / battles).toFixed(1)} · ${(ms / battles).toFixed(0)}ms/battle`);

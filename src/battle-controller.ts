@@ -3,7 +3,7 @@
 // replay recording and the running animation. Every order from the board, the command panel or the
 // keyboard goes through handleAction; other screens change the battle only through the functions here.
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
-import { boardCols, createInitialState, flagSquare, getSquare, getReserve, getHomeRow, ordersLeft, ordersText, sortedReserve } from './game-state';
+import { boardCols, createInitialState, flagSquare, reserveUnitIds, getSquare, getReserve, getHomeRow, ordersLeft, ordersText, sortedReserve } from './game-state';
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
 import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, overwatchVolley, squareFormers, standTo, standToRegiments } from './actions';
 import type { Ride } from './actions';
@@ -12,7 +12,7 @@ import type { BattleAnimation } from './battle-animation';
 import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
-import { BattleRecording } from './commands';
+import { BattleRecording, replayBattle } from './commands';
 import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { planComputerStep } from './ai-client';
 import { forecastAttack, forecastMove } from './forecast';
@@ -24,6 +24,7 @@ import { hordeMarshal } from './horde';
 import { openFieldTerrain, randomTerrain, withTerrain } from './terrain';
 import { passEnemyTurn } from './tutorial';
 import { battleReplay, battleSaveSummary, loadBattleSave, writeBattleSave } from './battle-save';
+import type { HordeBattleSave } from './horde-save';
 import { candidatesFor, excludedFromAssault, planAssault as planSelectionAssault, samePos, selectionMoves, selectionTargets } from './assault-plan';
 import type { AssaultPlan } from './assault-plan';
 import { battleHaptics, battleSound, choosingMap, onlineMode, opponent, setChoosingMap, setOpponent, setPlayMode, settings, solo } from './ui/menus';
@@ -120,6 +121,40 @@ export function resumeBattle(): boolean {
   settleOpening();
   // The casualty report counts from the line-up the battle opened with.
   openingState = frames[0]!;
+  if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
+  return true;
+}
+
+/** How far the Horde battle in progress has got, so its save is rewritten only after a new order; null before the
+ *  armies meet or once it can no longer be recorded. */
+export function hordeBattleProgress(): string | null {
+  if (recordingFailed || !['playing', 'handoff', 'game-over'].includes(state.phase)) return null;
+  return `${recording.commandCount}:${state.phase}:${state.currentPlayer}`;
+}
+
+/** The Horde battle in progress, for its run's save (never the Solo battle save). */
+export function hordeBattle(): HordeBattleSave | null {
+  if (hordeBattleProgress() === null) return null;
+  const replay = battleReplay(recording.export(), state);
+  return replay && { replay, strongest: strongestAssault, bestBlue: bestBlueAssault };
+}
+
+/** Picks a saved Horde battle back up where it was left, decided or not: a decided one goes on to the camp or the
+ *  final screen. False when the replay no longer replays or isn't this wave's battle (`expected`: its start). */
+export function resumeHordeBattle(saved: HordeBattleSave, expected: GameState): boolean {
+  let frames: GameState[];
+  try { frames = replayBattle(saved.replay); } catch { return false; }
+  const opening = frames[0]!, blue = (s: GameState) => [...s.grid.flat().flatMap(sq => sq.units), ...s.p1Reserve].filter(u => u.owner === 1).map(u => u.id).sort();
+  const terrain = (s: GameState) => s.grid.map(row => row.map(sq => sq.terrain).join()).join('/');
+  if (blue(opening).join() !== blue(expected).join() || terrain(opening) !== terrain(expected)) return false;
+  resetWave(); setChoosingMap(false); dropTutorial();
+  openBattle(frames.at(-1)!, true);
+  recording.restore(saved.replay, frames);
+  strongestAssault = saved.strongest; bestBlueAssault = saved.bestBlue;
+  settleOpening();
+  openingState = opening;
+  reserveUnitIds([...opening.grid.flat().flatMap(sq => sq.units), ...opening.p1Reserve, ...opening.p2Reserve]);
+  if (state.phase === 'handoff') state = recordedHandoff(state);
   if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
   return true;
 }

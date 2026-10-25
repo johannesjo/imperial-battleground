@@ -185,36 +185,46 @@ so difficulty has to come from the run's structure. Judge this package by playin
 ### Package 1
 
 1. **No retries.** A defeat ends the run, like a roguelike. The difficulty setting stays, so Recruit remains gentle.
-   - Remove the defeat screen's "Retry wave" and the `begun` checkpoint; a lost battle goes straight to the final screen.
-   - So leaving can't be a retry, a Horde battle in progress is saved and resumed where it was, like Solo battles:
-     the Horde save gains the battle's replay (`BattleReplay`, rebuilt with `replayBattle` as in `battle-save.ts`).
-     A save whose replay no longer replays (other rules, damage) falls back to the wave's start, as today.
-   - Old saves with `begun: true` resume from the wave's start once. `retries` stays in saves and on the Daily board
-     (old entries keep theirs; new runs report 0), so the leaderboard schema doesn't change.
+   - The defeat screen's "Retry wave" and the `begun` checkpoint go; a lost battle goes straight to the final screen.
+   - So leaving can't be a retry, a Horde battle in progress is kept in the Horde save (`HordeSave.battle`: its
+     `BattleReplay` and assault highlights) and resumed where it was. It never uses the Solo battle save
+     (`ib-battle-save`, `savedMode`): that would overwrite the player's own Solo battle and resume outside the run.
+   - A saved replay that ends decided is settled, never fought again: a defeat ends the run, a victory opens the camp.
+     On red's turn the computer carries on; its planning is deterministic, so resuming can't re-roll its orders.
+   - A replay that no longer replays (a rules bump, damage) or doesn't match the run's army falls back to the wave's
+     start. That is a free retry after an update, accepted. So is a failed write of the bigger save.
+   - Old saves with `begun: true` resume from the wave's start once, without counting a retry. `retries` stays in saves
+     and on the Daily board (old entries keep theirs; new runs report 0), so the leaderboard schema doesn't change.
+   - Pause and menu texts no longer promise a restart from the wave's start.
 2. **Wounds carry over; resting heals.** After a won wave, survivors keep their figures: `level` stays, partial
-   `wounds` clear. A regiment that spent the whole battle in reserve (never deployed) heals to full. Regiments that
-   fought heal nothing. Resting trades XP (only deployed survivors gain it) for health, and every reserve order
-   becomes a choice: send in the wounded veteran now, or keep it back for the next wave.
-   - Horde only: the campaign keeps healing to full (`carryOverSurvivors` takes a heal option).
-   - Expanded Regiments still raises `maxLevel` by one and adds one figure, as now.
+   `wounds` clear. A regiment still in reserve when the battle ends (never deployed) heals to full; that includes
+   regiments that couldn't come on for lack of room. Regiments that fought heal nothing.
+   - `createHordeBattle` stops healing the army (`readied()` resets orders and flags, keeps figures); the campaign
+     keeps `rested()` and full healing.
+   - Expanded Regiments still adds one figure and one to the maximum, as now.
    - Camp summary: "3 rested to full · 4 wounded" instead of "Army healed". The army line counts figures as
-     present/full ("31/38 figures") so wounds are visible when choosing.
-3. **Each route carries its reward.** The upgrade screen after every win goes; instead each route card shows what
-   winning that battle earns, and the two routes always offer different kinds:
-   - **Upgrade:** choose one of three upgrade cards (power, figures, orders, doctrines, Guard), as today.
-   - **Reinforcements:** choose one of the reinforcement cards (Fresh Musketeers, Specialist Reinforcements,
-     Grand Battery, Conscription).
-   - **Camp:** every regiment heals to full after the battle.
-   The usual spoils (replacements, captures, XP) stay on every route. Flow after a win: apply the route's reward
-   (a choice of cards, or the camp heal shown in the summary), then choose the next route. The final wave has no
-   reward. Rewards are drawn from the run's seed (`hordeRandom(run, 'routes')`), so the Daily March stays identical
-   for everyone; a forced march doesn't change which reward a route offers.
-   Now the trade-offs move: a wounded army weighs a camp against an upgrade, and a forced march costs health that
-   only rest or a camp gives back.
+     present/full ("31/38 figures"), and wounded regiments in the reserve tray show "3/4", since resting is chosen there.
+   - Commanders: the Levée's one-figure regiments are full or gone, so it is barely touched; the Old Guard and the
+     Drillmaster start with three regiments and can't rest anyone early. Watch both in play.
+   - Risk: a big army (more than the home row holds, 9 on the classic field) rests its surplus for free, and Quick
+     deploy already leaves the weakest back. If that makes healing free in practice, rest only +1 figure, or bring the
+     army cap forward.
+3. **Each route carries its reward.** The upgrade after every win goes; each route card leads with what winning
+   that battle earns, and the two routes always offer different kinds:
+   - **Upgrade:** choose one of the upgrade cards (power, figures, orders, doctrines, Guard), as today.
+   - **Reinforcements:** choose one of the reinforcement cards (Fresh Musketeers, Specialist Reinforcements, Grand
+     Battery, Conscription). An army already at 24 regiments is offered upgrades instead, decided when the reward is
+     taken, so the routes stay the same for every army on a Daily March.
+   - **Camp:** after the battle every regiment heals to full and gains +1 XP; no card screen.
+   The usual spoils (replacements, captures, XP) stay on every route. The final wave has no reward. Rewards come from
+   their own stream (`hordeRandom(run, 'rewards')`), so the routes' existing draws don't shift; the upgrade and
+   reinforcement pools are each shuffled in full before filtering, as the card deck is today. The wave advances when
+   the reward is taken (`applyHordeCard`, or `breakCamp` after a camp). Glory 2 now reads "two cards to choose from".
+   Glory 3 (every battle a forced march) gets harsher with wounds; watch it.
 
-Save: `HordePlan.reward` (`'upgrade' | 'reinforcements' | 'camp'`, optional for old saves: treated as an upgrade),
-`HordeSave.battle` (the replay) and validation for both. Horde is local and never online or ranked, so
-RULES_VERSION and the referee are unchanged.
+Save: `HordePlan.reward` (`'upgrade' | 'reinforcements' | 'camp'`, missing in old saves: an upgrade), `HordeSave.battle`,
+and `Unit.wounds` checked in `validArmy`. Horde is local and never online or ranked, so RULES_VERSION and the referee
+are unchanged.
 
 ### Later, once Package 1 has been played
 
