@@ -3,7 +3,7 @@
 // fails only when rules change outcomes. Then bump RULES_VERSION in src/types.ts, update GOLDEN, and
 // follow the rest of the bump checklist in DEPLOYMENT.md ("Rules versions").
 import { expect, test } from 'bun:test';
-import { attackSquare, checkWinCondition, confirmHandoff, endTurn } from '../actions';
+import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveUnit, overwatchVolley, standTo } from '../actions';
 import { stateFingerprint } from '../commands';
 import { createDeploymentState } from '../deployment';
 import { createInitialState, createUnit } from '../game-state';
@@ -12,7 +12,7 @@ import { RULES_VERSION, SCENARIOS } from '../types';
 import type { GameState, GridRow, Square, Unit, UnitType } from '../types';
 
 /** The recorded results, hashed, and the rules version they were recorded under. */
-const GOLDEN = { rules: 8, fingerprint: 'bfaf2be7-2019' };
+const GOLDEN = { rules: 9, fingerprint: 'e595d6fc-2025' };
 
 type Terrain = NonNullable<Square['terrain']>;
 const TARGET = { col: 1, row: 2 };
@@ -69,6 +69,16 @@ test('the rules grid ends as recorded; bump RULES_VERSION when rules change outc
   for (const scenario of SCENARIOS) {
     const start = createDeploymentState(scenario);
     results.push(stateFingerprint({ ...start, p1Reserve: renumber(start.p1Reserve), p2Reserve: renumber(start.p2Reserve) }));
+  }
+  // Stand to on the classic board (rules 9): each troop type steps next to an ambush, on open ground and into woods.
+  for (const type of ['infantry', 'cavalry', 'warriors'] as UnitType[]) for (const ground of ['plain', 'woods'] as Terrain[]) {
+    const mover = unit(type, 2, 3, 'mover');
+    const state = board([at(0, 1, unit('infantry', 1, 3, 'guard')), at(2, 0, unit('infantry', 1, 1, 'flank')), at(0, 3, mover)], 'plain', 'plain');
+    const red = confirmHandoff(endTurn(standTo(state, { col: 0, row: 1 })));
+    const ambushed = { ...red, grid: red.grid.map((row, r) => row.map(sq => r === 2 && sq.position.col === 0 ? { ...sq, terrain: ground } : sq)) as GameState['grid'] };
+    const after = moveUnit(ambushed, mover.id, { col: 0, row: 3 }, { col: 0, row: 2 });
+    expect(overwatchVolley(after)).toBeDefined();
+    results.push([stateFingerprint(after), stateFingerprint(confirmHandoff(endTurn(after)))]);
   }
   for (const key of ['fallback', 'cornered', 'advance'] as const) expect(seen[key]).toBeGreaterThan(0);
   const data = JSON.stringify(results);

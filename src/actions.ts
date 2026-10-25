@@ -123,14 +123,14 @@ export function formSquare(state: GameState, pos: Position): GameState {
   return { ...state, grid, actionPoints: state.actionPoints - 1 };
 }
 
-/** Open Field: the selected musketeers here that could stand to, i.e. the mover's infantry that have not acted this turn. */
+/** The selected musketeers here that could stand to, i.e. the mover's infantry that have not acted this turn. */
 export function standToRegiments(state: GameState, pos: Position, ids?: readonly string[]): Unit[] {
-  if (!state.openField || state.actionPoints <= 0) return [];
+  if (state.actionPoints <= 0) return [];
   return getSquare(state, pos)?.units.filter(u => u.owner === state.currentPlayer && u.type === 'infantry'
     && !u.hasMoved && !u.hasAttacked && !u.alert && !u.shaken && (!ids || ids.includes(u.id))) ?? [];
 }
 
-/** Open Field Stand to: for one attack order, musketeers here go on alert, using their activation. During the
+/** Stand to: for one attack order, musketeers here go on alert, using their activation. During the
  *  enemy's next turn they fire at the first enemy regiments that move or deploy next to their tile. */
 export function standTo(state: GameState, pos: Position, ids?: readonly string[]): GameState {
   const alert = standToRegiments(state, pos, ids).map(u => u.id);
@@ -144,15 +144,20 @@ export function standTo(state: GameState, pos: Position, ids?: readonly string[]
 /** The Stand to volley that a move or deploy set off, with the board just before it was fired. */
 const volleys = new WeakMap<GameState, { moved: GameState; attack: AttackResult }>();
 export const overwatchVolley = (state: GameState) => volleys.get(state);
+/** `to` is `from` with the battle marked decided: it keeps the volley that `from` set off. */
+export function keepVolley(from: GameState, to: GameState): GameState {
+  const volley = volleys.get(from);
+  if (volley) volleys.set(to, volley);
+  return to;
+}
 
 const ORTHOGONAL = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }] as const;
 
-/** Open Field: regiments `ids` have just arrived at `at`. Enemy musketeers standing to on the tiles beside it fire
+/** Regiments `ids` have just arrived at `at`. Enemy musketeers standing to on the tiles beside it fire
  *  once, together: OVERWATCH_POWER per figure, less the arrival tile's cover. Arrivals that lose two figures break
  *  and are driven away from the heaviest fire; their move still happened. Having fired early, the shooters sit out
  *  their army's next turn (Unit.volleyed). */
 function overwatch(state: GameState, ids: readonly string[], at: Position): GameState {
-  if (!state.openField) return state;
   const shooters = ORTHOGONAL.flatMap(d => {
     const from = { col: at.col + d.col, row: at.row + d.row };
     return (getSquare(state, from)?.units ?? []).filter(u => u.alert && !u.shaken && u.owner !== state.currentPlayer).map(unit => ({ unit, from }));

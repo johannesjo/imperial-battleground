@@ -57,7 +57,7 @@ export function forecastMove(state: GameState, ids: string[], from: Position | P
   if (left) notes.push(`Only ${ids.length - left} of ${ids.length} fit here; the rest stay in reserve.`);
   if (getSquare(after, to)?.terrain === 'woods') notes.push(`Woods reduce incoming damage by ${WOODS_COVER} per shot.`);
   if (getSquare(after, to)?.terrain === 'farmhouse') notes.push(`Farmhouse garrison: incoming damage −${FARMHOUSE_COVER} per shot, and it never breaks.`);
-  // Open Field: enemy musketeers standing to beside the destination fire as the regiments arrive.
+  // Enemy musketeers standing to beside the destination fire as the regiments arrive.
   const volley = overwatchVolley(after)?.attack;
   if (volley) {
     const lost = volley.unitDamage.reduce((n, d) => n + d.damage, 0);

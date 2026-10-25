@@ -620,6 +620,8 @@ async function playOnlineTurns() {
         beginAnimation(state, step.after, step.attack);
         draw();
         await animationEnd();
+        // A move may be followed by a Stand to volley: wait for that too.
+        if (activeAnimation?.attack?.overwatch) await animationEnd();
         // Left for the menu meanwhile: nothing more may land on its screen.
         if (online !== session) return;
       }

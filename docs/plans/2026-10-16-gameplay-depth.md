@@ -104,6 +104,17 @@ Lowering `OVERWATCH_POWER` to 12 alone changed nothing measurable. Classic, Vete
 3.1 turns, Battle Lines 8.0 → 4.6, Grand Assault 7.0 → 5.7, no stalemates. First-mover balance (`scripts/balance.ts`,
 100 a side, classic field) is unchanged: 58/47/45% before, 57/47/46% after, so reserve orders stay.
 
+## Done: Stand to in every battle (rules 9)
+
+Stand to was rarely used on the Open Field, so it now also runs on the classic board, online and ranked included
+(rules 9). The Open Field keeps its 5×5 board, shoves and long guns. The rules grid now records classic Stand to
+volleys too. Classic, Veteran, 100 battles per scenario (`bun scripts/ai-sim.ts veteran 100`), before → after: avg
+turns 3.2 / 4.6 / 5.7 → 3.1 / 4.6 / 5.7, no stalemates, 0.2 Stand to orders a game (the AI stands to only where
+no enemy is already next to the musketeers, which is rare on the small board). Blue wins Battle Lines 55 → 68.
+
+The tutorial gained a Form square drill before Seize the flag. Drill 1 points out return fire on the target label,
+drill 3 says why the defenders broke, and the closing recap explains breaking and lists Form square and Stand to.
+
 ## Done: Open Field Horde (no rules bump)
 
 The first mode to try the Open Field beyond single battles, before deciding whether more modes move to 5×5. Free
@@ -122,7 +133,7 @@ within the noise of 8 runs per commander. Battles run about one turn longer (4.7
 thinks much longer with Horde-sized armies on the 5×5 field (a wave 10 battle: worst move about 2 s against 0.4 s
 on the classic board, on a desktop), so it may need a time budget on phones.
 
-## Overwatch (the original plan; now in the Open Field variant above)
+## Overwatch (the original plan; now in every battle, see above)
 
 *Spend an attack order to put musketeers on alert; they fire at the first enemy that moves next to them during the enemy's turn.*
 

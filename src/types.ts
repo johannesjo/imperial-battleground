@@ -29,9 +29,9 @@ export interface Unit {
   shaken?: boolean; // Broke formation: cannot attack during its army's next turn.
   advance?: Position; // Emptied enemy square this attacker may still advance into this turn.
   square?: boolean; // Musketeers formed square: cavalry barely hurt them, guns hurt them badly. Moving or breaking ends it.
-  shakenNext?: boolean; // Open Field: broken by a Stand to volley during its own turn, so it stays shaken through its army's next turn too.
-  alert?: boolean; // Open Field: musketeers standing to fire at the first enemy that moves next to them. Lapses at their army's next turn.
-  volleyed?: boolean; // Open Field: fired its Stand to volley in the enemy turn, so it sits out its army's next turn (cleared as that turn ends).
+  shakenNext?: boolean; // broken by a Stand to volley during its own turn, so it stays shaken through its army's next turn too.
+  alert?: boolean; // musketeers standing to fire at the first enemy that moves next to them. Lapses at their army's next turn.
+  volleyed?: boolean; // fired its Stand to volley in the enemy turn, so it sits out its army's next turn (cleared as that turn ends).
 }
 
 export interface Position {
@@ -77,7 +77,7 @@ export interface GameState {
   readonly rules?: number;
   /** Command Cards variant (Solo and Pass & Play only): absent in ordinary, online and ranked battles. */
   readonly cards?: CardState;
-  /** Open Field variant (Solo and Pass & Play only): a wider board (see OPEN_FIELD_COLS), Stand to and shoves.
+  /** Open Field variant (Solo and Pass & Play only): a wider board (see OPEN_FIELD_COLS), shoves and long guns.
    *  Absent in ordinary, online and ranked battles. */
   readonly openField?: true;
 }
@@ -188,7 +188,7 @@ export interface AttackResult {
   readonly returnFire?: AttackResult['unitDamage'];
   /** The attacking tile that took the return fire. */
   readonly returnFireSquare?: Position;
-  /** Open Field: musketeers standing to fired at regiments that moved next to them (the target square). */
+  /** Musketeers standing to fired at regiments that moved next to them (the target square). */
   readonly overwatch?: true;
   /** Open Field: the front regiment that held against a cavalry charge, driven one tile on (`to`), or shaken where it had no room. */
   readonly shove?: { unitId: string; to?: Position };
@@ -206,7 +206,7 @@ export type BonusType =
  *  and ranked matches record the version they began under (GameState.rules) and are only continued by
  *  clients and a referee on that version, and replays carry it. rules-version.test.ts flags such changes.
  *  Presentation-only changes (art, text, sound, AI) need no bump. See docs/online-play.md. */
-export const RULES_VERSION = 8;
+export const RULES_VERSION = 9;
 
 // Constants
 export const GRID_COLS = 3;
@@ -272,7 +272,7 @@ export const RETURN_FIRE_POWER = 12;
 /** Open Field: a 5×5 board, so flanks, approach routes and the ground between the armies matter. */
 export const OPEN_FIELD_COLS = 5;
 export const OPEN_FIELD_ROWS = 5;
-/** Open Field Stand to: damage per figure when musketeers on alert fire at an enemy moving next to them. */
+/** Stand to: damage per figure when musketeers on alert fire at an enemy moving next to them. */
 export const OVERWATCH_POWER = 16;
 
 /** Horde Canister Shot: point-blank gun damage per figure, instead of ARTILLERY_POWER[1]. */

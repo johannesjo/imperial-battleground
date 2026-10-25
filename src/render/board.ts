@@ -97,7 +97,7 @@ export function renderPinnedTag(rc: RenderContext, pos: Position, flipped: boole
   ctx.restore();
 }
 
-/** Open Field Stand to: a dashed ring, in the army's colour, on each tile beside musketeers standing to. */
+/** Stand to: a dashed ring, in the army's colour, on each tile beside musketeers standing to. */
 export function renderStandToCover(rc: RenderContext, state: GameState, flipped: boolean): void {
   const ctx = rc.ctx;
   const covered = new Map<string, { pos: Position; owner: 1 | 2 }>();
