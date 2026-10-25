@@ -44,7 +44,7 @@ var SCENARIOS = [
     ]
   }
 ];
-var RULES_VERSION = 8;
+var RULES_VERSION = 9;
 var GRID_COLS = 3;
 var GRID_ROWS = 4;
 var MAX_UNITS_PER_SQUARE = 3;
@@ -454,7 +454,7 @@ function formSquare(state, pos) {
   return { ...state, grid, actionPoints: state.actionPoints - 1 };
 }
 function standToRegiments(state, pos, ids) {
-  if (!state.openField || state.actionPoints <= 0)
+  if (state.actionPoints <= 0)
     return [];
   return getSquare(state, pos)?.units.filter((u) => u.owner === state.currentPlayer && u.type === "infantry" && !u.hasMoved && !u.hasAttacked && !u.alert && !u.shaken && (!ids || ids.includes(u.id))) ?? [];
 }
@@ -467,10 +467,14 @@ function standTo(state, pos, ids) {
 }
 var volleys = new WeakMap;
 var overwatchVolley = (state) => volleys.get(state);
+function keepVolley(from, to) {
+  const volley = volleys.get(from);
+  if (volley)
+    volleys.set(to, volley);
+  return to;
+}
 var ORTHOGONAL2 = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }];
 function overwatch(state, ids, at) {
-  if (!state.openField)
-    return state;
   const shooters = ORTHOGONAL2.flatMap((d) => {
     const from = { col: at.col + d.col, row: at.row + d.row };
     return (getSquare(state, from)?.units ?? []).filter((u) => u.alert && !u.shaken && u.owner !== state.currentPlayer).map((unit) => ({ unit, from }));
@@ -1056,18 +1060,17 @@ function planStep(state, profile, random, leading) {
       continue;
     offer(value - 0.6, () => ({ state: formSquare(state, square.position) }));
   }
-  if (state.openField)
-    for (const square of own) {
-      const ready = standToRegiments(state, square.position);
-      if (!ready.length)
-        continue;
-      const gap = (sq) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
-      const approach = enemy.filter((sq) => gap(sq) > 1 && sq.units.some((u) => u.type !== "artillery" && gap(sq) <= (isFast(u) ? 3 : 2))).flatMap((sq) => sq.units).filter((u) => u.type !== "artillery").length;
-      if (!approach || enemy.some((sq) => gap(sq) === 1))
-        continue;
-      const volley = ready.reduce((n, u) => n + u.level, 0) * OVERWATCH_POWER / FIGURE_HP;
-      offer(volley * Math.min(1, approach / 3) * STAND_TO_WEIGHT - 1, () => ({ state: standTo(state, square.position) }));
-    }
+  for (const square of own) {
+    const ready = standToRegiments(state, square.position);
+    if (!ready.length)
+      continue;
+    const gap = (sq) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
+    const approach = enemy.filter((sq) => gap(sq) > 1 && sq.units.some((u) => u.type !== "artillery" && gap(sq) <= (isFast(u) ? 3 : 2))).flatMap((sq) => sq.units).filter((u) => u.type !== "artillery").length;
+    if (!approach || enemy.some((sq) => gap(sq) === 1))
+      continue;
+    const volley = ready.reduce((n, u) => n + u.level, 0) * OVERWATCH_POWER / FIGURE_HP;
+    offer(volley * Math.min(1, approach / 3) * STAND_TO_WEIGHT - 1, () => ({ state: standTo(state, square.position) }));
+  }
   const reserve = getReserve(state, state.currentPlayer);
   for (const unit of reserve) {
     for (let col = 0;col < boardCols(state); col++) {
@@ -1299,11 +1302,11 @@ function applyBattleCommand(state, value, expectedSequence) {
     throw new Error("Illegal order");
   const winner = next.winner ?? checkWinCondition(next);
   if (winner)
-    next = { ...next, phase: "game-over", winner };
+    next = keepVolley(next, { ...next, phase: "game-over", winner });
   return { state: next, attackResult };
 }
 function arrivalCommand(before, after) {
-  if (!before.openField || !before.grid.flat().some((sq) => sq.units.some((u) => u.alert && u.owner !== before.currentPlayer)))
+  if (!before.grid.flat().some((sq) => sq.units.some((u) => u.alert && u.owner !== before.currentPlayer)))
     return null;
   const goal = stateFingerprint(after);
   const player = before.currentPlayer;

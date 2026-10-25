@@ -90,7 +90,7 @@ function syncVariants() {
     const element = document.getElementById(`${id}-note`)!;
     if (element.textContent !== note) element.textContent = note;
   };
-  sync('open-field', settings.openField, settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board');
+  sync('open-field', settings.openField, settings.openField ? 'On · 5×5, charges shove, long guns' : 'Off · classic 3×4 board');
 }
 
 /** The first time the Open Field is switched on, say what the wider field changes; How to play keeps the full rules. */

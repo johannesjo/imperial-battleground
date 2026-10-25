@@ -103,7 +103,7 @@ test('open field horde', async ({ page }) => {
   await expect(page.locator('#open-field-intro')).toBeVisible();
   await page.locator('#close-open-field-intro').scrollIntoViewIfNeeded();
   await page.locator('#close-open-field-intro').tap();
-  await expect(page.locator('#horde-open-field-note')).toHaveText('On · 5×5, Stand to');
+  await expect(page.locator('#horde-open-field-note')).toHaveText('On · 5×5, shoves');
   await page.locator('#horde-title').scrollIntoViewIfNeeded();
   await expectScreen(page, 'open-field-horde-commander');
   // A run at its wave 3 camp: both routes show a 5×5 field sketch, and the held line names the Open Field flag.

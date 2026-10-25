@@ -87,7 +87,8 @@ export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = n
   launchButton.textContent = plan?.pools?.length ? `${assaultVerb(plan.pools.map(p => p.type))} · ${plan.healthDamage ?? 0} damage` : 'Attack';
   launchButton.disabled = state.actionPoints === 0 || !plannedTarget || !planAssault(plannedTarget) || !!tutorialHold();
   cancelButton.hidden = (!plannedTarget && selectedUnitIds.length === 0) || !!activeAnimation;
-  squareButton.hidden = !squareOrderAt() || !!activeAnimation || !!tutorial;
+  // Drills show Form square only when the coach asks for it.
+  squareButton.hidden = !squareOrderAt() || !!activeAnimation || (!!tutorial && tutorialGuidance()?.control !== 'square');
   standToButton.hidden = !standToOrderAt() || !!activeAnimation || !!tutorial;
   quickButton.hidden = state.phase !== 'deployment';
   reserveButton.hidden = state.phase !== 'deployment' || !selectedSquares.length || inputLocked();

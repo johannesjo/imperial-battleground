@@ -142,6 +142,21 @@ test('tutorial coach', async ({ page }) => {
   await expectBoardTargetClear(page, { type: 'endTurn' });
 });
 
+test('tutorial square drill', async ({ page }) => {
+  await openGame(page, { freshInstall: true });
+  for (let i = 0; i < 3; i++) await page.locator('#coach-next').click();
+  await expect(page.locator('#coach-title')).toHaveText('Form square');
+  const foot = await find(page, 1, 'infantry');
+  await tapTile(page, foot![0], foot![1], foot![2]);
+  // The coach asks for Form square, and the order is on screen, clear of the coach.
+  await expectUnobstructed(page.locator('#form-square'));
+  await expect(page.locator('#form-square')).toHaveClass(/coach-pulse/);
+  await expect(page.locator('#stand-to')).toBeHidden();
+  await page.locator('#form-square').click();
+  await settle(page, 1000); // The square forms; the next drill follows two seconds later.
+  await expect(page.locator('#coach-task')).toHaveText(/Square formed/);
+});
+
 test('puzzle with a hint', async ({ page }) => {
   await openGame(page);
   const puzzles = page.locator('#start-puzzles');

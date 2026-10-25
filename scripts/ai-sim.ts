@@ -42,5 +42,5 @@ for (const [index, scenario] of SCENARIOS.entries()) {
     const flag = winner && flagSquare(state, winner === 1 ? 2 : 1);
     if (flag && state.grid[flag.row]![flag.col]!.units.some(u => u.owner === winner)) flags++;
   }
-  console.log(`${scenario.name.padEnd(16)} blue ${p1} red ${p2} draw ${draws} · avg turns ${(turns / games).toFixed(1)} · flag wins ${flags} · attacks/game ${(attacks / games).toFixed(1)} · return-fire figs ${(returnLoss / games).toFixed(1)}${open ? ` · stand to ${(standTo / games).toFixed(1)} · volleys ${(volleys / games).toFixed(1)} · shoves ${(shoves / games).toFixed(1)}` : ''} · ${((Date.now() - start) / games).toFixed(0)}ms/game`);
+  console.log(`${scenario.name.padEnd(16)} blue ${p1} red ${p2} draw ${draws} · avg turns ${(turns / games).toFixed(1)} · flag wins ${flags} · attacks/game ${(attacks / games).toFixed(1)} · return-fire figs ${(returnLoss / games).toFixed(1)} · stand to ${(standTo / games).toFixed(1)} · volleys ${(volleys / games).toFixed(1)}${open ? ` · shoves ${(shoves / games).toFixed(1)}` : ''} · ${((Date.now() - start) / games).toFixed(0)}ms/game`);
 }

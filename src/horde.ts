@@ -24,7 +24,7 @@ export interface HordeRun {
   readonly stats?: HordeStats;
   /** Glory level: harder modifiers unlocked by winning a run; see HORDE_GLORY. */
   readonly glory?: number;
-  /** Fight every battle on the Open Field: 5×5 ground, Stand to and charge shoves (ordinary runs only). */
+  /** Fight every battle on the Open Field: 5×5 ground, charge shoves and long guns (ordinary runs only). */
   readonly openField?: boolean;
   /** Waves fought again: a retry after defeat, or a battle resumed after it had begun. */
   readonly retries?: number;
@@ -295,7 +295,7 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
 }
 
 /** Healed back to full strength and ready for the next battle. */
-export function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
+export function rested({ shaken: _, advance: __, square: ___, alert: _a, volleyed: _v, shakenNext: _n, ...unit }: Unit): Unit {
   return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }

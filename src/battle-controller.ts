@@ -44,7 +44,7 @@ let standToTipFor = '';
 // Enemy squares the selection can only reach by its cavalry riding one square and charging in the same order.
 export let chargeTargets: Position[] = [];
 export let queuedCharge: { rides: Ride[]; squares: Position[]; ids: string[]; target: Position } | null = null;
-/** Open Field: a Stand to volley, played once the move that set it off has been shown. */
+/** A Stand to volley, played once the move that set it off has been shown. */
 let queuedVolley: { before: GameState; after: GameState; attack: AttackResult } | null = null;
 // Regiments that could join the planned assault; marked for the player, never selected automatically.
 export let assaultCandidates: string[] = [];
@@ -247,7 +247,7 @@ export function computeSquarePreviews(): void {
   } else if (selectedUnitIds.length) {
     const units = selectedUnitIds.map(id => state.grid.flat().flatMap(sq => sq.units).concat(getReserve(state, state.currentPlayer)).find(u => u.id === id)!).filter(Boolean);
     const positions = units.map(u => state.grid.flat().find(sq => sq.units.some(v => v.id === u.id))?.position ?? flagSquare(state, u.owner));
-    // Open Field: the first few selections of musketeers that could stand to explain the order in a short note.
+    // The first few selections of musketeers that could stand to explain the order in a short note.
     const selection = selectionFeedback(state, units, positions, deployMode);
     const tip = standToOrderAt() && standToTip(selection);
     setFeedback(tip || selection, tip ? 'brief' : null);
@@ -264,7 +264,7 @@ export function squareOrderAt(): Position | null {
   const pos = selectedSquares[0]!;
   return squareFormers(state, pos).some(u => selectedUnitIds.includes(u.id)) ? pos : null;
 }
-/** Open Field: the selected tile where selected musketeers could stand to now, if any. */
+/** The selected tile where selected musketeers could stand to now, if any. */
 export function standToOrderAt(): Position | null {
   if (state.phase !== 'playing' || deployMode || plannedTarget || selectedSquares.length !== 1 || inputLocked()) return null;
   const pos = selectedSquares[0]!;
@@ -427,7 +427,7 @@ function animateDeployment(after: GameState) {
 export function beginAnimation(before: GameState, after: GameState, attack?: AttackResult, volley = attack ? undefined : overwatchVolley(after)) {
   closeCommands();
   const remote = online ? before.currentPlayer !== online.seat : solo && before.currentPlayer === 2;
-  // Open Field: a move that met a Stand to volley plays as the move, then the volley; neither can be undone.
+  // A move that met a Stand to volley plays as the move, then the volley; neither can be undone.
   if (attack || remote || volley) maneuverHistory = [];
   else maneuverHistory.push(before);
   if (attack) noteTutorialAttack(attack);
