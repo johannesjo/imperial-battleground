@@ -3,7 +3,7 @@
 // order buttons, the regiment picker, the options menu, and keyboard shortcuts.
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PrimaryAction } from '../renderer';
-import { LANDSCAPE_PHONE_QUERY, battleButtons, setPrimaryAction } from '../renderer';
+import { LANDSCAPE_PHONE_QUERY, battleButtons, setBarOrders, setPrimaryAction } from '../renderer';
 import { IMPACT_TIME } from '../battle-animation';
 import { coordinate, armyName, poolName, selectionFeedback, unitName } from '../feedback';
 import type { Feedback } from '../feedback';
@@ -249,8 +249,19 @@ export function syncCommandBar() {
   }
   const optionsParent = rc.mobile && state.phase !== 'scenario-select' ? document.getElementById('command-actions')! : document.querySelector('header')!;
   if (optionsToggle.parentElement !== optionsParent) optionsParent.append(optionsToggle);
+  // Phones keep every order in the bottom bar: Form square and Stand to sit beside Undo, under the thumb.
+  const orders = [squareButton, standToButton].filter(button => !button.hidden);
+  setBarOrders(rc.mobile ? orders.length : 0);
+  const buttons = battleButtons(rc), bounds = canvas.getBoundingClientRect();
+  for (const button of [squareButton, standToButton]) {
+    if (rc.mobile) { if (button.parentElement !== undoButton.parentElement) undoButton.before(button); }
+    else if (button.parentElement !== launchButton.parentElement) cancelButton.before(button);
+    const slot = orders.indexOf(button);
+    if (rc.mobile && slot >= 0) Object.assign(button.style, { left: `${bounds.left + buttons.orderX + slot * (buttons.orderWidth + 8)}px`,
+      top: `${bounds.top + buttons.y}px`, width: `${buttons.orderWidth}px`, height: `${buttons.height}px` });
+    else button.removeAttribute('style');
+  }
   if (rc.mobile && !undoButton.hidden) {
-    const buttons = battleButtons(rc), bounds = canvas.getBoundingClientRect();
     Object.assign(undoButton.style, { left: `${bounds.left + buttons.undoX}px`, top: `${bounds.top + buttons.y}px`,
       width: `${buttons.undoWidth}px`, height: `${buttons.height}px` });
   } else undoButton.removeAttribute('style');
