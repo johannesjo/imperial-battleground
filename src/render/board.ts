@@ -382,16 +382,6 @@ export function renderCellLabels(rc: RenderContext, state: GameState, flipped: b
         ctx.fillStyle = '#f0e3b799'; ctx.fillText(label, right.x - 6, right.y + 5);
       }
     }
-    // A Dig In card's cover lasts through the enemy's turn; woods and farmhouses already give as much.
-    const dug = state.cards?.dugIn;
-    if (dug && dug.at.col === square.position.col && dug.at.row === square.position.row && square.units.some(u => u.owner === dug.player)
-        && square.terrain !== 'woods' && square.terrain !== 'farmhouse') {
-      const label = `DUG IN −${WOODS_COVER}`, top = right.y + (target && square.terrain === 'hill' ? 19 : 3);
-      ctx.font = monoFont(Math.max(7, Math.min(9, rc.cellSize / 12)), 'bold'); ctx.textAlign = 'right';
-      const w = ctx.measureText(label).width;
-      ctx.fillStyle = dug.player === 1 ? '#1d3550e6' : '#4a1f1ce6'; ctx.fillRect(right.x - w - 8, top, w + 5, 13);
-      ctx.fillStyle = '#f0e3b7'; ctx.fillText(label, right.x - 5, top + 2);
-    }
   }
   ctx.restore();
 }

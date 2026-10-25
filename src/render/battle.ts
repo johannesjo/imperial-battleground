@@ -5,7 +5,7 @@ import { animatedTroops, troopPoses, troopFacing } from '../battle-animation';
 import type { BattleAnimation, TroopPose } from '../battle-animation';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
 import { sortedReserve } from '../game-state';
-import { enemyControl, feinting, forcedMarch, isFast } from '../rules';
+import { enemyControl, isFast } from '../rules';
 import type { MoveForecast } from '../forecast';
 import { defenceOrder, isNative } from '../combat';
 import { regimentBounds, regimentLayout } from '../art';
@@ -57,9 +57,9 @@ export function render(
     : [];
   const control = selectedField.length ? enemyControl(state, state.currentPlayer) : [];
   const held = (pos: Position) => control.some(p => p.col === pos.col && p.row === pos.row);
-  const canMove = (u: Unit) => !u.hasMoved && (!u.hasAttacked || feinting(state, u));
+  const canMove = (u: Unit) => !u.hasMoved && !u.hasAttacked;
   // A two-tile move ends where it enters held ground.
-  const halts = selectedField.some(({ unit }) => canMove(unit) && (isFast(unit) || forcedMarch(state, unit))) ? validMoves.filter(held) : [];
+  const halts = selectedField.some(({ unit }) => canMove(unit) && isFast(unit)) ? validMoves.filter(held) : [];
   // Regiments on held ground that could still move are pinned; native troops never are.
   const pinned = selectedField.filter(({ unit, pos }) => canMove(unit) && !isNative(unit) && held(pos)).map(({ pos }) => pos);
   const pinnedFrom = pinned.length && pinned.every(p => p.col === pinned[0]!.col && p.row === pinned[0]!.row) ? pinned[0]! : null;
@@ -120,7 +120,7 @@ export function render(
   }
   const frontId = plannedTarget ? defenceOrder(state.grid[plannedTarget.row]![plannedTarget.col]!.units)[0]?.id : undefined;
   if (targetPreview && plannedTarget && !animation) renderFiringPreview(rc, poses, targetPreview, plannedTarget, flipped);
-  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates, state.cards?.feint);
+  renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   if (pinnedFrom) renderPinnedTag(rc, pinnedFrom, flipped);
   if (state.openField && !animation) renderStandToTags(rc, state, flipped);

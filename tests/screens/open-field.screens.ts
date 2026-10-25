@@ -90,7 +90,7 @@ test('open field charge shove', async ({ page }) => {
 
 test('open field horde', async ({ page }) => {
   await openGame(page);
-  // The free run's commander screen: the Open Field switch sits beside Command Cards.
+  // The free run's commander screen holds the Open Field switch.
   await page.locator('#start-horde').tap();
   await settle(page, 1000);
   await page.locator('[data-horde-mode="free"]').tap();

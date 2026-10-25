@@ -65,6 +65,15 @@ The AI's Stand to weight (`STAND_TO_WEIGHT` in ai.ts) is set low on purpose: val
 every turn and most battles ran out the clock. Emperor against Emperor still turtles on the Open Field (Border
 Clash draws, as it already does on the classic board). Watch for that against people before tuning further.
 
+## Done: Command Cards removed
+
+The Command Cards variant (a hand of three, one card a turn) is gone from Solo, Pass & Play and Horde. Its cards
+mostly added to the same arithmetic (Volley, Extra Orders, Rally), cost nothing to play, swung battles on the
+draw and were often unplayable (Rally, Forced March and Dig In need the right board), while the hand took room
+below the board on phones. The Open Field now carries the positional depth the cards aimed at. Saved battles that
+dealt cards can no longer be resumed; Horde runs saved with cards carry on without them. Ideas worth keeping:
+bank an unused order (idea 9 below) in place of Extra Orders, and Dig In as a Horde upgrade.
+
 ## Done: playtest fixes (rules 8)
 
 Feedback after playing the Open Field: Stand to was unclear, games could stall with only guns left, turtling paid
@@ -178,7 +187,7 @@ is a decision too:
 ## Maybe: Dynamic terrain
 
 Unsure how well this works on 12 tiles, where one changed tile changes a lot. Prototype it as a
-Horde twist or Command Card first, which doesn't touch ranked, before making it a core rule.
+Horde twist or local variant first, which doesn't touch ranked, before making it a core rule.
 
 - **Burning woods:** a bombardment (40+ gun damage) on a woods tile sets it alight: no cover and no
   ambush for the next two turns (`Square.burning?: number`). Easy to read, ties into existing guns.

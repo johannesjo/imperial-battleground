@@ -4,7 +4,6 @@ import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
 import { ARTILLERY_POWER, CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
 import { seeded } from './random';
-import { withCards } from './cards';
 import type { HordeStats } from './horde-stats';
 
 export interface HordeRun {
@@ -25,8 +24,6 @@ export interface HordeRun {
   readonly stats?: HordeStats;
   /** Glory level: harder modifiers unlocked by winning a run; see HORDE_GLORY. */
   readonly glory?: number;
-  /** Deal Command Cards in this run's battles (ordinary runs only). */
-  readonly cards?: boolean;
   /** Fight every battle on the Open Field: 5×5 ground, Stand to and charge shoves (ordinary runs only). */
   readonly openField?: boolean;
   /** Waves fought again: a retry after defeat, or a battle resumed after it had begun. */
@@ -127,7 +124,7 @@ export const GLORY_POWER = 2;
 const glory = (run: Pick<HordeRun, 'glory'>, level: number) => (run.glory ?? 0) >= level;
 
 /** Each wave and purpose draws its own stream, so one player's choices never shift another's offers. */
-export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'cards' | 'start' | 'deck'): () => number {
+export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'cards' | 'start'): () => number {
   if (run.seed === undefined) return Math.random;
   let hash = 2166136261;
   for (const char of `${run.seed}:${run.wave}:${purpose}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -307,13 +304,13 @@ export function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): 
 const hordeGround = (run: Pick<HordeRun, 'openField'>, symmetric: boolean, random: () => number): TerrainMap =>
   run.openField ? openFieldTerrain(random) : randomTerrain({ symmetric }, random);
 
-export function startHorde(random?: () => number, options: { commander?: HordeCommanderId; seed?: number; glory?: number; cards?: boolean; openField?: boolean } = {}): HordeRun {
+export function startHorde(random?: () => number, options: { commander?: HordeCommanderId; seed?: number; glory?: number; openField?: boolean } = {}): HordeRun {
   const { commander, seed } = options;
   const level = Math.max(0, Math.min(MAX_GLORY, Math.floor(options.glory ?? 0)));
   const draw = random ?? hordeRandom({ seed, wave: 1 }, 'start');
   const general = commander && HORDE_COMMANDERS[commander];
   const run: HordeRun = { wave: 1, army: [], ...commander ? { commander } : {}, ...seed !== undefined ? { seed } : {},
-    ...level ? { glory: level } : {}, ...options.cards ? { cards: true } : {}, ...options.openField ? { openField: true } : {},
+    ...level ? { glory: level } : {}, ...options.openField ? { openField: true } : {},
     buffs: { power: { infantry: 0, cavalry: 0, artillery: 0, ...general?.power }, figures: 0,
       ...general?.canister ? { canister: true } : {}, ...general?.army.some(unit => unit.guard) ? { guard: true } : {} },
     // The opening battle is not chosen, so its ground is at least fair.
@@ -370,7 +367,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   const redOpening = Math.min(OPENING_BARRAGE_ORDERS, Math.max(marshal === 'hammer' ? OPENING_BARRAGE_ORDERS : 0, enemy.openingOrders ?? 0));
   const openingOrders = { ...run.buffs.barrage ? { 1: OPENING_BARRAGE_ORDERS } : {}, ...redOpening ? { 2: redOpening } : {} };
   const canister = [...run.buffs.canister ? [1 as const] : [], ...marshal === 'gunner' || enemy.canister ? [2 as const] : []];
-  const battle: GameState = { ...state, p1Reserve: run.army.map(rested),
+  return { ...state, p1Reserve: run.army.map(rested),
     ...(plan.objective === 'hold' ? { holdTurns: HORDE_HOLD_TURNS } : {}),
     // Blue opens the battle, so its first turn already carries the extra orders.
     ...(Object.keys(extraOrders).length ? { extraOrders } : {}),
@@ -385,8 +382,6 @@ export function createHordeBattle(run: HordeRun): GameState {
           + (glory(run, 1) ? GLORY_POWER : 0),
         ...(experience ? { experience } : {}) };
     }) };
-  // The deck is drawn from the run's seed and wave, so a retried wave deals the same cards.
-  return run.cards ? withCards(battle, Math.floor(hordeRandom(run, 'deck')() * 0x100000000)) : battle;
 }
 
 /** Only a finished blue victory earns recovery, experience, and a replacement.
@@ -503,7 +498,7 @@ export function hordeArmySummary(run: HordeRun): { army: string; upgrades: strin
     ...buffs.figures ? [`+${buffs.figures} figure${buffs.figures === 1 ? '' : 's'}`] : [],
     ...buffs.orders ? [`+${buffs.orders} order${buffs.orders === 1 ? '' : 's'}`] : [],
     ...buffs.barrage ? ['Barrage'] : [], ...buffs.canister ? ['Canister'] : [],
-    ...run.glory ? [`Glory ${run.glory}`] : [], ...run.cards ? ['Command Cards'] : [], ...run.openField ? ['Open Field'] : [],
+    ...run.glory ? [`Glory ${run.glory}`] : [], ...run.openField ? ['Open Field'] : [],
   ];
   return { army: `${run.army.length} regiments, ${figures} figures: ${[...types, ...ranks].join(' · ')}`, upgrades: upgrades.join(' · ') };
 }

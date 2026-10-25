@@ -216,10 +216,6 @@ function createInitialState(scenario, openField = false) {
 function reserveLeft(state) {
   return Math.min(state.reserveOrders?.[state.currentPlayer] ?? 0, state.actionPoints);
 }
-function ordersLeft(state) {
-  const reserve = reserveLeft(state);
-  return { regular: state.actionPoints - reserve, reserve };
-}
 function getSquare(state, pos) {
   const row = state.grid[pos.row];
   if (!row)
@@ -272,23 +268,13 @@ var ORTHOGONAL = [
   { col: -1, row: 0 },
   { col: 1, row: 0 }
 ];
-var forcedMarch = (state, unit) => state.cards?.march === unit.id && unit.type === "infantry";
-var feinting = (state, unit) => state.cards?.feint === unit.id && !unit.hasMoved;
 function getValidMoves(state, unit, from) {
   if (unit.owner !== state.currentPlayer)
     return [];
-  const advance = unit.advance && canFitInSquare(state, unit.advance, unit) ? [unit.advance] : [];
-  if (feinting(state, unit)) {
-    const moves = stepMoves(state, unit, from);
-    return [...moves, ...advance.filter((a) => !moves.some((m) => m.col === a.col && m.row === a.row))];
-  }
   if (unit.advance)
-    return advance;
+    return canFitInSquare(state, unit.advance, unit) ? [unit.advance] : [];
   if (unit.hasMoved || unit.hasAttacked)
     return [];
-  return stepMoves(state, unit, from);
-}
-function stepMoves(state, unit, from) {
   const moves = [];
   const homeRow = getHomeRow(unit.owner, state);
   const engaged = isEngaged(state, from, unit.owner);
@@ -302,7 +288,7 @@ function stepMoves(state, unit, from) {
     }
     return moves;
   }
-  if (unit.type === "infantry" && !forcedMarch(state, unit)) {
+  if (unit.type === "infantry") {
     for (const dir of ORTHOGONAL) {
       const to = { col: from.col + dir.col, row: from.row + dir.row };
       if (inBounds(state, to) && canFitInSquare(state, to, unit) && allowed(to)) {
@@ -311,7 +297,7 @@ function stepMoves(state, unit, from) {
     }
     return moves;
   }
-  if (isFast(unit) || forcedMarch(state, unit)) {
+  if (isFast(unit)) {
     for (const dir of ORTHOGONAL) {
       const step1 = { col: from.col + dir.col, row: from.row + dir.row };
       if (!inBounds(state, step1) || !allowed(step1))
@@ -390,138 +376,6 @@ function isEngaged(state, pos, owner) {
 function troopPowerBonus(unit) {
   const experience = unit.experience ?? 0;
   return (unit.powerBonus ?? 0) + (experience >= ELITE_XP ? ELITE_POWER : experience >= VETERAN_XP ? VETERAN_POWER : 0);
-}
-
-// src/random.ts
-function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = a + 1831565813 >>> 0;
-    let t = a;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-
-// src/cards.ts
-var VOLLEY_POWER = 8;
-var HAND_SIZE = 3;
-var DECK_COPIES = 3;
-var CARDS = {
-  march: { name: "Forced March", short: "Musketeers move 2", text: "One musketeer regiment may move two tiles this turn.", target: "regiment" },
-  rally: { name: "Rally", short: "Clear shaken", text: "Your shaken regiments recover and may attack this turn.", target: "none" },
-  volley: { name: "Volley", short: `+${VOLLEY_POWER} per figure`, text: `Your next attack this turn deals +${VOLLEY_POWER} damage per figure.`, target: "none" },
-  "dig-in": { name: "Dig In", short: "Cover on a tile", text: "One tile you hold gets woods cover (−6 per shot) until your next turn.", target: "tile" },
-  feint: { name: "Feint", short: "Move after attack", text: "One regiment may still move after attacking this turn.", target: "regiment" },
-  orders: { name: "Extra Orders", short: "+1 attack order", text: "+1 attack order this turn.", target: "none" }
-};
-var CARD_IDS = Object.keys(CARDS);
-var DECK_SIZE = CARD_IDS.length * DECK_COPIES;
-function deckCard(seed, index) {
-  const pass = Math.floor(index / DECK_SIZE);
-  const random = seeded(seed + Math.imul(pass + 1, 2654435769) >>> 0);
-  const deck = CARD_IDS.flatMap((id) => Array(DECK_COPIES).fill(id));
-  for (let i = deck.length - 1;i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck[index % DECK_SIZE];
-}
-function hand(state, player = state.currentPlayer) {
-  return state.cards?.hands[player] ?? [];
-}
-function nextTurnCards(cards, next) {
-  if (!cards)
-    return;
-  const ended = next === 1 ? 2 : 1;
-  const kept = cards.hands[ended].filter((_, slot) => slot !== cards.played?.slot);
-  const drawn = [...cards.hands[next], deckCard(cards.seed, cards.drawn)].slice(-HAND_SIZE);
-  return {
-    seed: cards.seed,
-    drawn: cards.drawn + 1,
-    hands: { ...cards.hands, [ended]: kept, [next]: drawn },
-    ...cards.dugIn && cards.dugIn.player !== next ? { dugIn: cards.dugIn } : {}
-  };
-}
-function afterAttackCards(cards) {
-  if (cards?.volley === undefined)
-    return cards;
-  const { volley: _, ...rest } = cards;
-  return rest;
-}
-var volleyBonus = (state) => state.cards?.volley ?? 0;
-function dugIn(state, pos) {
-  const dug = state.cards?.dugIn;
-  return !!dug && dug.player !== state.currentPlayer && dug.at.col === pos.col && dug.at.row === pos.row && !!getSquare(state, pos)?.units.some((u) => u.owner === dug.player);
-}
-function ownUnits(state) {
-  return state.grid.flat().flatMap((sq) => sq.units.filter((u) => u.owner === state.currentPlayer).map((unit) => ({ unit, position: sq.position })));
-}
-function cardTargets(state, card) {
-  const cards = state.cards;
-  if (!cards || cards.played || state.phase !== "playing" || state.winner)
-    return [];
-  const own = ownUnits(state);
-  switch (card) {
-    case "march":
-      return own.filter(({ unit, position }) => unit.type === "infantry" && !unit.hasMoved && !unit.hasAttacked && getValidMoves({ ...state, cards: { ...cards, march: unit.id } }, unit, position).some((to) => Math.abs(to.col - position.col) + Math.abs(to.row - position.row) === 2)).map(({ unit }) => ({ id: unit.id }));
-    case "feint":
-      return own.filter(({ unit }) => !unit.hasMoved).map(({ unit }) => ({ id: unit.id }));
-    case "dig-in":
-      return [...new Map(own.filter(({ position }) => (TERRAIN_COVER[getSquare(state, position)?.terrain ?? "plain"] ?? 0) < WOODS_COVER).map(({ position }) => [`${position.col},${position.row}`, position])).values()].map((at) => ({ at }));
-    case "rally":
-      return own.some(({ unit }) => unit.shaken) ? [{}] : [];
-    case "volley":
-      return state.actionPoints > 0 ? [{}] : [];
-    case "orders":
-      return [{}];
-  }
-}
-function playCard(state, slot, target = {}) {
-  const card = Number.isInteger(slot) ? hand(state)[slot] : undefined;
-  const cards = state.cards;
-  if (!card || !cards)
-    return state;
-  const legal = cardTargets(state, card).some((t) => t.id === target.id && (t.at === undefined ? target.at === undefined : target.at?.col === t.at.col && target.at.row === t.at.row));
-  if (!legal)
-    return state;
-  const played = { slot, ...target.id !== undefined ? { id: target.id } : {}, ...target.at ? { at: { col: target.at.col, row: target.at.row } } : {} };
-  const next = { ...state, cards: { ...cards, played } };
-  switch (card) {
-    case "march":
-      return { ...next, cards: { ...next.cards, march: target.id } };
-    case "feint":
-      return { ...next, cards: { ...next.cards, feint: target.id } };
-    case "volley":
-      return { ...next, cards: { ...next.cards, volley: VOLLEY_POWER } };
-    case "dig-in":
-      return { ...next, cards: { ...next.cards, dugIn: { player: state.currentPlayer, at: played.at } } };
-    case "orders":
-      return { ...next, actionPoints: state.actionPoints + 1 };
-    case "rally":
-      return { ...next, grid: state.grid.map((row) => row.map((sq) => ({ ...sq, units: sq.units.map((u) => {
-        if (u.owner !== state.currentPlayer || !u.shaken)
-          return u;
-        const { shaken: _, shakenNext: __, ...rest } = u;
-        return rest;
-      }) }))) };
-  }
-}
-function cardsFingerprint(cards) {
-  const p = cards.played;
-  return [
-    "cards",
-    cards.seed,
-    cards.drawn,
-    cards.hands[1].join(","),
-    cards.hands[2].join(","),
-    p ? [p.slot, p.id ?? "", p.at ? [p.at.col, p.at.row] : []] : [],
-    cards.march ?? "",
-    cards.feint ?? "",
-    cards.volley ?? 0,
-    cards.dugIn ? [cards.dugIn.player, cards.dugIn.at.col, cards.dugIn.at.row] : []
-  ];
 }
 
 // src/actions.ts
@@ -774,8 +628,7 @@ function endTurn(state) {
     maxActionPoints: orders,
     selectedSquare: null,
     phase: winner ? "game-over" : "handoff",
-    turnNumber: nextTurn,
-    ...state.cards ? { cards: nextTurnCards(state.cards, nextPlayer) } : {}
+    turnNumber: nextTurn
   };
 }
 function confirmHandoff(state) {
@@ -811,12 +664,9 @@ function previewAttack(state, fromSquares, target, unitIds) {
   const square = !!front?.square;
   const roleNotes = [];
   const exposedGuns = defenders.length > 0 && defenders.every((u) => u.type === "artillery");
-  const dug = dugIn(state, target) && WOODS_COVER > (TERRAIN_COVER[targetTerrain] ?? 0);
-  const cover = dug ? WOODS_COVER : TERRAIN_COVER[targetTerrain] ?? 0;
-  const coverName = dug ? "dug in" : targetTerrain;
+  const cover = TERRAIN_COVER[targetTerrain] ?? 0;
   const power = Math.max(MIN_POWER, Math.min(MAX_POWER, calculatePower(bonuses) + (exposedGuns ? ARTILLERY_VULNERABILITY_POWER : 0)) - cover);
-  const terrainNotes = dug ? [`Dug in: −${cover} damage per incoming shot.`] : cover ? [`${targetTerrain === "farmhouse" ? "Farmhouse" : "Woods"} cover: −${cover} damage per incoming shot.`] : [];
-  const volley = volleyBonus(state);
+  const terrainNotes = cover ? [`${targetTerrain === "farmhouse" ? "Farmhouse" : "Woods"} cover: −${cover} damage per incoming shot.`] : [];
   if (targetTerrain === "farmhouse")
     terrainNotes.push("Garrisoned musketeers never fall back from a farmhouse.");
   const pools = [];
@@ -849,7 +699,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
           if (!bonuses.includes("cavalry-charge"))
             bonuses.push("cavalry-charge");
         } else if (charging)
-          modifiers.push(dug ? "dug in prevents charge bonus" : targetTerrain === "farmhouse" ? "farmhouse prevents charge bonus" : "woods prevent charge bonus");
+          modifiers.push(targetTerrain === "farmhouse" ? "farmhouse prevents charge bonus" : "woods prevent charge bonus");
         if (square) {
           unitPower = Math.max(MIN_POWER, unitPower - SQUARE_CAVALRY_COVER);
           modifiers.push(`square −${SQUARE_CAVALRY_COVER}`);
@@ -860,17 +710,13 @@ function previewAttack(state, fromSquares, target, unitIds) {
         modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
       if (cover)
-        modifiers.push(`${coverName} −${cover}`);
+        modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== "artillery")
         modifiers.push("exposed guns +4");
       const training = troopPowerBonus(unit);
       if (training) {
         unitPower += training;
         modifiers.push(`rank & upgrades +${training}`);
-      }
-      if (volley) {
-        unitPower += volley;
-        modifiers.push(`volley +${volley}`);
       }
       pools.push({ unitId: unit.id, type: unit.type, ...isBrave(unit) ? { brave: true } : {}, distance, shots: unit.level, power: unitPower, modifiers });
     }
@@ -885,10 +731,6 @@ function previewAttack(state, fromSquares, target, unitIds) {
     roleNotes.push("Woods at either end prevent the cavalry charge bonus.");
   if (pools.some((p) => p.modifiers.includes("farmhouse prevents charge bonus")))
     roleNotes.push("Cavalry cannot charge into a farmhouse.");
-  if (pools.some((p) => p.modifiers.includes("dug in prevents charge bonus")))
-    roleNotes.push("Cavalry cannot charge troops that are dug in.");
-  if (volley && pools.length)
-    roleNotes.push(`Volley card: +${volley} damage per figure on this attack.`);
   if (pools.some((p) => p.modifiers.includes(`ambush +${AMBUSH_POWER}`)))
     roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
   if (pools.some((p) => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`)))
@@ -982,11 +824,7 @@ function attackSquare(state, fromSquares, target, unitIds) {
   if (advanceIds.length)
     newState = { ...newState, grid: mapGrid(newState, (sq) => sq.units.some((u) => advanceIds.includes(u.id)) ? { ...sq, units: sq.units.map((u) => advanceIds.includes(u.id) ? { ...u, advance: target } : u) } : sq) };
   return {
-    state: {
-      ...newState,
-      actionPoints: state.actionPoints - 1,
-      ...state.cards ? { cards: afterAttackCards(state.cards) } : {}
-    },
+    state: { ...newState, actionPoints: state.actionPoints - 1 },
     attackResult: {
       attackerIds: allAttackers.map((u) => u.id),
       attackerSquares: plan.attackerSquares,
@@ -1149,104 +987,7 @@ function computerStep(state, difficulty = "veteran", random) {
   return planStep(state, AI_PROFILES[difficulty], random);
 }
 var STAND_TO_WEIGHT = 1.2;
-var CARD_THRESHOLD = 0.4;
-function cardOptions(state, risk) {
-  if (!state.cards || state.cards.played)
-    return [];
-  const options = [];
-  const attack = strongestAttack(state);
-  let danger = null;
-  for (const [slot, card] of hand(state).entries()) {
-    for (const target of cardTargets(state, card)) {
-      const play = playCard(state, slot, target);
-      let gain = 0;
-      if (card === "rally")
-        gain = strongestAttack(play) - attack;
-      else if (card === "orders" && ordersLeft(state).regular === 0)
-        gain = strongestAttack(play);
-      else if (card === "march") {
-        const sq = play.grid.flat().find((s) => s.units.some((u) => u.id === target.id));
-        const unit = sq.units.find((u) => u.id === target.id);
-        for (const to of getValidMoves(play, unit, sq.position)) {
-          if (Math.abs(to.col - sq.position.col) + Math.abs(to.row - sq.position.row) < 2)
-            continue;
-          const moved = moveUnit(play, unit.id, sq.position, to);
-          if (checkWinCondition(moved) === state.currentPlayer)
-            gain = Math.max(gain, 100);
-          else if ((danger ??= risk(state)) >= 500 && risk(moved) < 500)
-            gain = Math.max(gain, 20);
-        }
-      }
-      if (gain >= CARD_THRESHOLD)
-        options.push({ gain, play });
-    }
-  }
-  return options;
-}
-function closingCard(state) {
-  if (!state.cards)
-    return null;
-  const feint = state.cards.feint;
-  if (state.cards.played ? !feint : !hand(state).some((card) => card === "dig-in" || card === "feint"))
-    return null;
-  const before = replyRisk(state);
-  if (feint) {
-    const sq = state.grid.flat().find((s) => s.units.some((u) => u.id === feint && u.owner === state.currentPlayer));
-    const unit = sq?.units.find((u) => u.id === feint);
-    if (!sq || !unit || unit.hasMoved)
-      return null;
-    let escape = null;
-    for (const to of getValidMoves(state, unit, sq.position)) {
-      const moved = moveUnit(state, unit.id, sq.position, to);
-      const gain = checkWinCondition(moved) === state.currentPlayer ? 1000 : before - replyRisk(moved);
-      if (gain >= CARD_THRESHOLD && (!escape || gain > escape.gain + 0.01))
-        escape = { gain, moved };
-    }
-    return escape?.moved ?? null;
-  }
-  if (before >= 500)
-    return null;
-  let best = null;
-  const consider = (gain, play) => {
-    if (gain >= CARD_THRESHOLD && (!best || gain > best.gain + 0.01))
-      best = { gain, play };
-  };
-  for (const [slot, card] of hand(state).entries()) {
-    const kind = card;
-    if (kind === "dig-in")
-      for (const target of cardTargets(state, kind)) {
-        const play = playCard(state, slot, target);
-        consider(before - replyRisk(play), play);
-      }
-    if (kind === "feint")
-      for (const target of cardTargets(state, kind)) {
-        const sq = state.grid.flat().find((s) => s.units.some((u) => u.id === target.id));
-        if (!sq.units.find((u) => u.id === target.id).hasAttacked)
-          continue;
-        const play = playCard(state, slot, target);
-        const unit = getSquare(play, sq.position).units.find((u) => u.id === target.id);
-        for (const to of getValidMoves(play, unit, sq.position)) {
-          const moved = moveUnit(play, unit.id, sq.position, to);
-          if (checkWinCondition(moved) === state.currentPlayer)
-            return play;
-          consider(before - replyRisk(moved), play);
-        }
-      }
-  }
-  return best?.play ?? null;
-}
-function volleyFirst(state, attack) {
-  if (!state.cards || state.cards.played)
-    return null;
-  const slot = hand(state).indexOf("volley");
-  if (slot < 0)
-    return null;
-  const play = playCard(state, slot);
-  const hp = getSquare(state, attack.target).units.reduce((sum, u) => sum + remainingHealth(u) / FIGURE_HP, 0);
-  const damage = (s) => Math.min(hp, previewAttack(s, attack.sources, attack.target, attack.ids).damage);
-  return damage(play) - damage(state) >= CARD_THRESHOLD ? play : null;
-}
-function planStep(state, profile, random, cards = true, leading) {
+function planStep(state, profile, random, leading) {
   const own = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner === state.currentPlayer));
   const enemy = state.grid.flat().filter((sq) => sq.units.some((u) => u.owner !== state.currentPlayer));
   const sources = own.map((sq) => sq.position);
@@ -1255,7 +996,6 @@ function planStep(state, profile, random, cards = true, leading) {
   const offer = (score, action) => {
     candidates.push({ score: score + (random ? (random() - 0.5) * AI_VARIETY : 0), action });
   };
-  const attacks = new Map;
   const bestAttack = strongestAttack;
   const squareValue = (pos) => {
     const riders = enemy.filter((sq) => Math.abs(sq.position.col - pos.col) + Math.abs(sq.position.row - pos.row) <= 2).flatMap((sq) => sq.units).filter((u) => u.type === "cavalry").reduce((n, u) => n + u.level, 0);
@@ -1286,7 +1026,6 @@ function planStep(state, profile, random, cards = true, leading) {
         const action = () => resolved;
         const losses = (resolved.attackResult.returnFire ?? []).reduce((sum, d) => sum + d.healthDamage, 0) / FIGURE_HP;
         offer(Math.min(hp, plan.damage) * 3 + (flagThreat ? 1 : 0) - plan.totalShots * 0.08 - losses * 2.5, action);
-        attacks.set(action, { sources: group.sources, target: target.position, ids: group.ids });
       }
     }
   }
@@ -1340,9 +1079,6 @@ function planStep(state, profile, random, cards = true, leading) {
     }
   }
   const risk = (next) => profile.replies ? replyRisk(next) * 1.2 : 0;
-  if (cards)
-    for (const option of cardOptions(state, replyRisk))
-      offer(option.gain * 3, () => ({ state: option.play }));
   let bestScore = -risk(state) + strongestAttack(state) * 0.7;
   let chosen = null;
   const ranked = [{ score: bestScore, action: null, projected: null }];
@@ -1381,13 +1117,7 @@ function planStep(state, profile, random, cards = true, leading) {
       }
     }
   }
-  if (chosen) {
-    const attack = cards && attacks.get(chosen);
-    const volley = attack ? volleyFirst(state, attack) : null;
-    return volley ? { state: volley } : chosen();
-  }
-  const closing = cards ? closingCard(state) : null;
-  return closing ? { state: closing } : null;
+  return chosen ? chosen() : null;
 }
 function standing(state, player) {
   const units = [...state.grid.flat().flatMap((sq) => sq.units), ...getReserve(state, 1), ...getReserve(state, 2)];
@@ -1396,7 +1126,7 @@ function standing(state, player) {
 function playOut(state, profile, counted = state, given = 0) {
   const orders = counted.maxActionPoints + counted.grid.flat().reduce((n, sq) => n + sq.units.filter((u) => u.owner === counted.currentPlayer).length, 0) + getReserve(counted, counted.currentPlayer).length;
   for (let i = given;i < orders && !state.winner && !checkWinCondition(state); i++) {
-    const step = planStep(state, profile, undefined, false);
+    const step = planStep(state, profile);
     if (!step)
       break;
     state = step.state;
@@ -1427,7 +1157,7 @@ function foresightOutcome(next, start) {
     return -1000;
   const reply = confirmHandoff(endTurn(state));
   const openings = [];
-  const first = planStep(reply, PLAYOUT, undefined, false, openings)?.state;
+  const first = planStep(reply, PLAYOUT, undefined, openings)?.state;
   let worst = Infinity;
   for (const opening of [first ?? null, ...openings.filter((o) => o !== first).slice(0, ENEMY_OPENINGS - 1)]) {
     let line = opening ? playOut(opening, PLAYOUT, reply, 1) : reply;
@@ -1462,8 +1192,6 @@ function validCommand(value, board) {
       return at(value.at);
     case "standTo":
       return at(value.at) && ids(value.ids);
-    case "card":
-      return integer(value.slot, 0, HAND_SIZE - 1) && (value.id === undefined || typeof value.id === "string" && value.id.length > 0 && value.id.length <= 100) && (value.at === undefined || at(value.at));
     case "endTurn":
     case "continue":
     case "concede":
@@ -1506,7 +1234,6 @@ function stateFingerprint(state) {
     ...canister,
     ...reserve,
     ...state.holdTurns !== undefined ? [["hold", state.holdTurns]] : [],
-    ...state.cards ? [cardsFingerprint(state.cards)] : [],
     ...state.openField ? ["open-field"] : [],
     state.grid.map((row) => row.map((sq) => [sq.position.col, sq.position.row, sq.terrain ?? "plain", sq.units.map(unit)])),
     state.p1Reserve.map(unit),
@@ -1560,9 +1287,6 @@ function applyBattleCommand(state, value, expectedSequence) {
       if (standToRegiments(state, command.at, command.ids).length !== command.ids.length)
         throw new Error("Those regiments cannot stand to");
       next = standTo(state, command.at, command.ids);
-      break;
-    case "card":
-      next = playCard(state, command.slot, { ...command.id !== undefined ? { id: command.id } : {}, ...command.at ? { at: command.at } : {} });
       break;
     case "endTurn":
       next = endTurn(state);
@@ -1660,10 +1384,7 @@ class BattleRecording {
       command = { type: "continue" };
     else if (before.currentPlayer !== after.currentPlayer)
       command = { type: "endTurn" };
-    else if (after.cards?.played && !before.cards?.played) {
-      const { slot, id, at } = after.cards.played;
-      command = { type: "card", slot, ...id !== undefined ? { id } : {}, ...at ? { at } : {} };
-    } else {
+    else {
       const moved = after.grid.flat().flatMap((sq) => sq.units.map((unit) => ({
         unit,
         to: sq.position,
@@ -1815,6 +1536,18 @@ function readyDeployment(state) {
   };
 }
 
+// src/random.ts
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
 // src/online-core.ts
 function seatForTurn(index) {
   return index % 2 === 0 ? 1 : 2;
@@ -1868,8 +1601,6 @@ function playTurn(state, seat, commands) {
       throw new Error("Orders after the turn ended");
     if (command?.type === "continue" || command?.type === "concede")
       throw new Error("Not a turn order");
-    if (command?.type === "card")
-      throw new Error("Command Cards are not played online");
     const { state: next, attackResult } = applyBattleCommand(current, commandEnvelope(current, 0, command), 0);
     steps.push({ before: current, after: next, attack: attackResult });
     current = next.phase === "handoff" ? confirmHandoff(next) : next;

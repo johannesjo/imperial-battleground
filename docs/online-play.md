@@ -205,7 +205,7 @@ checkpoint for retry. Neither event submits or creates another attempt. The reco
 are retried when Daily March next opens, while the server still accepts that day.
 Old saved runs remain playable after that submission window closes. Ordinary
 Horde uses its own checkpoint (`ib-horde-save`); neither mode overwrites the other. Daily battles always use
-the Veteran AI, whatever the solo setting, with no glory modifiers and no Command Cards.
+the Veteran AI, whatever the solo setting, with no glory modifiers and on the classic field.
 
 Limits of this client-side bookkeeping: clearing site data, using another
 device, or setting the clock ahead (to practise tomorrow's seed, which the
