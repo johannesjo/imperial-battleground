@@ -132,8 +132,8 @@ Horde runs get an Open Field switch beside Command Cards on the commander screen
 `settings.openField` as the battle menu); the Daily March stays classic, so the board compares like with like.
 
 - Every battle of the run, the opening one included, is fought on `openFieldTerrain` (always symmetric). The Woods
-  Screen digs in across all five home tiles (`dugInTerrain` reads the board's size), and frontier ground adds three
-  flank woods instead of two. Route cards draw a 5×5 sketch; a held line names C1, the Open Field flag.
+  Screen digs in across the whole home row (`dugInTerrain` reads the board's size), and frontier ground adds three
+  flank woods instead of two. Route cards draw a sketch of the field; a held line names C1, the Open Field flag.
 - Saves record the switch and check the ground's size against it; daily saves with it are rejected.
 - Records and glory are shared with classic runs for now.
 
@@ -142,6 +142,9 @@ no retries) clears about as many waves on both fields: 1.9 on average on the Ope
 within the noise of 8 runs per commander. Battles run about one turn longer (4.7 against 3.7). Watch: the Emperor
 thinks much longer with Horde-sized armies on the 5×5 field (a wave 10 battle: worst move about 2 s against 0.4 s
 on the classic board, on a desktop), so it may need a time budget on phones.
+
+Since the Open Field moved to 4×5 (#87), Horde runs use the same board: the same sim clears 1.5 waves on average
+on the Open Field against 2.6 on the classic one (8 runs per commander), with battles about a turn longer.
 
 ## Overwatch (the original plan; now in every battle, see above)
 
