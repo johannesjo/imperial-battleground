@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
-import { battleButtons, screenToGrid, reserveUnitLayout, screenToScenario, renderScenarioSelect, setPrimaryAction } from '../renderer';
+import { battleButtons, screenToGrid, reserveUnitLayout, screenToScenario, renderScenarioSelect, setBarOrders, setPrimaryAction } from '../renderer';
 import type { RenderContext } from '../renderer';
 import { createInitialState, createUnit } from '../game-state';
 import { drawRegiment, regimentLayout } from '../art';
@@ -33,6 +33,23 @@ describe('perspective formation input', () => {
     expect(screenToGrid(rc, b.x + 10, b.y + b.height / 2, false)).toEqual({ type: 'endTurn' });
     setPrimaryAction(null);
     expect(tap()).toEqual({ type: 'endTurn' });
+  });
+  test('phones fit the selection\'s orders into the bottom bar, two of them in Concede\'s room', () => {
+    const phone = { ...rc, mobile: true, deployment: false, width: 360 }, state = { ...stateWithRegiments(1), phase: 'playing' as const };
+    const tap = (x: number) => screenToGrid(phone, x, battleButtons(phone).y + 5, false, undefined, state);
+    for (const orders of [0, 1, 2]) {
+      setBarOrders(orders);
+      const b = battleButtons(phone);
+      expect(b.endWidth).toBeGreaterThanOrEqual(96);
+      expect(b.orderX + orders * (b.orderWidth + 8) + b.undoWidth).toBeLessThanOrEqual(b.retreatWidth ? b.retreatX - 8 : b.x + 336);
+      expect(b.retreatWidth).toBe(orders > 1 ? 0 : 80);
+      expect(tap(b.x + b.endWidth - 1)).toEqual({ type: 'endTurn' });
+      // The order and Undo buttons are HTML laid over the bar: the canvas leaves their taps alone.
+      if (orders) expect(tap(b.orderX + 1)).toBeNull();
+    }
+    expect(tap(battleButtons(phone).x + 335)).toBeNull();
+    setBarOrders(0);
+    expect(tap(battleButtons(phone).x + 335)).toEqual({ type: 'retreat' });
   });
   test('assaults are named for who carries them out', () => {
     expect(assaultVerb(['infantry', 'artillery'])).toBe('FIRE');

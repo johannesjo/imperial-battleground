@@ -1,7 +1,7 @@
 // src/renderer.ts
 // Public entry point for canvas rendering; the drawing code lives in src/render/.
 export {
-  animTime, setAnimTime, setCoachFocus, setPrimaryAction, pixelRatio,
+  animTime, setAnimTime, setBarOrders, setCoachFocus, setPrimaryAction, pixelRatio,
   LANDSCAPE_PHONE_QUERY, PHONE_QUERY, createRenderContext,
 } from './render/context';
 export type { CoachFocus, PrimaryAction, RenderContext } from './render/context';
