@@ -40,7 +40,6 @@ let sound = settings.sound;
 
 const playMenu = document.getElementById('play-menu')!;
 const soundButton = document.getElementById('sound') as HTMLButtonElement;
-const cardsButton = document.getElementById('command-cards') as HTMLButtonElement;
 const difficultyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-difficulty]')];
 const resumeButton = document.getElementById('resume-battle') as HTMLButtonElement;
 const LEVEL_NAMES: Record<AIDifficulty, string> = { recruit: 'Recruit', veteran: 'Veteran', marshal: 'Marshal', emperor: 'Emperor' };
@@ -77,21 +76,20 @@ export function syncMenus(): boolean {
   const modeHint = document.getElementById('mode-hint')!;
   if (modeHint.textContent !== hint) modeHint.textContent = hint; // A live region: only changes are announced.
   document.getElementById('difficulty-label')!.hidden = !solo || state.phase !== 'scenario-select';
-  // Command Cards and the Open Field are local variants: online and ranked battles stay classic.
+  // The Open Field is a local variant: online and ranked battles stay classic.
   document.getElementById('battle-variants')!.hidden = onlineMode;
   syncVariants();
   syncDifficulty();
   return choosingMode;
 }
 
-/** The Command Cards and Open Field toggles; Horde runs set the same settings from their commander screen. */
+/** The Open Field toggle; Horde runs set the same setting from their commander screen. */
 function syncVariants() {
   const sync = (id: string, on: boolean, note: string) => {
     document.getElementById(id)!.setAttribute('aria-pressed', String(on));
     const element = document.getElementById(`${id}-note`)!;
     if (element.textContent !== note) element.textContent = note;
   };
-  sync('command-cards', settings.commandCards, settings.commandCards ? 'On · hold 3, play 1 a turn' : 'Off · classic battle');
   sync('open-field', settings.openField, settings.openField ? 'On · 5×5, charges shove, long guns' : 'Off · classic 3×4 board');
 }
 
@@ -211,7 +209,6 @@ export function setupMenus() {
     battleHaptics.buzz('hit');
   };
   syncHaptics();
-  cardsButton.onclick = () => { settings.commandCards = !settings.commandCards; saveSettings(settings); syncVariants(); };
   document.getElementById('close-open-field-intro')!.onclick = () => (document.getElementById('open-field-intro') as HTMLDialogElement).close();
   document.getElementById('open-field')!.onclick = () => {
     settings.openField = !settings.openField; saveSettings(settings); syncVariants();

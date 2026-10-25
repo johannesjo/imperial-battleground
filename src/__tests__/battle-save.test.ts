@@ -57,6 +57,14 @@ describe('saved battles', () => {
     expect(battleSaveSummary(storage)).toEqual({ mode: 'solo', difficulty: 'marshal', turn: 1 });
   });
 
+  test('a battle that dealt Command Cards, since removed, is not resumed', () => {
+    const storage = memory();
+    const old = save(opening, new BattleRecording());
+    const cards = { seed: 7, drawn: 5, hands: { 1: ['volley', 'rally', 'orders'], 2: ['feint', 'march'] } };
+    writeBattleSave({ ...old, replay: { ...old.replay, initial: { ...old.replay.initial, cards } as GameState } }, storage);
+    expect(loadBattleSave(storage)).toBeNull();
+  });
+
   test('Pass & Play saved on its first handoff resumes on the handoff screen', () => {
     const handoff: GameState = { ...opening, phase: 'handoff' };
     const replay = battleReplay(null, handoff)!;
