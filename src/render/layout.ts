@@ -3,7 +3,7 @@
 import type { GameState, Player, Position } from '../types';
 import { boardToScreen, screenToBoard } from '../battlefield-view';
 import { regimentLayout } from '../art';
-import { clamp, primaryAction, type RenderContext } from './context';
+import { barOrders, clamp, primaryAction, type RenderContext } from './context';
 
 export function gridCellScreen(
   rc: RenderContext,
@@ -25,13 +25,20 @@ export function barSpan(rc: RenderContext, margin: number) {
   return { x: Math.max(margin, Math.round(rc.gridOffsetX + (rc.cellSize * rc.cols - width) / 2)), width };
 }
 
+/** The bottom bar: the main button, then on phones the selection's orders and Undo, then Concede. Two orders take
+ *  Concede's room, so the main button keeps enough width for its label. */
 export function battleButtons(rc: RenderContext) {
   const { x, width } = barSpan(rc, 12);
   const y = rc.height - rc.buttonBarHeight + 5;
   const quickWidth = rc.mobile && rc.deployment ? Math.min(140, (width - 96) * 0.6) : 0;
   const undoWidth = rc.mobile && !rc.deployment ? 44 : 0;
-  const endWidth = width - 88 - (quickWidth ? quickWidth + 8 : 0) - (undoWidth ? undoWidth + 8 : 0);
-  return { x, y, endWidth, undoX: x + endWidth + 8, undoWidth, quickX: x + endWidth + 8, quickWidth, retreatX: x + width - 80, height: rc.buttonBarHeight - 10 };
+  const orders = rc.mobile && !rc.deployment ? barOrders : 0;
+  const orderWidth = orders ? 80 : 0;
+  const retreatWidth = orders > 1 ? 0 : 80;
+  const endWidth = width - (retreatWidth ? retreatWidth + 8 : 0) - (quickWidth ? quickWidth + 8 : 0) - orders * (orderWidth + 8) - (undoWidth ? undoWidth + 8 : 0);
+  const orderX = x + endWidth + 8;
+  return { x, y, endWidth, orderX, orderWidth, undoX: orderX + orders * (orderWidth + 8), undoWidth, quickX: x + endWidth + 8, quickWidth,
+    retreatX: x + width - retreatWidth, retreatWidth, height: rc.buttonBarHeight - 10 };
 }
 
 /** The strip above the battlefield: the top status bar and the enemy's reserve. */
@@ -78,7 +85,7 @@ export function screenToGrid(
   const buttons = battleButtons(rc);
   if (screenY >= buttons.y && screenY <= buttons.y + buttons.height) {
     if (buttons.quickWidth && screenX >= buttons.quickX && screenX <= buttons.quickX + buttons.quickWidth) return { type: 'quickFormation' };
-    if (screenX >= buttons.retreatX && screenX <= buttons.retreatX + 80) return { type: 'retreat' };
+    if (buttons.retreatWidth && screenX >= buttons.retreatX && screenX <= buttons.retreatX + buttons.retreatWidth) return { type: 'retreat' };
     if (screenX >= buttons.x && screenX <= buttons.x + buttons.endWidth) return primaryAction && state?.phase === 'playing' ? { type: 'primary' } : { type: 'endTurn' };
     return null;
   }

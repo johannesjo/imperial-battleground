@@ -19,6 +19,9 @@ export function setCoachFocus(focus: CoachFocus | null): void { coachFocus = foc
 export interface PrimaryAction { readonly label: string; readonly short: string; readonly ready: boolean; readonly warn?: boolean }
 export let primaryAction: PrimaryAction | null = null;
 export function setPrimaryAction(action: PrimaryAction | null): void { primaryAction = action; }
+/** How many of the selection's own orders (Form square, Stand to) sit in the phone's bottom bar, beside the main button. */
+export let barOrders = 0;
+export function setBarOrders(count: number): void { barOrders = count; }
 
 /** Pixel density for the canvas, capped at 2: sharper 3× screens cost more than twice the fill work for no visible gain. */
 export function pixelRatio(): number { return Math.min(2, window.devicePixelRatio || 1); }
