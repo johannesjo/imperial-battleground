@@ -33,7 +33,7 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const integer = (v: unknown, min: number, max: number) => Number.isSafeInteger(v) && Number(v) >= min && Number(v) <= max;
 const amount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-function highlight(v: unknown): boolean {
+export function validHighlight(v: unknown): v is AssaultHighlight | null {
   return v === null || (object(v) && (v.player === 1 || v.player === 2) && integer(v.turn, 1, 10000) && typeof v.target === 'string'
     && v.target.length <= 3 && amount(v.damage) && amount(v.casualties));
 }
@@ -42,7 +42,7 @@ function header(value: unknown): value is BattleSave {
   return object(value) && value.version === 1 && (value.mode === 'solo' || value.mode === 'local')
     && DIFFICULTIES.includes(value.difficulty as AIDifficulty) && integer(value.turn, 1, 10000)
     && (value.handoff === undefined || typeof value.handoff === 'boolean')
-    && highlight(value.strongest) && highlight(value.bestBlue) && object(value.replay)
+    && validHighlight(value.strongest) && validHighlight(value.bestBlue) && object(value.replay)
     // A save from other rules cannot be replayed: no Resume card for it.
     && value.replay.rules === RULES_VERSION;
 }

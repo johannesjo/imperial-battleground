@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { placeDeployment } from '../deployment';
 import { isGuard } from '../combat';
-import { applyHordeCard, CARD_POWER, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, hordeEnemyRegiments, hordeSpoils, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
+import { applyHordeCard, breakCamp, CAMP_EXPERIENCE, CARD_POWER, hordeRewardText, chooseHordeCards, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, FINAL_WAVE_REGIMENTS, forcedMarchRegiments, HORDE_ARMIES, hordeEnemyRegiments, hordeSpoils, HORDE_FINAL_WAVE, hordeWaveName, isFinalWave, startHorde, troopPowerBonus, troopRank } from '../horde';
 import type { GameState, GridRow, Unit } from '../types';
 import { attackSquare, confirmHandoff, endTurn, previewAttack } from '../actions';
 import { createInitialState, createUnit } from '../game-state';
@@ -39,7 +39,7 @@ describe('horde campaign', () => {
     expect(completeHordeWave(run, { ...state, phase: 'game-over', winner: 2 })).toBe(run);
   });
 
-  test('heals surviving troops, excludes dead troops, and gives battlefield survivors experience', () => {
+  test('wounds carry over: battlefield survivors keep their losses and gain experience, reserves rest to full', () => {
     const run = startHorde();
     const deployedId = run.army[0]!.id, deadId = run.army[1]!.id, reserveId = run.army[2]!.id;
     let state = placeDeployment(createHordeBattle(run), deployedId, { col: 1, row: 0 });
@@ -50,7 +50,7 @@ describe('horde campaign', () => {
     const next = completeHordeWave(run, victory(state));
     expect(next.wave).toBe(1);
     expect(next.army.find(unit => unit.id === deployedId)).toMatchObject({
-      level: 2, maxLevel: 2, experience: 1, wounds: 0, hasMoved: false, hasAttacked: false, movedSquares: 0,
+      level: 1, maxLevel: 2, experience: 1, wounds: 0, hasMoved: false, hasAttacked: false, movedSquares: 0,
     });
     expect(next.army.find(unit => unit.id === deadId)).toBeUndefined();
     expect(next.army.find(unit => unit.id === reserveId)?.experience).toBe(0);
@@ -363,5 +363,63 @@ describe('horde battle plans', () => {
     expect(hordeSpoils(full, { army: 'line', terrain })).toEqual(['New regiments only to refill losses (24-regiment limit)', '+1 XP per deployed survivor']);
     const forced = { army: 'line', terrain, forced: true } as const;
     expect(createHordeBattle(chooseHordeRoute(run, forced)).p2Reserve).toHaveLength(hordeEnemyRegiments(run, forced));
+  });
+});
+
+describe('horde as a roguelike', () => {
+  const wounded = (run: ReturnType<typeof startHorde>) => ({ ...run, army: run.army.map(unit => ({ ...unit, level: 1 })) });
+
+  test('the next battle opens with the wounds the army carries', () => {
+    const run = wounded(startHorde());
+    expect(createHordeBattle(run).p1Reserve.every(unit => unit.level === 1 && unit.maxLevel === 2)).toBe(true);
+  });
+
+  test('regiments left in reserve all battle rest to full, those that fought stay wounded', () => {
+    const run = wounded(startHorde());
+    const [fighter, resting] = [run.army[0]!.id, run.army[1]!.id];
+    const state = placeDeployment(createHordeBattle(run), fighter, { col: 1, row: 0 });
+    const next = completeHordeWave(run, victory(state));
+    expect(next.army.find(unit => unit.id === fighter)).toMatchObject({ level: 1, experience: 1 });
+    expect(next.army.find(unit => unit.id === resting)).toMatchObject({ level: 2, experience: 0 });
+  });
+
+  test('a camp heals everyone and adds experience; breaking camp advances the wave', () => {
+    const base = wounded(startHorde());
+    const run = { ...base, plan: { ...base.plan!, reward: 'camp' as const } };
+    const fighter = run.army[0]!.id;
+    const next = completeHordeWave(run, victory(placeDeployment(createHordeBattle(run), fighter, { col: 1, row: 0 })));
+    expect(next.army.every(unit => unit.level === unit.maxLevel)).toBe(true);
+    expect(next.army.find(unit => unit.id === fighter)?.experience).toBe(1 + CAMP_EXPERIENCE);
+    expect(breakCamp(next).wave).toBe(run.wave + 1);
+  });
+
+  test('the two routes offer different rewards, the final wave none, the same for a seed', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const run = { ...startHorde(undefined, { commander: 'drillmaster', seed }), wave: 1 + seed % 9 };
+      const routes = chooseHordeRoutes(run, () => 0.3);
+      expect(routes.every(plan => plan.reward)).toBe(true);
+      expect(routes[0]!.reward).not.toBe(routes[1]!.reward);
+      expect(chooseHordeRoutes(run, () => 0.3)).toEqual(routes);
+    }
+    const final = { ...startHorde(undefined, { commander: 'drillmaster', seed: 1 }), wave: HORDE_FINAL_WAVE };
+    expect(chooseHordeRoutes(final, () => 0.3).every(plan => !plan.reward)).toBe(true);
+  });
+
+  test('rewards come from their own stream: the routes themselves match the draws they had before', () => {
+    const run = startHorde(undefined, { commander: 'gunner', seed: 7 });
+    const strip = (plans: ReturnType<typeof chooseHordeRoutes>) => plans.map(({ reward: _, ...plan }) => plan);
+    expect(strip(chooseHordeRoutes(run, () => 0.6, () => 0.1))).toEqual(strip(chooseHordeRoutes(run, () => 0.6, () => 0.9)));
+  });
+
+  test('reinforcement routes offer regiments, upgrade routes everything else, a full army upgrades', () => {
+    const run = startHorde(undefined, { commander: 'drillmaster', seed: 3 });
+    const regiments = ['infantry-reinforcements', 'combined-reinforcements', 'artillery-reinforcements', 'conscript-reinforcements'];
+    const reinforcements = chooseHordeCards(run, () => 0.4, 'reinforcements');
+    expect(reinforcements).toHaveLength(3);
+    expect(reinforcements.every(card => regiments.includes(card.id))).toBe(true);
+    expect(chooseHordeCards(run, () => 0.4, 'upgrade').some(card => regiments.includes(card.id))).toBe(false);
+    const full = { ...run, army: Array.from({ length: 24 }, (_, i) => ({ ...run.army[0]!, id: `full-${i}` })) };
+    expect(chooseHordeCards(full, () => 0.4, 'reinforcements').some(card => regiments.includes(card.id))).toBe(false);
+    expect(hordeRewardText(full, { ...run.plan!, reward: 'reinforcements' })).toMatch(/^Upgrade/);
   });
 });

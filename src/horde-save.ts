@@ -1,11 +1,23 @@
-import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, MAX_GLORY, type HordeRun } from './horde';
+import { HORDE_ARMIES, HORDE_COMMANDERS, HORDE_MARSHALS, HORDE_FINAL_WAVE, HORDE_REWARDS, MAX_GLORY, type HordeRun } from './horde';
+import { validHighlight } from './battle-save';
+import type { AssaultHighlight } from './battle-summary';
+import type { BattleReplay } from './commands';
+import { figureHp } from './combat';
 import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
 import { DIFFICULTIES } from './settings';
 import { validStats } from './horde-stats';
-import { GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS } from './types';
+import { GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION, type Unit } from './types';
 
-/** A checkpoint contains the wave's opening army, never a partially played battle. */
+/** A Horde battle in progress, resumed where it was left so leaving it is never a retry. It lives in the Horde
+ *  save, never in the Solo battle save. */
+export interface HordeBattleSave {
+  readonly replay: BattleReplay;
+  readonly strongest: AssaultHighlight | null;
+  readonly bestBlue: AssaultHighlight | null;
+}
+
+/** A checkpoint holds the army as the wave opened; once its armies meet, the battle in progress too. */
 export interface HordeSave {
   readonly version: 1;
   readonly run: HordeRun;
@@ -13,8 +25,10 @@ export interface HordeSave {
   readonly dailyDay: string | null;
   readonly boardRun: boolean;
   readonly difficulty: AIDifficulty;
-  /** The battle checkpoint's armies have met, so resuming it is a retry. */
+  /** Saves from before Horde battles were resumed in place: the armies had met. Such a battle starts again once. */
   readonly begun?: boolean;
+  /** The battle stage's battle in progress, once the armies have met. */
+  readonly battle?: HordeBattleSave;
   readonly report: string[];
   readonly summary: string;
 }
@@ -31,6 +45,7 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
       || !DIFFICULTIES.includes(value.difficulty as AIDifficulty) || typeof value.boardRun !== 'boolean'
       || (daily ? typeof value.dailyDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.dailyDay) : value.dailyDay !== null || value.boardRun)
       || (value.begun !== undefined && value.begun !== true)
+      || (value.battle !== undefined && value.stage !== 'battle')
       || !Array.isArray(value.report) || !value.report.every(line => typeof line === 'string') || typeof value.summary !== 'string') return false;
   const run = value.run;
   if (!object(run) || !number(run.wave, 1, HORDE_FINAL_WAVE) || !member(run.commander, HORDE_COMMANDERS)
@@ -48,9 +63,16 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
       || !['guard', 'barrage', 'canister'].every(k => buffs[k] === undefined || typeof buffs[k] === 'boolean')
       || !object(plan) || !member(plan.army, HORDE_ARMIES) || (plan.forced !== undefined && typeof plan.forced !== 'boolean')
       || (plan.objective !== undefined && plan.objective !== 'hold')
+      || (plan.reward !== undefined && !(HORDE_REWARDS as readonly unknown[]).includes(plan.reward))
       || !Array.isArray(plan.terrain) || plan.terrain.length !== rows || !plan.terrain.every(row => Array.isArray(row) && row.length === cols
         && row.every(t => ['plain', 'woods', 'hill', 'farmhouse'].includes(t)))) return false;
   return validArmy(run.army);
+}
+
+/** The replay itself is checked by replaying it when the battle resumes. */
+function validBattle(battle: unknown): battle is HordeBattleSave {
+  return object(battle) && object(battle.replay) && battle.replay.version === 2 && battle.replay.rules === RULES_VERSION
+    && validHighlight(battle.strongest) && validHighlight(battle.bestBlue);
 }
 
 /** A saved blue army: 1–24 distinct, well-formed regiments. Shared with campaign saves. */
@@ -60,7 +82,8 @@ export function validArmy(army: unknown): army is HordeRun['army'] {
     if (!object(u) || typeof u.id !== 'string' || !u.id.length || u.id.length > 100 || ids.has(u.id) || u.owner !== 1
         || !['infantry', 'cavalry', 'artillery', 'warriors'].includes(String(u.type)) || !number(u.level, 1, 5)
         || !number(u.maxLevel, Number(u.level), 5) || !number(u.experience, 0, 100) || !number(u.powerBonus, 0, 100)
-        || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !number(u.movedSquares, 0, 2)) return false;
+        || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !number(u.movedSquares, 0, 2)
+        || (u.wounds !== undefined && !number(u.wounds, 0, figureHp(u as unknown as Unit) - 1))) return false;
     ids.add(u.id); return true;
   });
 }
@@ -72,6 +95,8 @@ export function loadHordeSave(daily: boolean, storage?: StorageAccess): HordeSav
     if (object(value) && object(value.run) && value.run.stats !== undefined && !validStats(value.run.stats)) delete value.run.stats;
     // Command Cards were removed: runs saved with them carry on without.
     if (object(value) && object(value.run)) delete value.run.cards;
+    // A battle that can't be resumed (saved under other rules, or damaged) is fought from the wave's start; the run stays.
+    if (object(value) && value.battle !== undefined && (value.stage !== 'battle' || !validBattle(value.battle))) delete value.battle;
     if (!valid(value, daily)) return null;
     reserveUnitIds(value.run.army);
     return value;

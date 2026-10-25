@@ -109,7 +109,7 @@ test('open field horde', async ({ page }) => {
   // A run at its wave 3 camp: both routes show a 4×5 field sketch, and the held line names the Open Field flag.
   const run = { ...startHorde(seeded(4), { commander: 'drillmaster', seed: 4, openField: true }), wave: 3 };
   await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'route',
-    dailyDay: null, boardRun: false, difficulty: 'veteran', report: [], summary: 'Army healed' }));
+    dailyDay: null, boardRun: false, difficulty: 'veteran', report: [], summary: 'No wounded · +1 XP for deployed survivors' }));
   await page.reload();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);

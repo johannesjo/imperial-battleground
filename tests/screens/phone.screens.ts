@@ -205,7 +205,7 @@ test('horde final stats', async ({ page }) => {
   const run = { ...startHorde(undefined, { commander: 'guard', seed: 12345 }), wave: 6, lost: 4,
     stats: { battles: 6, turns: 41, routed: 23, felled: 61, bled: 19, flags: 4, marshals: 1, bestHit: 11, bestWave: 5 } };
   await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'reward',
-    dailyDay: null, boardRun: false, difficulty: 'recruit', report: [], summary: 'Army healed' }));
+    dailyDay: null, boardRun: false, difficulty: 'recruit', report: [], summary: 'No wounded · +1 XP for deployed survivors' }));
   await page.reload();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
@@ -231,7 +231,7 @@ test('horde route', async ({ page }) => {
   // A run at its wave 4 camp, its upgrade chosen: the army line, then two routes to compare.
   const run = { ...startHorde(undefined, { commander: 'drillmaster', seed: 12345 }), wave: 4 };
   await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'route',
-    dailyDay: null, boardRun: false, difficulty: 'veteran', report: ['Your army routed 4 regiments, lost 1.'], summary: 'Army healed · +1 XP for deployed survivors' }));
+    dailyDay: null, boardRun: false, difficulty: 'veteran', report: ['Your army routed 4 regiments, lost 1.'], summary: '2 rested to full · 1 wounded · +1 XP for deployed survivors' }));
   await page.reload();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);

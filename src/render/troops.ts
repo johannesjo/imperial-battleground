@@ -52,6 +52,18 @@ export function renderReserve(rc: RenderContext, state: GameState, player: Playe
     drawRegiment(ctx, unit.type, player, x, cy, size, facing, unit.level, undefined,
       moving ? { kind: 'march', progress: t, volleyIndex: 0 } : undefined, undefined, flairOf(unit));
     drawRankBadge(ctx, unit, x, cy, size);
+    // Horde wounds carry over between waves: a regiment short of figures says so, since resting it in reserve heals it.
+    // The mark stays inside its own slot: "3/4" where there is room, a dot in a crowded tray.
+    if (unit.maxLevel && unit.level < unit.maxLevel && !moving) {
+      const bottom = boardToScreen(rc, (slot.left + slot.right) / 2, slot.lower).y;
+      ctx.fillStyle = '#ffb38a';
+      if (size >= 22) {
+        ctx.font = monoFont(9, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`${unit.level}/${unit.maxLevel}`, x, Math.min(cy + size * 0.4 + 9, bottom), size - 2);
+      } else {
+        ctx.beginPath(); ctx.arc(x, Math.min(cy + size * 0.4, bottom - 3), 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
     if (selectedUnitIds.includes(unit.id)) {
       const bounds = regimentBounds(unit.type, player, size, facing, unit.level);
       ctx.strokeStyle = '#78f3ff'; ctx.lineWidth = 2;
