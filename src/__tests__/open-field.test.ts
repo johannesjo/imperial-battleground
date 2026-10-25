@@ -51,7 +51,8 @@ describe('Open Field board', () => {
     const guns = createUnit('artillery', 1, 2);
     const state = field([[0, 0, guns], [0, 4, createUnit('infantry', 2, 1)]]);
     expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 4 })).toBe(true);
-    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * ARTILLERY_POWER[3]!);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * ARTILLERY_POWER[4]!);
+    expect(ARTILLERY_POWER[4]!).toBeLessThan(ARTILLERY_POWER[3]!);
   });
 
   test('guns alone cannot hold the field', () => {
