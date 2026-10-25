@@ -312,9 +312,9 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, c
     if (!value || !squareFormers(state, square.position).length) continue;
     offer(value - 0.6, () => ({ state: formSquare(state, square.position) }));
   }
-  // Open Field: stand to only where enemy line troops not yet in contact could step next to the musketeers next turn
+  // Stand to only where enemy line troops not yet in contact could step next to the musketeers next turn
   // (riders from three tiles, foot from two), scored by the volley they would meet.
-  if (state.openField) for (const square of own) {
+  for (const square of own) {
     const ready = standToRegiments(state, square.position);
     if (!ready.length) continue;
     const gap = (sq: (typeof enemy)[number]) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);

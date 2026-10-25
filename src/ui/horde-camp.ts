@@ -224,7 +224,7 @@ function syncHordeOptions() {
   toggle.onclick = () => { if (hordeCamp.dataset.screen !== 'commander') return; settings.commandCards = !settings.commandCards; saveSettings(settings); syncHordeOptions(); };
   const field = document.getElementById('horde-open-field')!;
   field.setAttribute('aria-pressed', String(settings.openField));
-  document.getElementById('horde-open-field-note')!.textContent = settings.openField ? 'On · 5×5, Stand to' : 'Off · 3×4';
+  document.getElementById('horde-open-field-note')!.textContent = settings.openField ? 'On · 5×5, shoves' : 'Off · 3×4';
   field.onclick = () => {
     if (hordeCamp.dataset.screen !== 'commander') return;
     settings.openField = !settings.openField; saveSettings(settings); syncHordeOptions();

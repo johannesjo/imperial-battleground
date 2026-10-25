@@ -11,7 +11,7 @@ export interface Settings {
   difficulty: AIDifficulty;
   /** Deal Command Cards in new Solo and Pass & Play battles. */
   commandCards: boolean;
-  /** Fight new Solo and Pass & Play battles on the Open Field: a 5×5 board with Stand to and charge shoves. */
+  /** Fight new Solo and Pass & Play battles on the Open Field: a 5×5 board with charge shoves and long guns. */
   openField: boolean;
   /** Battle sounds; browsers still wait for the first tap to start them. */
   sound: boolean;

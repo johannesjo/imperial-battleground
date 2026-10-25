@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveSelection, moveUnit, overwatchVolley, standTo, standToRegiments } from '../actions';
 import { computerStep } from '../ai';
-import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
+import { applyBattleCommand, BattleRecording, replayBattle, stateFingerprint } from '../commands';
+import { rested } from '../horde';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
 import { forecastMove } from '../forecast';
 import { boardCols, boardRows, createInitialState, createUnit, flagSquare, getHomeRow } from '../game-state';
@@ -65,15 +66,13 @@ describe('Open Field board', () => {
 });
 
 describe('Stand to', () => {
-  test('costs an attack order and the musketeers\' activation, and only exists on the Open Field', () => {
+  test('costs an attack order and the musketeers\' activation', () => {
     const musketeers = createUnit('infantry', 1, 3);
     const state = field([[2, 1, musketeers]]);
     const after = standTo(state, { col: 2, row: 1 });
     expect(after.actionPoints).toBe(1);
     expect(at(after, 2, 1)[0]).toMatchObject({ alert: true, hasMoved: true });
     expect(standToRegiments(after, { col: 2, row: 1 })).toEqual([]);
-    const classic = { ...state, openField: undefined, grid: createInitialState().grid.map((row, r) => row.map((sq, c) => r === 1 && c === 1 ? { ...sq, units: [musketeers] } : sq)) };
-    expect(standTo(classic, { col: 1, row: 1 })).toBe(classic);
   });
 
   test('fires once at the first enemy to move next to it, and the move still happens', () => {
@@ -161,7 +160,7 @@ describe('Open Field displacement', () => {
   });
 });
 
-describe('Open Field replays', () => {
+describe('Stand to replays', () => {
   test('a move broken by a volley and a Stand to order record and replay exactly', () => {
     const riders = createUnit('cavalry', 1, 3), musketeers = createUnit('infantry', 1, 2), guard = alert(createUnit('infantry', 2, 5));
     const start = field([[2, 0, riders], [0, 1, musketeers], [2, 2, guard], [4, 4, createUnit('infantry', 2, 2)]]);
@@ -177,12 +176,26 @@ describe('Open Field replays', () => {
     expect(stateFingerprint(frames.at(-1)!)).toBe(stateFingerprint(stood));
   });
 
-  test('classic replays reject regiments standing to', () => {
+  test('the classic board stands to, fires and replays too (rules 9)', () => {
     const state = createInitialState();
-    const initial = { ...state, phase: 'playing' as const, p1Reserve: [], p2Reserve: [],
-      grid: state.grid.map((row, r) => row.map((sq, c) => r === 0 && c === 0 ? { ...sq, units: [alert(createUnit('infantry', 1, 2))] }
-        : r === 3 && c === 2 ? { ...sq, units: [createUnit('infantry', 2, 2)] } : sq)) };
-    expect(() => replayBattle({ version: 2, rules: initial.rules ?? 7, initial, commands: [], final: stateFingerprint(initial) })).toThrow();
+    const musketeers = createUnit('infantry', 1, 2), riders = createUnit('cavalry', 2, 3);
+    const start: GameState = { ...state, phase: 'playing', currentPlayer: 1, actionPoints: 2, maxActionPoints: 2, p1Reserve: [], p2Reserve: [],
+      grid: state.grid.map((row, r) => row.map((sq, c) => r === 1 && c === 0 ? { ...sq, units: [musketeers] }
+        : r === 3 && c === 1 ? { ...sq, units: [riders] } : r === 0 && c === 2 ? { ...sq, units: [createUnit('infantry', 1, 1)] } : sq)) };
+    const recording = new BattleRecording();
+    const stood = standTo(start, { col: 0, row: 1 });
+    expect(at(stood, 0, 1)[0]).toMatchObject({ alert: true });
+    recording.capture(start, stood);
+    const ended = endTurn(stood);
+    recording.capture(stood, ended);
+    const red = confirmHandoff(ended);
+    recording.capture(ended, red);
+    const moved = moveUnit(red, riders.id, { col: 1, row: 3 }, { col: 0, row: 2 });
+    expect(overwatchVolley(moved)?.attack).toMatchObject({ attackerIds: [musketeers.id], damagePoints: 2 * OVERWATCH_POWER });
+    recording.capture(red, { ...moved, selectedSquare: null });
+    const replay = recording.export()!;
+    expect(replay.commands.map(c => c.command.type)).toEqual(['standTo', 'endTurn', 'continue', 'move']);
+    expect(stateFingerprint(replayBattle(JSON.parse(JSON.stringify(replay))).at(-1)!)).toBe(stateFingerprint(moved));
   });
 });
 
@@ -247,5 +260,29 @@ describe('Open Field fixes', () => {
     expect(at(nextBlueTurn, 2, 0)[0]!.shakenNext).toBeUndefined();
     const after = confirmHandoff(endTurn(confirmHandoff(endTurn(nextBlueTurn))));
     expect(at(after, 2, 0)[0]!.shaken).toBeUndefined();
+  });
+});
+
+describe('Stand to between battles', () => {
+  test('Horde and Campaign survivors drop Stand to flags before the next battle', () => {
+    const unit = { ...createUnit('infantry', 1, 2), alert: true as const, volleyed: true as const, shaken: true, shakenNext: true };
+    const fresh = rested(unit);
+    expect(fresh.alert).toBeUndefined();
+    expect(fresh.volleyed).toBeUndefined();
+    expect(fresh.shakenNext).toBeUndefined();
+  });
+
+  test('a volley that decides a battle is still found on the decided board', () => {
+    const state = createInitialState();
+    const riders = createUnit('cavalry', 2, 1);
+    // Red's last line regiment rides into a Stand to volley and falls: Red is left with guns only.
+    const start: GameState = { ...state, phase: 'playing', currentPlayer: 2, actionPoints: 2, maxActionPoints: 2, p1Reserve: [], p2Reserve: [],
+      grid: state.grid.map((row, r) => row.map((sq, c) => r === 1 && c === 0 ? { ...sq, units: [alert(createUnit('infantry', 1, 3))] }
+        : r === 3 && c === 0 ? { ...sq, units: [riders] } : r === 3 && c === 2 ? { ...sq, units: [createUnit('artillery', 2, 1)] } : sq)) };
+    const command = { sequence: 0, player: 2, turn: start.turnNumber, before: stateFingerprint(start),
+      command: { type: 'move', ids: [riders.id], from: { col: 0, row: 3 }, to: { col: 0, row: 2 } } };
+    const { state: decided } = applyBattleCommand(start, command, 0);
+    expect(decided).toMatchObject({ phase: 'game-over', winner: 1 });
+    expect(overwatchVolley(decided)?.attack.overwatch).toBe(true);
   });
 });

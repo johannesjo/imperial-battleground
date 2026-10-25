@@ -228,6 +228,7 @@ function updateCoach() {
   setPulse(launchButton, guidance?.control === 'launch');
   setPulse(moveButton, guidance?.control === 'move');
   setPulse(undoButton, guidance?.control === 'undo');
+  setPulse(document.getElementById('form-square')!, guidance?.control === 'square');
   setPulse(document.getElementById('coach-restart')!, guidance?.control === 'restart');
   document.getElementById('coach-step')!.textContent = `${tutorial.index + 1}/${lessons.length}`;
   document.getElementById('coach-title')!.textContent = lesson.title;

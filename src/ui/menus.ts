@@ -92,7 +92,7 @@ function syncVariants() {
     if (element.textContent !== note) element.textContent = note;
   };
   sync('command-cards', settings.commandCards, settings.commandCards ? 'On · hold 3, play 1 a turn' : 'Off · classic battle');
-  sync('open-field', settings.openField, settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board');
+  sync('open-field', settings.openField, settings.openField ? 'On · 5×5, charges shove, long guns' : 'Off · classic 3×4 board');
 }
 
 /** The first time the Open Field is switched on, say what the wider field changes; How to play keeps the full rules. */

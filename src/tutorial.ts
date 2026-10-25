@@ -29,7 +29,7 @@ export interface Guidance {
   /** Point at the player's reserve strip. */
   readonly reserve?: boolean;
   /** A control to draw attention to. */
-  readonly control?: 'launch' | 'move' | 'end' | 'undo' | 'restart';
+  readonly control?: 'launch' | 'move' | 'square' | 'end' | 'undo' | 'restart';
   /** While set, committing early (the attack button, Ready) is held back, and this says what is still missing. */
   readonly hold?: string;
 }
@@ -137,7 +137,7 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     success: 'Great shot! 48 damage. Red held its tile, so it fired back.',
     setup: () => drillField([['infantry', 1, 3, 'B2'], ['infantry', 2, 2, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasMelee),
-    guide: view => assaultSteps(view, B3, blue(view.state, 'infantry'), 'See the label on B3? That is exactly what will happen. '),
+    guide: view => assaultSteps(view, B3, blue(view.state, 'infantry'), 'The label on B3 shows exactly what will happen, Red\'s return fire too. '),
   },
   {
     title: 'Charge!',
@@ -154,10 +154,28 @@ export const TUTORIAL: readonly TutorialLesson[] = [
   {
     title: 'Big guns',
     tip: 'Guns fire up their column, right over anything in the way, and hit hardest two tiles out.',
-    success: 'Boom! 40 damage and they fall back. Two tiles off, nobody fires back.',
+    success: 'Boom! They break and fall back, shaken. Two tiles off, no return fire.',
     setup: () => drillField([['artillery', 1, 2, 'B1'], ['infantry', 1, 2, 'A1'], ['infantry', 2, 3, 'B3'], ['cavalry', 2, 2, 'C4']]),
     done: view => view.attacks.some(a => a.hasArtillery && a.targetSquare.row === 2),
     guide: view => assaultSteps(view, B3, blue(view.state, 'artillery'), 'Two tiles out is the sweet spot: 20 damage per gun. '),
+  },
+  {
+    title: 'Form square',
+    tip: 'Riders on B4 can charge you. In square they deal 12 less each, guns +10 more.',
+    success: 'Square formed! Let them charge. Marching off ends the square.',
+    setup: () => drillField([['infantry', 1, 3, 'B2'], ['cavalry', 2, 3, 'B4'], ['infantry', 2, 2, 'C4']]),
+    done: view => blue(view.state, 'infantry').some(e => e.unit.square),
+    guide: view => {
+      const [foot] = blue(view.state, 'infantry');
+      if (!foot) return RESTART;
+      // Musketeers that marched this turn can't form square; once the turn passes they can, wherever they stand.
+      if (foot.unit.hasMoved) return { text: 'Musketeers that march can\'t form square this turn. Press Undo to take that back.', control: 'undo' };
+      if (foot.unit.hasAttacked || view.state.actionPoints === 0) return { text: `They fired this turn. ${END_TURN}`, control: 'end' };
+      if (view.target) return { text: `No attack this time: tap Cancel, then your musketeers on ${name(foot.at)}.` };
+      if (!view.selected.includes(foot.unit.id)) return { text: `Tap your musketeers on ${name(foot.at)}.`, units: [foot.unit.id] };
+      return { text: 'Now tap the FORM SQUARE button.', tiles: [foot.at], control: 'square',
+        hold: 'Form square first: this drill braces for the charge.' };
+    },
   },
   {
     title: 'Seize the flag',
