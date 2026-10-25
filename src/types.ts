@@ -223,7 +223,8 @@ export const ARTILLERY_POWER: Record<number, number> = {
   1: 12,
   2: 20,
   3: 6,
-  4: 6,
+  /** Only the 5x5 Open Field reaches this far. */
+  4: 3,
 };
 
 export const BONUS_VALUES: Record<BonusType, number> = {
