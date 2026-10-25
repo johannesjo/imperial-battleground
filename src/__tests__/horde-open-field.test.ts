@@ -16,7 +16,7 @@ function memory() {
     setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
 }
 
-test('an Open Field run fights every battle on the 5×5 field', () => {
+test('an Open Field run fights every battle on the 4×5 field', () => {
   const run = openRun();
   expect(run.openField).toBe(true);
   expect(size(run.plan!.terrain)).toEqual([OPEN_FIELD_ROWS, OPEN_FIELD_COLS]);

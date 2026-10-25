@@ -15,6 +15,7 @@ import { enemyArt, upgradeArt } from '../card-art';
 import { activeAnimation, bestBlueAssault, computerRunning, openingState, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
 import { introduceOpenField, opponent, setOpponent, setPlayMode, settings } from './menus';
 import { coordinate } from '../feedback';
+import { flagColOf } from '../game-state';
 import { leaveOnline } from './online-play';
 import { campaign, dropCampaign, leaveCampaign } from './campaign-map';
 import { draw } from './view';
@@ -411,7 +412,7 @@ function showHordeRoutes() {
       : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);
     fact('You gain', isFinalWave(run) ? 'Victory: the run is won' : hordeSpoils(run, plan).join('\n'));
     // The usual objective is in the marching orders above; only a held line is spelled out.
-    if (plan.objective === 'hold') fact('Objective', `Hold ${coordinate({ col: Math.floor(plan.terrain[0]!.length / 2), row: 0 })} for ${HORDE_HOLD_TURNS} enemy turns, or win as usual`, 'hold');
+    if (plan.objective === 'hold') fact('Objective', `Hold ${coordinate({ col: flagColOf(plan.terrain[0]!.length, 1), row: 0 })} for ${HORDE_HOLD_TURNS} enemy turns, or win as usual`, 'hold');
     fact('Ground', terrainSummary(plan));
     button.append(visuals, title, description, facts);
     button.onclick = () => {
