@@ -3,7 +3,7 @@ import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveSelection
 import { computerStep } from '../ai';
 import { applyBattleCommand, BattleRecording, replayBattle, stateFingerprint } from '../commands';
 import { rested } from '../horde';
-import { createDeploymentState, deploymentView, quickDeployment, readyDeployment, seesEnemyFormation } from '../deployment';
+import { createDeploymentState, deployComputerSecond, deploymentView, quickDeployment, readyDeployment, seesEnemyFormation } from '../deployment';
 import { forecastMove } from '../forecast';
 import { boardCols, boardRows, createInitialState, createUnit, flagSquare, getHomeRow } from '../game-state';
 import { isFairInitialState } from '../online-core';
@@ -85,6 +85,8 @@ describe('Open Field board', () => {
 describe('Open Field deployment', () => {
   const blueReady = (openField: boolean) => readyDeployment(quickDeployment(createDeploymentState(SCENARIOS[0]!, openField)));
   const units = (state: GameState, owner: number) => state.grid.flat().flatMap(sq => sq.units).filter(u => u.owner === owner);
+  // Unit ids come from a global counter, so compare formations by tile and troop type.
+  const layout = (state: GameState, owner: number) => state.grid.flat().map(sq => sq.units.filter(u => u.owner === owner).map(u => `${u.type}${u.level}`).join());
 
   test('Red sees Blue\'s placed troops, but not its reserve', () => {
     const red = { ...blueReady(true), phase: 'deployment' as const };
@@ -99,6 +101,21 @@ describe('Open Field deployment', () => {
     const classic = { ...blueReady(false), phase: 'deployment' as const };
     expect(seesEnemyFormation(classic)).toBe(false);
     expect(units(deploymentView(classic), 1)).toEqual([]);
+  });
+
+  test('in Solo the computer deploys after Blue, then turn one begins with Blue to move', () => {
+    const started = deployComputerSecond(blueReady(true));
+    expect(started.phase).toBe('handoff');
+    expect(started.currentPlayer).toBe(1);
+    expect(started.deploymentReady).toEqual([1, 2]);
+    expect(units(started, 2).length).toBeGreaterThan(0);
+    const blue = blueReady(true);
+    expect(layout(started, 1)).toEqual(layout(blue, 1));
+  });
+
+  test('a computer that does not counter sets up as if Blue were hidden', () => {
+    const hidden = readyDeployment(quickDeployment({ ...createDeploymentState(SCENARIOS[0]!, true), currentPlayer: 2 }));
+    expect(layout(deployComputerSecond(blueReady(true), false), 2)).toEqual(layout(hidden, 2));
   });
 
   test('Red\'s quick formation aims its guns down the columns Blue\'s troops hold', () => {

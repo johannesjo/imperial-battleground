@@ -54,7 +54,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
-    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +${HILL_GUN_POWER} per shot. Other troops receive no bonus.`);
+    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +${HILL_GUN_POWER} per shot${state.openField ? ', not at 4 tiles' : ''}. Other troops receive no bonus.`);
     if (terrain === 'farmhouse') reasons.push(`Farmhouse at ${coordinate(pos)}: incoming damage −${FARMHOUSE_COVER} per shot. The garrison never breaks.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');

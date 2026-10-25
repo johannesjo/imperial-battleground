@@ -414,7 +414,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       const distance = Math.abs(target.row - row!);
       const modifiers: string[] = [];
       let unitPower = power;
-      const longShot = unit.type === 'artillery' && distance >= LONG_GUN_RANGE;
+      const longShot = unit.type === 'artillery' && !!state.openField && distance >= LONG_GUN_RANGE;
       if (longShot) {
         // Four tiles out (Open Field only) guns lob a flat few shots: no hill, square or rank bonus, so massed guns can't snipe home rows.
         unitPower = Math.max(MIN_POWER, getArtilleryPower(distance, !!state.openField) - cover);

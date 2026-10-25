@@ -98,6 +98,13 @@ export function readyDeployment(state: GameState): GameState {
   return { ...state, deploymentReady: ready, selectedSquare: null, currentPlayer: ready.length === 2 ? 1 : state.currentPlayer === 1 ? 2 : 1,
     phase: ready.length === 2 ? 'handoff' : 'deployment-handoff' };
 }
+/** Solo on the Open Field: once Blue is ready the computer deploys Red. `counter` lets its quick formation
+ *  answer Blue's revealed line; without it Red sets up as if both were hidden. */
+export function deployComputerSecond(state: GameState, counter = true): GameState {
+  const red: GameState = { ...state, phase: 'deployment' };
+  const placed = quickDeployment(counter ? red : { ...red, deploymentReady: [] });
+  return readyDeployment({ ...placed, deploymentReady: red.deploymentReady });
+}
 /** A private setup view: committed enemy troops and reserve choices stay concealed. */
 export function deploymentView(state: GameState): GameState {
   if (state.phase !== 'deployment') return state;

@@ -689,7 +689,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
       const distance = Math.abs(target.row - row);
       const modifiers = [];
       let unitPower = power;
-      const longShot = unit.type === "artillery" && distance >= LONG_GUN_RANGE;
+      const longShot = unit.type === "artillery" && !!state.openField && distance >= LONG_GUN_RANGE;
       if (longShot) {
         unitPower = Math.max(MIN_POWER, getArtilleryPower(distance, !!state.openField) - cover);
         modifiers.push("long range: no bonuses");
