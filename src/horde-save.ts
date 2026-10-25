@@ -17,7 +17,7 @@ export interface HordeBattleSave {
   readonly bestBlue: AssaultHighlight | null;
 }
 
-/** A checkpoint contains the wave's opening army, never a partially played battle. */
+/** A checkpoint holds the army as the wave opened; once its armies meet, the battle in progress too. */
 export interface HordeSave {
   readonly version: 1;
   readonly run: HordeRun;

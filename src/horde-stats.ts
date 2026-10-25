@@ -6,7 +6,7 @@ import { hordeMarshal, type HordeRun } from './horde';
 import type { GameState } from './types';
 
 export interface HordeStats {
-  /** Battles won, plus the one that ended the run (lost or abandoned); retried defeats are not kept. */
+  /** Battles won, plus the one that ended the run (lost or abandoned); defeats retried in older versions are not kept. */
   readonly battles: number;
   readonly turns: number;
   /** Enemy regiments destroyed and enemy figures felled. */

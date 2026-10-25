@@ -12,7 +12,7 @@ import type { BattleAnimation } from './battle-animation';
 import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
 import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
-import { BattleRecording, replayBattle } from './commands';
+import { BattleRecording, replayBattle, stateFingerprint, type BattleReplay } from './commands';
 import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
 import { planComputerStep } from './ai-client';
 import { forecastAttack, forecastMove } from './forecast';
@@ -113,16 +113,22 @@ export function resumeBattle(): boolean {
   if (!resumed) { writeBattleSave(null); return false; }
   const { save, frames } = resumed;
   setPlayMode(save.mode); setOpponent(save.difficulty);
-  clearHordeRun(); dropCampaign(); resetWave(); setChoosingMap(false); dropTutorial();
-  openBattle(frames.at(-1)!, true);
-  recording.restore(save.replay, frames);
-  strongestAssault = save.strongest; bestBlueAssault = save.bestBlue;
+  clearHordeRun(); dropCampaign();
+  continueBattle(save.replay, frames, save);
   savedMode = save.mode; savedState = state;
+  if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
+  return true;
+}
+
+/** Opens a battle replayed from a save at its last position, recording on from there. */
+function continueBattle(replay: BattleReplay, frames: GameState[], highlights: Pick<HordeBattleSave, 'strongest' | 'bestBlue'>) {
+  resetWave(); setChoosingMap(false); dropTutorial();
+  openBattle(frames.at(-1)!, true);
+  recording.restore(replay, frames);
+  strongestAssault = highlights.strongest; bestBlueAssault = highlights.bestBlue;
   settleOpening();
   // The casualty report counts from the line-up the battle opened with.
   openingState = frames[0]!;
-  if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
-  return true;
 }
 
 /** How far the Horde battle in progress has got, so its save is rewritten only after a new order; null before the
@@ -130,8 +136,7 @@ export function resumeBattle(): boolean {
 export function hordeBattleProgress(): string | null {
   if (!['playing', 'handoff', 'game-over'].includes(state.phase)) return null;
   // Past a recording failure the save restarts from the current position, so every new position counts.
-  return recordingFailed ? `failed:${state.turnNumber}:${state.phase}:${state.currentPlayer}:${state.actionPoints}:${state.combatLog.length}`
-    : `${recording.commandCount}:${state.phase}:${state.currentPlayer}`;
+  return recordingFailed ? `failed:${stateFingerprint(state)}` : `${recording.commandCount}:${state.phase}:${state.currentPlayer}`;
 }
 
 /** The Horde battle in progress, for its run's save (never the Solo battle save). Once the battle can't be recorded
@@ -144,21 +149,18 @@ export function hordeBattle(): HordeBattleSave | null {
 
 /** Picks a saved Horde battle back up where it was left, decided or not: a decided one goes on to the camp or the
  *  final screen. False when the replay no longer replays or isn't this wave's battle (`expected`: its start). A replay
- *  may start mid-battle (after a recording failure), so its blue regiments need only be some of the wave's army. */
+ *  may start mid-battle (after a recording failure), so its blue regiments need only be some of the wave's army; the
+ *  battle's report then counts from that point. */
 export function resumeHordeBattle(saved: HordeBattleSave, expected: GameState): boolean {
   let frames: GameState[];
   try { frames = replayBattle(saved.replay); } catch { return false; }
-  const opening = frames[0]!, blue = (s: GameState) => [...s.grid.flat().flatMap(sq => sq.units), ...s.p1Reserve].filter(u => u.owner === 1).map(u => u.id).sort();
+  const opening = frames[0]!, units = (s: GameState) => [...s.grid.flat().flatMap(sq => sq.units), ...s.p1Reserve, ...s.p2Reserve];
+  const blue = (s: GameState) => units(s).filter(u => u.owner === 1).map(u => u.id);
   const terrain = (s: GameState) => s.grid.map(row => row.map(sq => sq.terrain).join()).join('/');
   const army = new Set(blue(expected)), present = blue(opening);
   if (!present.length || !present.every(id => army.has(id)) || terrain(opening) !== terrain(expected)) return false;
-  resetWave(); setChoosingMap(false); dropTutorial();
-  openBattle(frames.at(-1)!, true);
-  recording.restore(saved.replay, frames);
-  strongestAssault = saved.strongest; bestBlueAssault = saved.bestBlue;
-  settleOpening();
-  openingState = opening;
-  reserveUnitIds([...opening.grid.flat().flatMap(sq => sq.units), ...opening.p1Reserve, ...opening.p2Reserve]);
+  reserveUnitIds(units(opening));
+  continueBattle(saved.replay, frames, saved);
   if (state.phase === 'handoff') state = recordedHandoff(state);
   if (solo && state.phase === 'playing' && state.currentPlayer === 2) void runComputer();
   return true;

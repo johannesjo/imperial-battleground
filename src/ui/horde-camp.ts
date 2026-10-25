@@ -1,6 +1,6 @@
 // src/ui/horde-camp.ts
-// Horde runs between battles: the commander choice, the camp after each wave (upgrade, then route),
-// defeat and the final result, autosaves, and the Daily March board.
+// Horde runs between battles: the commander choice, the camp after each wave (the route's reward, then the next
+// route), the final result, autosaves (the battle in progress included), and the Daily March board.
 import type { HordeCommander, HordeCommanderId, HordeRun } from '../horde';
 import { startHorde, createHordeBattle, completeHordeWave, chooseHordeCards, applyHordeCard, chooseHordeRoutes, chooseHordeRoute, troopRank, hordeExperience, hordeReward, hordeRewardText, breakCamp, CAMP_EXPERIENCE, forcedMarchRegiments, hordeEnemyRegiments, hordeSpoils, regimentCount, HORDE_ARMIES, HORDE_COMMANDERS, HORDE_FINAL_WAVE, HORDE_HOLD_TURNS, HORDE_GLORY, isFinalWave, hordeMarshal, hordeRandom, chooseHordeCommanders, dailySeed, hordeRunLosses, hordeArmySummary } from '../horde';
 import { loadHordeSave, writeHordeSave, type HordeBattleSave, type HordeSave } from '../horde-save';
@@ -321,8 +321,10 @@ function showHordeCamp() {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && previous.level < (previous.maxLevel ?? previous.level) && unit.level === unit.maxLevel;
   }).length, wounded = horde.army.filter(unit => unit.level < (unit.maxLevel ?? unit.level)).length;
-  const health = camp ? `Camp: army healed, +${CAMP_EXPERIENCE} XP` : [healed && `${healed} rested to full`, wounded ? `${wounded} wounded` : 'No wounded'].filter(Boolean).join(' · ');
-  document.getElementById('horde-summary')!.textContent = `${horde.commander ? `${commanderTitle(horde)} · ` : ''}${health} · +${hordeExperience(horde.plan)} XP for deployed survivors${recruited ? ` · ${recruited}` : ''}`;
+  const experience = hordeExperience(horde.plan);
+  const health = camp ? `Camp: all healed · +${experience + CAMP_EXPERIENCE} XP fought, +${CAMP_EXPERIENCE} rested`
+    : `${[healed && `${healed} rested to full`, wounded ? `${wounded} wounded` : 'No wounded'].filter(Boolean).join(' · ')} · +${experience} XP for deployed survivors`;
+  document.getElementById('horde-summary')!.textContent = `${horde.commander ? `${commanderTitle(horde)} · ` : ''}${health}${recruited ? ` · ${recruited}` : ''}`;
   const promotions = horde.army.filter(unit => {
     const previous = previousArmy.find(u => u.id === unit.id);
     return previous && troopRank(previous) !== troopRank(unit);
@@ -332,7 +334,11 @@ function showHordeCamp() {
     .filter(([, count]) => count).map(([rank, count]) => `${count} ${rank}`).join(' · ')}`);
   campSummary = document.getElementById('horde-summary')!.textContent!;
   // A camp has no card to choose: the march goes straight on to the next battle.
-  if (camp) { horde = breakCamp(horde); renderHordeReport(campReport); showHordeRoutes(); return; }
+  if (camp) {
+    horde = breakCamp(horde); renderHordeReport(campReport); showHordeRoutes();
+    document.getElementById('horde-title')!.textContent = `Wave ${horde.wave - 1} cleared`;
+    return;
+  }
   checkpointHorde('reward');
   showHordeReward();
 }
