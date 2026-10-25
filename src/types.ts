@@ -223,7 +223,7 @@ export const ARTILLERY_POWER: Record<number, number> = {
   1: 12,
   2: 20,
   3: 6,
-  /** Only the 5x5 Open Field reaches this far. */
+  /** Only the Open Field (five rows) reaches this far. */
   4: 3,
 };
 
@@ -246,8 +246,9 @@ export const TERRAIN_COVER: Partial<Record<NonNullable<Square['terrain']>, numbe
 /** Return fire: damage per figure that the front defender (not a gun) holding its tile deals back to the attackers beside it. */
 export const RETURN_FIRE_POWER = 12;
 
-/** Open Field: a 5×5 board, so flanks, approach routes and the ground between the armies matter. */
-export const OPEN_FIELD_COLS = 5;
+/** Open Field: a 4×5 board, so flanks, approach routes and the ground between the armies matter. Four columns, not five,
+ *  keep regiments large enough to tap on a portrait phone. */
+export const OPEN_FIELD_COLS = 4;
 export const OPEN_FIELD_ROWS = 5;
 /** Stand to: damage per figure when musketeers on alert fire at an enemy moving next to them. */
 export const OVERWATCH_POWER = 16;

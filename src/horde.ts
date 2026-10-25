@@ -24,7 +24,7 @@ export interface HordeRun {
   readonly stats?: HordeStats;
   /** Glory level: harder modifiers unlocked by winning a run; see HORDE_GLORY. */
   readonly glory?: number;
-  /** Fight every battle on the Open Field: 5×5 ground, charge shoves and long guns (ordinary runs only). */
+  /** Fight every battle on the Open Field: 4×5 ground, charge shoves and long guns (ordinary runs only). */
   readonly openField?: boolean;
   /** Waves fought again: a retry after defeat, or a battle resumed after it had begun. */
   readonly retries?: number;
@@ -300,7 +300,7 @@ export function rested({ shaken: _, advance: __, square: ___, alert: _a, volleye
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }
 
-/** A run's ground: the Open Field's 5×5, always symmetric, or the classic 3×4. */
+/** A run's ground: the Open Field's 4×5, always symmetric, or the classic 3×4. */
 const hordeGround = (run: Pick<HordeRun, 'openField'>, symmetric: boolean, random: () => number): TerrainMap =>
   run.openField ? openFieldTerrain(random) : randomTerrain({ symmetric }, random);
 
