@@ -70,8 +70,10 @@ export function quickDeployment(state: GameState): GameState {
       if (placed !== next) { next = placed; break; }
     }
   }
-  // Fill spare capacity if one troop type makes up most of the army.
-  for (const unit of getReserve(next, next.currentPlayer)) for (const col of columns[0]!.map(col => next.currentPlayer === 1 ? col : cols - 1 - col)) {
+  // Fill spare capacity if one troop type makes up most of the army. Only the Open Field mirrors this order for Red:
+  // classic formations, daily runs included, stay as they always were.
+  const spare = cols === 3 || next.currentPlayer === 1 ? columns[0]! : columns[0]!.map(col => cols - 1 - col);
+  for (const unit of getReserve(next, next.currentPlayer)) for (const col of spare) {
     const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer, next) });
     if (placed !== next) { next = placed; break; }
   }

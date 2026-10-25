@@ -1514,8 +1514,9 @@ function quickDeployment(state) {
         }
       }
     }
+  const spare = cols === 3 || next.currentPlayer === 1 ? columns[0] : columns[0].map((col) => cols - 1 - col);
   for (const unit of getReserve(next, next.currentPlayer))
-    for (const col of columns[0].map((col2) => next.currentPlayer === 1 ? col2 : cols - 1 - col2)) {
+    for (const col of spare) {
       const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer, next) });
       if (placed !== next) {
         next = placed;
