@@ -42,13 +42,8 @@ jobs:
   screens:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # TEMPORARY (reverted before merge): regenerate the Horde baselines in CI's own browser and commit them.
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
@@ -56,12 +51,7 @@ jobs:
       # The fonts the baselines were drawn with (see playwright.config.ts), plus Chromium and its libraries.
       - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-color-emoji
       - run: bunx playwright install --with-deps chromium
-      - run: bun run test:screens --update-snapshots -g "horde"
-      - run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tests/screens/__snapshots__
-          git commit -m "Refresh Horde screen baselines for route rewards and the shorter Daily note" && git push origin HEAD:${{ github.head_ref }}
+      - run: bun run test:screens
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
