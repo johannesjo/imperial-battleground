@@ -55,6 +55,13 @@ describe('Open Field board', () => {
     expect(ARTILLERY_POWER[4]!).toBeLessThan(ARTILLERY_POWER[3]!);
   });
 
+  test('four tiles out, guns deal a flat shot: no hill, square or rank bonus', () => {
+    const guns = { ...createUnit('artillery', 1, 3), experience: 6 };
+    const square = { ...createUnit('infantry', 2, 3), square: true };
+    const state = field([[0, 0, guns], [0, 4, square]], [[0, 0, 'hill']]);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(3 * ARTILLERY_POWER[4]!);
+  });
+
   test('guns alone cannot hold the field', () => {
     const state = field([[1, 0, createUnit('infantry', 1, 1)], [3, 4, createUnit('artillery', 2, 3)]]);
     expect(checkWinCondition(state)).toBe(1);

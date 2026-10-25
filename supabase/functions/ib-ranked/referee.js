@@ -66,6 +66,7 @@ var ARTILLERY_POWER = {
   3: 6,
   4: 3
 };
+var LONG_GUN_RANGE = 4;
 var BONUS_VALUES = {
   "combined-arms-2": 6,
   "combined-arms-3": 10,
@@ -677,13 +678,17 @@ function previewAttack(state, fromSquares, target, unitIds) {
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(",").map(Number);
     const hill = getSquare(state, { col, row })?.terrain === "hill";
-    if (hill && units.some((u) => u.type === "artillery"))
+    if (hill && units.some((u) => u.type === "artillery") && Math.abs(target.row - row) < LONG_GUN_RANGE)
       terrainNotes.push(`Hill at ${String.fromCharCode(65 + col)}${row + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
     for (const unit of units) {
       const distance = Math.abs(target.row - row);
       const modifiers = [];
       let unitPower = power;
-      if (unit.type === "artillery") {
+      const longShot = unit.type === "artillery" && distance >= LONG_GUN_RANGE;
+      if (longShot) {
+        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance) - cover);
+        modifiers.push("long range: no bonuses");
+      } else if (unit.type === "artillery") {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
         if (square)
@@ -717,7 +722,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
         modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== "artillery")
         modifiers.push("exposed guns +4");
-      const training = troopPowerBonus(unit);
+      const training = longShot ? 0 : troopPowerBonus(unit);
       if (training) {
         unitPower += training;
         modifiers.push(`rank & upgrades +${training}`);
@@ -727,7 +732,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
   }
   if (square && allAttackers.some((u) => u.type === "cavalry"))
     roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
-  if (square && allAttackers.some((u) => u.type === "artillery"))
+  if (square && pools.some((p) => p.modifiers.includes(`square +${SQUARE_GUN_POWER}`)))
     roleNotes.push(`Square formation: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some((p) => p.modifiers.includes(`canister ${CANISTER_POWER}`)))
     roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);

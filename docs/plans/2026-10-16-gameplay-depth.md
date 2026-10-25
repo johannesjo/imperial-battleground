@@ -85,7 +85,7 @@ too well, games felt slow, and everything was too small on a phone.
   It surprised players, so it now warns before it bites (presentation only): an assault or move that ends the battle
   this way says WINS / LOSES THE BATTLE on its button and leads its forecast with why, an assault on the enemy's last
   regiment that isn't a gun says so, and selecting your own last one warns that losing it loses the battle (`lineRegiments`).
-- **Long guns on the Open Field:** guns reach four tiles (3 per figure, half the 6 at three), so the home row is no longer
+- **Long guns on the Open Field:** guns reach four tiles (a flat 3 per figure, half the 6 at three, with no hill, square or rank bonus), so the home row is no longer
   a safe haven to sit in.
 - **Stand to spends the shot:** musketeers that fire a Stand to volley sit out their army's next turn
   (`Unit.volleyed`, set by the volley, applied in `resetPlayerUnits`, cleared as that turn ends). Stand to used to be

@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, OVERWATCH_POWER, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, OVERWATCH_POWER, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, LONG_GUN_RANGE } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave, returnFireShooter } from './combat';
 import { flagSquare, getSquare, getHomeRow, getReserve, reserveLeft } from './game-state';
 import { canAttack, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
@@ -409,12 +409,17 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(',').map(Number);
     const hill = getSquare(state, { col: col!, row: row! })?.terrain === 'hill';
-    if (hill && units.some(u => u.type === 'artillery')) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
+    if (hill && units.some(u => u.type === 'artillery') && Math.abs(target.row - row!) < LONG_GUN_RANGE) terrainNotes.push(`Hill at ${String.fromCharCode(65 + col!)}${row! + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
     for (const unit of units) {
       const distance = Math.abs(target.row - row!);
       const modifiers: string[] = [];
       let unitPower = power;
-      if (unit.type === 'artillery') {
+      const longShot = unit.type === 'artillery' && distance >= LONG_GUN_RANGE;
+      if (longShot) {
+        // Four tiles out (Open Field only) guns lob a flat few shots: no hill, square or rank bonus, so massed guns can't snipe home rows.
+        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance) - cover);
+        modifiers.push('long range: no bonuses');
+      } else if (unit.type === 'artillery') {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
         if (square) unitPower = Math.min(MAX_POWER, unitPower + SQUARE_GUN_POWER);
@@ -438,7 +443,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       }
       if (cover) modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
-      const training = troopPowerBonus(unit);
+      const training = longShot ? 0 : troopPowerBonus(unit);
       if (training) {
         unitPower += training;
         modifiers.push(`rank & upgrades +${training}`);
@@ -447,7 +452,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
     }
   }
   if (square && allAttackers.some(u => u.type === 'cavalry')) roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
-  if (square && allAttackers.some(u => u.type === 'artillery')) roleNotes.push(`Square formation: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
+  if (square && pools.some(p => p.modifiers.includes(`square +${SQUARE_GUN_POWER}`))) roleNotes.push(`Square formation: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some(p => p.modifiers.includes(`canister ${CANISTER_POWER}`))) roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');

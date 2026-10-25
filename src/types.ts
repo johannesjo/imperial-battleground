@@ -226,6 +226,8 @@ export const ARTILLERY_POWER: Record<number, number> = {
   /** Only the 5x5 Open Field reaches this far. */
   4: 3,
 };
+/** From this distance guns deal a flat ARTILLERY_POWER: no hill, square or rank bonus. */
+export const LONG_GUN_RANGE = 4;
 
 export const BONUS_VALUES: Record<BonusType, number> = {
   'combined-arms-2': 6,
