@@ -46,7 +46,12 @@ export function returnToReserve(state: GameState, id: string): GameState {
   const unit = state.grid.flat().flatMap(sq => sq.units).find(u => u.id === id && u.owner === state.currentPlayer);
   return unit ? updateFormation(state, [...getReserve(state, state.currentPlayer), unit], units => units.filter(u => u.id !== id)) : state;
 }
-/** Only own troops and the terrain influence this formation; never inspect the opponent. */
+/** On the Open Field Red deploys after Blue and sees Blue's placed troops, offsetting Blue's first move.
+ *  Blue's reserve stays concealed. */
+export function seesEnemyFormation(state: GameState): boolean {
+  return !!state.openField && state.phase === 'deployment' && state.currentPlayer === 2 && !!state.deploymentReady?.includes(1);
+}
+/** Own troops and the terrain shape this formation; the opponent's only when seesEnemyFormation allows it. */
 export function quickDeployment(state: GameState): GameState {
   if (!editable(state)) return state;
   let next = resetDeployment(state);
@@ -55,6 +60,11 @@ export function quickDeployment(state: GameState): GameState {
   const hill = (col: number) => getSquare(state, { col, row })?.terrain === 'hill';
   const woods = (col: number) => getSquare(state, { col, row })?.terrain === 'woods';
   const cols = boardCols(state);
+  // Facing a revealed formation: guns cover the columns enemy troops will march down, riders avoid musketeers
+  // that can form square, musketeers avoid the enemy guns' columns. Stable sorts keep the usual order on ties.
+  const seen = seesEnemyFormation(state);
+  const enemies = (col: number, type?: Unit['type']) => seen ? state.grid.flat().filter(sq => sq.position.col === col)
+    .flatMap(sq => sq.units).filter(u => u.owner !== state.currentPlayer && (type ? u.type === type : u.type !== 'artillery')).length : 0;
   // Musketeers hold the flag's column, riders the flanks, guns beside the flag. The Open Field's wider rows spread them out.
   const columns = cols === 3 ? [[1, 0, 2], [0, 2, 1], [2, 1, 0]] : [[2, 1, 3, 0], [0, 3, 1, 2], [1, 3, 2, 0]];
   for (let rank = 0; rank < 3; rank++) for (const [type, queue] of queues.entries()) {
@@ -62,7 +72,9 @@ export function quickDeployment(state: GameState): GameState {
     if (!unit) continue;
     const preferred = columns[type === 3 ? 0 : type]!.map(col => state.currentPlayer === 1 ? col : cols - 1 - col);
     // Guns take the home-row hills first, warriors the woods.
-    if (type === 2) preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
+    if (type === 2) preferred.sort((a, b) => enemies(b) - enemies(a) || Number(hill(b)) - Number(hill(a)));
+    if (type === 1) preferred.sort((a, b) => enemies(a, 'infantry') - enemies(b, 'infantry'));
+    if (type === 0) preferred.sort((a, b) => enemies(a, 'artillery') - enemies(b, 'artillery'));
     if (type === 3) preferred.sort((a, b) => Number(woods(b)) - Number(woods(a)));
     for (let offset = 0; offset < cols; offset++) {
       const col = preferred[(rank + offset) % cols]!;
@@ -88,9 +100,17 @@ export function readyDeployment(state: GameState): GameState {
   return { ...state, deploymentReady: ready, selectedSquare: null, currentPlayer: ready.length === 2 ? 1 : state.currentPlayer === 1 ? 2 : 1,
     phase: ready.length === 2 ? 'handoff' : 'deployment-handoff' };
 }
+/** Solo on the Open Field: once Blue is ready the computer deploys Red. `counter` lets its quick formation
+ *  answer Blue's revealed line; without it Red sets up as if both were hidden. */
+export function deployComputerSecond(state: GameState, counter = true): GameState {
+  const red: GameState = { ...state, phase: 'deployment' };
+  const placed = quickDeployment(counter ? red : { ...red, deploymentReady: [] });
+  return readyDeployment({ ...placed, deploymentReady: red.deploymentReady });
+}
 /** A private setup view: committed enemy troops and reserve choices stay concealed. */
 export function deploymentView(state: GameState): GameState {
   if (state.phase !== 'deployment') return state;
+  const revealed = seesEnemyFormation(state);
   return { ...state, [state.currentPlayer === 1 ? 'p2Reserve' : 'p1Reserve']: [],
-    grid: state.grid.map(row => row.map(sq => ({ ...sq, units: sq.units.filter(u => u.owner === state.currentPlayer) })) as unknown as GridRow) };
+    grid: state.grid.map(row => row.map(sq => ({ ...sq, units: sq.units.filter(u => revealed || u.owner === state.currentPlayer) })) as unknown as GridRow) };
 }

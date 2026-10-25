@@ -1,8 +1,8 @@
 import { forecastAttack, losingTrade } from './forecast';
-import { defenceOrder, isBrave, isNative, remainingHealth } from './combat';
+import { defenceOrder, getArtilleryPower, isBrave, isNative, remainingHealth } from './combat';
 import { getReserve, getSquare, lineRegiments, ordersLeft } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, isEngaged, isFast } from './rules';
-import { AMBUSH_POWER, ARTILLERY_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, OVERWATCH_POWER, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
+import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, OVERWATCH_POWER, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER } from './types';
 import type { AttackResult, CombatLogEntry, GameState, Player, Position, Unit, UnitType } from './types';
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
@@ -34,11 +34,12 @@ export function attackRestriction(unit: Unit, from: Position, target?: Position)
 export function selectionFeedback(state: GameState, units: Unit[], positions: Position[], reserve = false): Feedback {
   const title = units.length === 1 ? `Selected: ${unitName(units[0]!)} · ${units[0]!.level} figure${units[0]!.level === 1 ? '' : 's'}` : `${units.length} regiments selected`;
   const canister = (u: Unit) => !!state.canister?.includes(u.owner);
+  const gun = (distance: number) => getArtilleryPower(distance, !!state.openField);
   const reasons = units.map((u, i) => {
     if (reserve) return `${unitName(u)}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
     const role = u.type === 'infantry' ? (u.square ? `In square: cavalry deal ${SQUARE_CAVALRY_COVER} less per rider, guns ${SQUARE_GUN_POWER} more per gun. Fire adjacent, or march off and break it.`
-      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn. Or Stand to (1 attack order): an ambush: during the enemy turn they fire at the first enemy to move or deploy next to them, ${OVERWATCH_POWER} per figure; two figures lost breaks the arrivals. Having fired, they sit out your next turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : ARTILLERY_POWER[1]}, 2 tiles = ${ARTILLERY_POWER[2]}, 3 tiles = ${ARTILLERY_POWER[3]}${state.openField ? `, 4 tiles = ${ARTILLERY_POWER[4]}` : ''} (+${HILL_GUN_POWER} from a hill). If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
+      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn. Or Stand to (1 attack order): an ambush: during the enemy turn they fire at the first enemy to move or deploy next to them, ${OVERWATCH_POWER} per figure; two figures lost breaks the arrivals. Having fired, they sit out your next turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : gun(1)}, 2 tiles = ${gun(2)}, 3 tiles = ${gun(3)} (+${HILL_GUN_POWER} from a hill)${state.openField ? `, 4 tiles = ${gun(4)} flat, no bonuses` : ''}. If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
     return `${unitName(u)}: ${restriction ?? (u.hasMoved ? `Moved one tile: ready to ${u.type === 'warriors' ? 'strike' : 'charge'}. ` + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
   });
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
@@ -53,7 +54,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
   if (!reserve) for (const pos of positions) {
     const terrain = getSquare(state, pos)?.terrain;
     if (terrain === 'woods') reasons.push(`Woods at ${coordinate(pos)}: incoming damage −${WOODS_COVER} per shot. Movement is unchanged.`);
-    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +${HILL_GUN_POWER} per shot. Other troops receive no bonus.`);
+    if (terrain === 'hill') reasons.push(`Hill at ${coordinate(pos)}: field-gun damage +${HILL_GUN_POWER} per shot${state.openField ? ', not at 4 tiles' : ''}. Other troops receive no bonus.`);
     if (terrain === 'farmhouse') reasons.push(`Farmhouse at ${coordinate(pos)}: incoming damage −${FARMHOUSE_COVER} per shot. The garrison never breaks.`);
   }
   if (state.actionPoints === 0) reasons.push('No attack orders remain. You can still move unused regiments or deploy reserves.');
@@ -69,7 +70,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
       ? `${first.square ? `In square: cavalry −${SQUARE_CAVALRY_COVER} per rider, guns +${SQUARE_GUN_POWER} per gun.` : first.hasMoved ? 'Moved this turn.' : 'Move 1 OR fire, or form square against cavalry.'} ${remainingHealth(first)} health.`
       : first.type === 'warriors' ? first.hasMoved ? 'Moved one tile: may still strike. +' + AMBUSH_POWER + ' per figure from woods, −' + OPEN_GROUND_PENALTY + ' from open ground.' : 'Strike from the woods: move up to 2, attack after moving 1. Never pinned by an enemy line.'
       : first.type === 'cavalry' ? first.hasMoved ? 'Moved one tile: charge +6 per rider if both tiles are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 and charge, or move 2 without attacking. Avoid square formations.'
-      : `Pressure the line: ${canister(first) ? CANISTER_POWER : ARTILLERY_POWER[1]} / ${ARTILLERY_POWER[2]} / ${ARTILLERY_POWER[3]}${state.openField ? ` / ${ARTILLERY_POWER[4]}` : ''} damage per gun at 1 / 2 / 3${state.openField ? ' / 4' : ''} tiles. 40+ gun damage: survivors fall back after losing one figure.`) : '';
+      : `Pressure the line: ${canister(first) ? CANISTER_POWER : gun(1)} / ${gun(2)} / ${gun(3)}${state.openField ? ` / ${gun(4)}` : ''} damage per gun at 1 / 2 / 3${state.openField ? ' / 4' : ''} tiles. 40+ gun damage: survivors fall back after losing one figure.`) : '';
   // Matches the Pinned tag on the board for one regiment: it can only move away from the enemy line.
   const pinned = !reserve && first && units.length === 1 && !isNative(first) && mayMove(first) && isEngaged(state, positions[0]!, first.owner) ? 'Pinned: can only move away. ' : '';
   // Guns alone lose, so the last regiment that isn't a gun says so before it is risked, not after.

@@ -3,14 +3,14 @@ import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveSelection
 import { computerStep } from '../ai';
 import { applyBattleCommand, BattleRecording, replayBattle, stateFingerprint } from '../commands';
 import { rested } from '../horde';
-import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
+import { createDeploymentState, deployComputerSecond, deploymentView, quickDeployment, readyDeployment, seesEnemyFormation } from '../deployment';
 import { forecastMove } from '../forecast';
 import { boardCols, boardRows, createInitialState, createUnit, flagSquare, getHomeRow } from '../game-state';
 import { isFairInitialState } from '../online-core';
 import { seeded } from '../random';
 import { canAttack } from '../rules';
 import { openFieldTerrain } from '../terrain';
-import { ARTILLERY_POWER, OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
+import { OPEN_FIELD_ARTILLERY_POWER, OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
 import type { GameState, Square, Unit } from '../types';
 
 /** An Open Field battle with Blue to move and the given regiments placed by [col, row]. */
@@ -51,8 +51,24 @@ describe('Open Field board', () => {
     const guns = createUnit('artillery', 1, 2);
     const state = field([[0, 0, guns], [0, 4, createUnit('infantry', 2, 1)]]);
     expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 4 })).toBe(true);
-    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * ARTILLERY_POWER[4]!);
-    expect(ARTILLERY_POWER[4]!).toBeLessThan(ARTILLERY_POWER[3]!);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * OPEN_FIELD_ARTILLERY_POWER[4]!);
+  });
+
+  test('Open Field guns are worst point-blank, best at two tiles, then good, then weak across the board', () => {
+    const damage = (row: number) => attackSquare(field([[0, 0, createUnit('artillery', 1, 1)], [0, row, createUnit('infantry', 2, 2)]]),
+      [{ col: 0, row: 0 }], { col: 0, row }).attackResult.damagePoints;
+    const [one, two, three, four] = [damage(1), damage(2), damage(3), damage(4)];
+    expect(two).toBeGreaterThan(three);
+    expect(three).toBeGreaterThan(four);
+    expect(four).toBeGreaterThan(one);
+    expect(one).toBe(OPEN_FIELD_ARTILLERY_POWER[1]!);
+  });
+
+  test('four tiles out, guns deal a flat shot: no hill, square or rank bonus', () => {
+    const guns = { ...createUnit('artillery', 1, 3), experience: 6 };
+    const square = { ...createUnit('infantry', 2, 3), square: true };
+    const state = field([[0, 0, guns], [0, 4, square]], [[0, 0, 'hill']]);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(3 * OPEN_FIELD_ARTILLERY_POWER[4]!);
   });
 
   test('guns alone cannot hold the field', () => {
@@ -63,6 +79,52 @@ describe('Open Field board', () => {
 
   test('online matches cannot start on the Open Field', () => {
     expect(isFairInitialState(createDeploymentState(SCENARIOS[0]!, true), 0)).toBe(false);
+  });
+});
+
+describe('Open Field deployment', () => {
+  const blueReady = (openField: boolean) => readyDeployment(quickDeployment(createDeploymentState(SCENARIOS[0]!, openField)));
+  const units = (state: GameState, owner: number) => state.grid.flat().flatMap(sq => sq.units).filter(u => u.owner === owner);
+  // Unit ids come from a global counter, so compare formations by tile and troop type.
+  const layout = (state: GameState, owner: number) => state.grid.flat().map(sq => sq.units.filter(u => u.owner === owner).map(u => `${u.type}${u.level}`).join());
+
+  test('Red sees Blue\'s placed troops, but not its reserve', () => {
+    const red = { ...blueReady(true), phase: 'deployment' as const };
+    expect(seesEnemyFormation(red)).toBe(true);
+    expect(units(deploymentView(red), 1).length).toBe(units(red, 1).length);
+    expect(units(red, 1).length).toBeGreaterThan(0);
+    expect(deploymentView(red).p1Reserve).toEqual([]);
+  });
+
+  test('Blue never sees Red, and the classic board stays hidden for both', () => {
+    expect(seesEnemyFormation(createDeploymentState(SCENARIOS[0]!, true))).toBe(false);
+    const classic = { ...blueReady(false), phase: 'deployment' as const };
+    expect(seesEnemyFormation(classic)).toBe(false);
+    expect(units(deploymentView(classic), 1)).toEqual([]);
+  });
+
+  test('in Solo the computer deploys after Blue, then turn one begins with Blue to move', () => {
+    const started = deployComputerSecond(blueReady(true));
+    expect(started.phase).toBe('handoff');
+    expect(started.currentPlayer).toBe(1);
+    expect(started.deploymentReady).toEqual([1, 2]);
+    expect(units(started, 2).length).toBeGreaterThan(0);
+    const blue = blueReady(true);
+    expect(layout(started, 1)).toEqual(layout(blue, 1));
+  });
+
+  test('a computer that does not counter sets up as if Blue were hidden', () => {
+    const hidden = readyDeployment(quickDeployment({ ...createDeploymentState(SCENARIOS[0]!, true), currentPlayer: 2 }));
+    expect(layout(deployComputerSecond(blueReady(true), false), 2)).toEqual(layout(hidden, 2));
+  });
+
+  test('Red\'s quick formation aims its guns down the columns Blue\'s troops hold', () => {
+    const red = { ...blueReady(true), phase: 'deployment' as const };
+    const line = (col: number) => red.grid.flat().filter(sq => sq.position.col === col).flatMap(sq => sq.units)
+      .filter(u => u.owner === 1 && u.type !== 'artillery').length;
+    const most = Math.max(...Array.from({ length: boardCols(red) }, (_, col) => line(col)));
+    const gunCols = quickDeployment(red).grid.flat().filter(sq => sq.units.some(u => u.owner === 2 && u.type === 'artillery')).map(sq => sq.position.col);
+    expect(gunCols.some(col => line(col) === most)).toBe(true);
   });
 });
 
