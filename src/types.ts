@@ -75,33 +75,9 @@ export interface GameState {
   /** RULES_VERSION a battle was set up under. Online matches keep it in their immutable initial state;
    *  matches without it predate versioning and count as version 1. */
   readonly rules?: number;
-  /** Command Cards variant (Solo and Pass & Play only): absent in ordinary, online and ranked battles. */
-  readonly cards?: CardState;
   /** Open Field variant (Solo and Pass & Play only): a wider board (see OPEN_FIELD_COLS), shoves and long guns.
    *  Absent in ordinary, online and ranked battles. */
   readonly openField?: true;
-}
-
-export type CardId = 'march' | 'rally' | 'volley' | 'dig-in' | 'feint' | 'orders';
-
-/** The Command Cards deck, both hands and this turn's card effects; see cards.ts. */
-export interface CardState {
-  /** Fixes the deck order, so a battle replays exactly. */
-  readonly seed: number;
-  /** Deck position of the next card to draw. */
-  readonly drawn: number;
-  /** Each army's hand, oldest card first. */
-  readonly hands: { readonly 1: readonly CardId[]; readonly 2: readonly CardId[] };
-  /** The card played this turn: its hand slot and target. It leaves the hand when the turn ends. */
-  readonly played?: { readonly slot: number; readonly id?: string; readonly at?: Position };
-  /** Musketeers on a Forced March this turn. */
-  readonly march?: string;
-  /** Regiment that may move after attacking this turn. */
-  readonly feint?: string;
-  /** Extra damage per figure on the next attack this turn. */
-  readonly volley?: number;
-  /** A tile with cover for its army until that army's next turn. */
-  readonly dugIn?: { readonly player: Player; readonly at: Position };
 }
 
 export type GamePhase = 'deployment' | 'deployment-handoff' | 'scenario-select' | 'playing' | 'handoff' | 'game-over' | 'retreat-confirm';
