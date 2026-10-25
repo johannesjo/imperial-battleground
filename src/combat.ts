@@ -1,6 +1,6 @@
 // src/combat.ts
 import type { Unit, BonusType } from './types';
-import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER, VETERAN_FIGURE_HP, ELITE_FIGURE_HP, VETERAN_XP, ELITE_XP } from './types';
+import { BASE_POWER, MIN_POWER, MAX_POWER, FIGURE_HP, BONUS_VALUES, ARTILLERY_POWER, OPEN_FIELD_ARTILLERY_POWER, VETERAN_FIGURE_HP, ELITE_FIGURE_HP, VETERAN_XP, ELITE_XP } from './types';
 
 /** Determine which combat bonuses apply based on attacking units grouped by source square. */
 export function calculateBonuses(attackersBySquare: Map<string, Unit[]>): BonusType[] {
@@ -41,9 +41,9 @@ export function calculatePower(bonuses: BonusType[]): number {
   return Math.max(MIN_POWER, Math.min(MAX_POWER, raw));
 }
 
-/** Get artillery damage per figure based on distance to target. */
-export function getArtilleryPower(distance: number): number {
-  return ARTILLERY_POWER[distance] ?? 0;
+/** Get artillery damage per figure based on distance to target; the Open Field has its own table. */
+export function getArtilleryPower(distance: number, openField = false): number {
+  return (openField ? OPEN_FIELD_ARTILLERY_POWER : ARTILLERY_POWER)[distance] ?? 0;
 }
 
 /** Stable formation order: musketeers, then warriors, then cavalry screen guns.

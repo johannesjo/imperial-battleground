@@ -10,7 +10,7 @@ import { isFairInitialState } from '../online-core';
 import { seeded } from '../random';
 import { canAttack } from '../rules';
 import { openFieldTerrain } from '../terrain';
-import { ARTILLERY_POWER, OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
+import { OPEN_FIELD_ARTILLERY_POWER, OVERWATCH_POWER, SCENARIOS, WOODS_COVER } from '../types';
 import type { GameState, Square, Unit } from '../types';
 
 /** An Open Field battle with Blue to move and the given regiments placed by [col, row]. */
@@ -51,15 +51,24 @@ describe('Open Field board', () => {
     const guns = createUnit('artillery', 1, 2);
     const state = field([[0, 0, guns], [0, 4, createUnit('infantry', 2, 1)]]);
     expect(canAttack(state, guns, { col: 0, row: 0 }, { col: 0, row: 4 })).toBe(true);
-    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * ARTILLERY_POWER[4]!);
-    expect(ARTILLERY_POWER[4]!).toBeLessThan(ARTILLERY_POWER[3]!);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(2 * OPEN_FIELD_ARTILLERY_POWER[4]!);
+  });
+
+  test('Open Field guns are worst point-blank, best at two tiles, then good, then weak across the board', () => {
+    const damage = (row: number) => attackSquare(field([[0, 0, createUnit('artillery', 1, 1)], [0, row, createUnit('infantry', 2, 2)]]),
+      [{ col: 0, row: 0 }], { col: 0, row }).attackResult.damagePoints;
+    const [one, two, three, four] = [damage(1), damage(2), damage(3), damage(4)];
+    expect(two).toBeGreaterThan(three);
+    expect(three).toBeGreaterThan(four);
+    expect(four).toBeGreaterThan(one);
+    expect(one).toBe(OPEN_FIELD_ARTILLERY_POWER[1]!);
   });
 
   test('four tiles out, guns deal a flat shot: no hill, square or rank bonus', () => {
     const guns = { ...createUnit('artillery', 1, 3), experience: 6 };
     const square = { ...createUnit('infantry', 2, 3), square: true };
     const state = field([[0, 0, guns], [0, 4, square]], [[0, 0, 'hill']]);
-    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(3 * ARTILLERY_POWER[4]!);
+    expect(attackSquare(state, [{ col: 0, row: 0 }], { col: 0, row: 4 }).attackResult.damagePoints).toBe(3 * OPEN_FIELD_ARTILLERY_POWER[4]!);
   });
 
   test('guns alone cannot hold the field', () => {

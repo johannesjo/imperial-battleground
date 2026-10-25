@@ -63,7 +63,12 @@ var ELITE_FIGURE_HP = 20;
 var ARTILLERY_POWER = {
   1: 12,
   2: 20,
-  3: 6,
+  3: 6
+};
+var OPEN_FIELD_ARTILLERY_POWER = {
+  1: 2,
+  2: 20,
+  3: 12,
   4: 3
 };
 var LONG_GUN_RANGE = 4;
@@ -116,8 +121,8 @@ function calculatePower(bonuses) {
   const raw = BASE_POWER + bonusTotal;
   return Math.max(MIN_POWER, Math.min(MAX_POWER, raw));
 }
-function getArtilleryPower(distance) {
-  return ARTILLERY_POWER[distance] ?? 0;
+function getArtilleryPower(distance, openField = false) {
+  return (openField ? OPEN_FIELD_ARTILLERY_POWER : ARTILLERY_POWER)[distance] ?? 0;
 }
 function defenceOrder(units) {
   const rank = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
@@ -686,11 +691,11 @@ function previewAttack(state, fromSquares, target, unitIds) {
       let unitPower = power;
       const longShot = unit.type === "artillery" && distance >= LONG_GUN_RANGE;
       if (longShot) {
-        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance) - cover);
+        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance, !!state.openField) - cover);
         modifiers.push("long range: no bonuses");
       } else if (unit.type === "artillery") {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance, !!state.openField)) + (hill ? HILL_GUN_POWER : 0) - cover));
         if (square)
           unitPower = Math.min(MAX_POWER, unitPower + SQUARE_GUN_POWER);
         if (canister)

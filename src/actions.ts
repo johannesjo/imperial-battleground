@@ -417,11 +417,11 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
       const longShot = unit.type === 'artillery' && distance >= LONG_GUN_RANGE;
       if (longShot) {
         // Four tiles out (Open Field only) guns lob a flat few shots: no hill, square or rank bonus, so massed guns can't snipe home rows.
-        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance) - cover);
+        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance, !!state.openField) - cover);
         modifiers.push('long range: no bonuses');
       } else if (unit.type === 'artillery') {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance, !!state.openField)) + (hill ? HILL_GUN_POWER : 0) - cover));
         if (square) unitPower = Math.min(MAX_POWER, unitPower + SQUARE_GUN_POWER);
         if (canister) modifiers.push(`canister ${CANISTER_POWER}`);
         if (hill) modifiers.push(`hill +${HILL_GUN_POWER}`);

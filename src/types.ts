@@ -217,16 +217,22 @@ export const UNIT_STACK_COST: Record<UnitType, number> = {
   warriors: 1,
 };
 
-// Fixed artillery damage per figure at ranges one to four (four only on the Open Field). Two tiles out is the sweet spot;
+// Fixed artillery damage per figure at ranges one to three. Two tiles out is the sweet spot;
 // point-blank guns still hurt, while long-range fire stays weak, or opening barrages favour the army moving first.
 export const ARTILLERY_POWER: Record<number, number> = {
   1: 12,
   2: 20,
   3: 6,
-  /** Only the 5x5 Open Field reaches this far. */
+};
+/** The Open Field's guns, ranges one to four: poor at point-blank, best at two tiles, still good at three. Four tiles
+ *  is home row to home row, the only shot on turn one, so it stays a flat few points or the first army gains too much. */
+export const OPEN_FIELD_ARTILLERY_POWER: Record<number, number> = {
+  1: 2,
+  2: 20,
+  3: 12,
   4: 3,
 };
-/** From this distance guns deal a flat ARTILLERY_POWER: no hill, square or rank bonus. */
+/** From this distance guns deal a flat OPEN_FIELD_ARTILLERY_POWER: no hill, square or rank bonus. */
 export const LONG_GUN_RANGE = 4;
 
 export const BONUS_VALUES: Record<BonusType, number> = {
