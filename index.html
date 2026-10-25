@@ -158,8 +158,11 @@
       /* The selection's own orders sit in the bottom bar beside Undo (placed there by syncCommandBar), with a short
          second line instead of the long hint, so each says what it does without a tooltip. */
       :is(#form-square, #stand-to) { position: fixed; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 1px; padding: 0 4px; font-size: 12px; line-height: 14px; white-space: nowrap; border-width: 1.5px; }
-      :is(#form-square, #stand-to) .square-hint { display: none; }
+        gap: 1px; padding: 0 4px; font-size: 12px; line-height: 14px; white-space: nowrap; border-width: 1.5px; overflow: hidden; }
+      /* Larger system text (Android scales the page's text) shortens a line with an ellipsis, never spills onto a neighbour. */
+      :is(#form-square, #stand-to) > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+      :is(#form-square, #stand-to) :is(.square-hint, .long-label) { display: none; }
+      #form-square .bar-label { display: block; }
       :is(#form-square, #stand-to) .short-hint { display: block; font-size: 10px; font-weight: normal; line-height: 12px; opacity: .85; }
       /* The shorter label keeps Horde's usual row (Next ready, Save & exit, Abandon) on one line on narrow phones. */
       body:not(.commands-open) #command-actions .full-label { display: none; }
@@ -193,7 +196,7 @@
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
     #form-square { background: #2b3b4a; border-color: #b9d3e6; color: #e4f1fb; font-weight: bold; }
     #stand-to { background: #3d3324; border-color: #e6c27a; color: #fbefd2; font-weight: bold; }
-    .short-hint { display: none; }
+    .short-hint, .bar-label { display: none; }
     button:disabled { opacity: .4; cursor: default; }
     #info-list { padding-left: 18px; font-size: 14px; }
     #info-list li { margin: 9px 0; }
@@ -966,7 +969,7 @@
       <button id="return-reserve" hidden>To reserve</button>
       <button id="confirm-move" hidden>Move here</button>
       <button id="launch-attack" hidden>Attack</button>
-      <button id="form-square" hidden title="Uses 1 attack order. Cavalry deal 12 less damage per rider; guns deal 10 more damage per gun. Marching off breaks it.">Form square<span class="square-hint"> · cavalry −12 per rider, guns +10 per gun</span><span class="short-hint">vs cavalry</span></button>
+      <button id="form-square" hidden title="Uses 1 attack order. Cavalry deal 12 less damage per rider; guns deal 10 more damage per gun. Marching off breaks it."><span class="long-label">Form square</span><span class="bar-label">Square</span><span class="square-hint"> · cavalry −12 per rider, guns +10 per gun</span><span class="short-hint">vs cavalry</span></button>
       <button id="stand-to" hidden title="Uses 1 attack order. During the enemy turn these musketeers fire at the first enemy to move or deploy next to them.">Stand to<span class="square-hint"> · fire at the first enemy to come next to them</span><span class="short-hint">ambush</span></button>
       <button id="cancel-selection" hidden>Cancel</button>
       <button id="online-invite" hidden>Invite link</button>
