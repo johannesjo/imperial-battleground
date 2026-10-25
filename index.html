@@ -966,7 +966,7 @@
       <button id="confirm-move" hidden>Move here</button>
       <button id="launch-attack" hidden>Attack</button>
       <button id="form-square" hidden title="Uses 1 attack order. Cavalry deal 12 less damage per rider; guns deal 10 more damage per gun. Marching off breaks it.">Form square<span class="square-hint"> · cavalry −12 per rider, guns +10 per gun</span><span class="short-hint">vs cavalry</span></button>
-      <button id="stand-to" hidden title="Open Field. Uses 1 attack order. During the enemy turn these musketeers fire at the first enemy to move or deploy next to them.">Stand to<span class="square-hint"> · fire at the first enemy to come next to them</span><span class="short-hint">ambush</span></button>
+      <button id="stand-to" hidden title="Uses 1 attack order. During the enemy turn these musketeers fire at the first enemy to move or deploy next to them.">Stand to<span class="square-hint"> · fire at the first enemy to come next to them</span><span class="short-hint">ambush</span></button>
       <button id="cancel-selection" hidden>Cancel</button>
       <button id="online-invite" hidden>Invite link</button>
       <button id="online-leave" hidden>Leave battle</button>
@@ -1001,6 +1001,7 @@
       <summary>Troops</summary>
       <p><strong>Musketeers hold ground:</strong> move one tile or fire at an adjacent tile.</p>
       <p><strong>Form square</strong> (1 attack order, musketeers that have not acted this turn): the musketeers face outward with bayonets. Cavalry deal 12 less damage per rider against a square formation, from any direction, but its packed ranks take +10 damage per gun. A square can still fire on later turns; marching off, advancing or breaking ends it.</p>
+      <p><strong>Stand to</strong> (1 attack order) sets an ambush: musketeers that haven't moved or fired skip this turn and wait. During the enemy turn they fire at the first enemy regiments to move or deploy next to their tile, before those can act: 16 damage per figure, less that tile's cover. Arrivals that lose two figures break and are driven back, shaken through their army's next turn. Each regiment fires once, and the alert ends when its army's next turn begins. Musketeers that fired have spent their shot: they sit out their army's next turn. Dashed rings show the tiles it covers; the move forecast warns you before you step in.</p>
       <p><strong>Cavalry exploit openings:</strong> move one tile and charge, or move two tiles without attacking. With cavalry selected, tap an enemy one ride away to move and charge in a single order, alongside any other selected regiments already in range. Cavalry formations ride together, including turning moves. The +6 charge bonus belongs only to charging riders, and woods at either end, or a farmhouse target, prevent it.</p>
       <p><strong>Field guns pressure the line:</strong> move along the home row or fire down the column; range 2 deals 20 damage per gun, range 1 deals 12 and range 3 deals 6.</p>
       <p><strong>Bombardment:</strong> when guns deal 40 or more damage in one assault, survivors fall back after losing just one figure.</p>
@@ -1026,7 +1027,6 @@
     <details class="rules-section">
       <summary>Open Field</summary>
       <p><strong>Open Field</strong> (Solo and Pass &amp; Play, never online or ranked): switch it on above the battle choices. Battles are fought on a 5×5 board, with the flags in the middle of each home row. Field guns reach the whole board: four tiles out they deal 6 per figure, as at three, so no home row is safe from them.</p>
-      <p><strong>Stand to</strong> (1 attack order) sets an ambush: musketeers that haven't moved or fired skip this turn and wait. During the enemy turn they fire at the first enemy regiments to move or deploy next to their tile, before those can act: 16 damage per figure, less that tile's cover. Arrivals that lose two figures break and are driven back, shaken through their army's next turn. Each regiment fires once, and the alert ends when its army's next turn begins. Musketeers that fired have spent their shot: they sit out their army's next turn. Dashed rings show the tiles it covers; the move forecast warns you before you step in.</p>
       <p><strong>Shoves:</strong> broken regiments are driven straight away from the attacking tile with the most figures, so flank attacks push them sideways, into the board edge or other troops. A cavalry charge with the charge bonus also drives the front regiment that holds back one tile, after it fires back, or shakes it if there is no room. Squares, farmhouse garrisons, Elites and guns stand firm. No regiment is ever pushed onto the enemy flag: with nowhere else to go it is cornered (or, shoved, shaken) instead.</p>
     </details>
     <details class="rules-section">
@@ -1087,7 +1087,8 @@
       <li><strong>Win</strong> by taking the enemy flag, or by wiping out their army (guns alone don’t count).</li>
       <li><strong>Musketeers</strong> fire next door, <strong>cavalry</strong> charge, <strong>guns</strong> hit hardest two tiles out.</li>
       <li><strong>Gang up:</strong> more tiles and more troop types mean bigger bonuses.</li>
-      <li><strong>Return fire:</strong> troops that hold their tile fire back. Break them, or shell them with guns from two tiles off.</li>
+      <li><strong>Return fire:</strong> troops that hold their tile fire back. Two figures lost breaks them instead: they fall back, shaken.</li>
+      <li><strong>Brace:</strong> Form square against cavalry, or Stand to and ambush the first enemy to step next to you.</li>
       <li><strong>No dice:</strong> the label on a target shows exactly what will happen.</li>
       <li><strong>Before battle</strong>, place troops on your home row, or just tap Quick formation.</li>
     </ul>
@@ -1102,7 +1103,6 @@
     <h2 id="open-field-title">Open Field</h2>
     <ul class="intro-list">
       <li><strong>5×5 field:</strong> more room to flank. Both armies deploy along their home row, flags in the middle.</li>
-      <li><strong>Stand to</strong> (musketeers, 1 order): an ambush. In the enemy turn they fire first at anyone stepping next to them, then sit out your next turn.</li>
       <li><strong>Charges shove:</strong> a cavalry charge drives the front regiment back a tile, and broken troops are pushed away from the main attack. Hit from the flank.</li>
       <li><strong>Long guns:</strong> guns reach across the whole field (weakly from three or four tiles), so no home row is safe.</li>
     </ul>

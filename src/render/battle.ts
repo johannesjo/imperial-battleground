@@ -71,7 +71,7 @@ export function render(
   renderGround(rc, state, plannedTarget ? [] : validMoves, plannedTarget ? [plannedTarget] : validAttacks, flipped,
     nearby.length ? { control: nearby, halts } : null, moveFrom);
   renderCellLabels(rc, state, flipped, plannedTarget || animation ? [] : validMoves);
-  if (state.openField) renderStandToCover(rc, state, flipped);
+  renderStandToCover(rc, state, flipped);
   if (movePreview && !animation) {
     const points = movePreview.route.map(p => boardToScreen(rc, (flipped ? rc.cols - 1 - p.col : p.col) + 0.5, (flipped ? p.row : rc.rows - 1 - p.row) + 0.5));
     ctx.save(); ctx.strokeStyle = ctx.fillStyle = movePreview.exposed || movePreview.volley ? '#f5b277' : '#d1ecc0'; ctx.lineWidth = 3;
@@ -123,7 +123,7 @@ export function render(
   renderTroops(rc, poses, gridTop, selectedUnitIds, flipped, animation ? undefined : targetPreview, frontId, animation ? [] : assaultCandidates, state.cards?.feint);
   if (targetPreview && !animation) renderRetreatPreview(rc, poses, targetPreview, flipped);
   if (pinnedFrom) renderPinnedTag(rc, pinnedFrom, flipped);
-  if (state.openField && !animation) renderStandToTags(rc, state, flipped);
+  if (!animation) renderStandToTags(rc, state, flipped);
   // The tutorial outline goes under the forecast labels so it never hides their numbers.
   if (coachFocus && !animation) renderCoachFocus(rc, coachFocus, flipped, poses);
   for (const [key, preview] of squarePreviews) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { attackSquare, checkWinCondition, confirmHandoff, moveUnit, planRides } from '../actions';
+import { attackSquare, checkWinCondition, confirmHandoff, formSquare, moveUnit, planRides } from '../actions';
 import { getSquare } from '../game-state';
 import { coachGuidance, drillField, passEnemyTurn, tile, TUTORIAL } from '../tutorial';
 import type { TutorialView } from '../tutorial';
@@ -48,6 +48,15 @@ describe('tutorial drills', () => {
     expect(attackResult.damagePoints).toBe(48);
     expect(guide('First volley', view(after, { attacks: [attackResult] })).done).toBe(true);
     expect(checkWinCondition(after)).toBeNull();
+  });
+
+  test('the square drill selects the musketeers, then forms square, and offers undo after a march', () => {
+    const state = lesson('Form square').setup();
+    const id = ids(state, 'B2')[0]!;
+    expect(guide('Form square', view(state)).units).toEqual([id]);
+    expect(guide('Form square', view(state, { selected: [id] }))).toMatchObject({ control: 'square', tiles: [tile('B2')] });
+    expect(guide('Form square', view(formSquare(state, tile('B2'))))).toMatchObject({ done: true });
+    expect(guide('Form square', view(moveUnit(state, id, tile('B2'), tile('A2'))))).toMatchObject({ control: 'undo' });
   });
 
   test('the musket drill offers undo when the musketeers march away', () => {

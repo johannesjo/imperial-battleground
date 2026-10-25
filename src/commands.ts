@@ -11,7 +11,7 @@ export type BattleCommand =
   | { type: 'deploy'; id: string; to: Position }
   | { type: 'attack'; ids: string[]; target: Position }
   | { type: 'square'; at: Position }
-  /** Open Field only: the regiments `ids` at `at` stand to. */
+  /** The regiments `ids` at `at` stand to. */
   | { type: 'standTo'; at: Position; ids: string[] }
   /** Command Cards only: play the card in hand slot `slot`, on a regiment or a tile if it needs one. */
   | { type: 'card'; slot: number; id?: string; at?: Position }
@@ -169,9 +169,9 @@ function validSnapshot(value: unknown): value is GameState {
         || typeof u.hasMoved !== 'boolean' || typeof u.hasAttacked !== 'boolean' || !integer(u.movedSquares, 0, 2)
         || (u.shaken !== undefined && typeof u.shaken !== 'boolean') || (u.advance !== undefined && !position(u.advance, board))
         || (u.square !== undefined && (typeof u.square !== 'boolean' || u.type !== 'infantry'))
-        || (u.alert !== undefined && (u.alert !== true || u.type !== 'infantry' || board === CLASSIC))
-        || (u.shakenNext !== undefined && (u.shakenNext !== true || u.shaken !== true || board === CLASSIC))
-        || (u.volleyed !== undefined && (u.volleyed !== true || u.type !== 'infantry' || board === CLASSIC))) return false;
+        || (u.alert !== undefined && (u.alert !== true || u.type !== 'infantry'))
+        || (u.shakenNext !== undefined && (u.shakenNext !== true || u.shaken !== true))
+        || (u.volleyed !== undefined && (u.volleyed !== true || u.type !== 'infantry'))) return false;
     seen.add(u.id); return true;
   });
   return value.grid.every((row, r) => Array.isArray(row) && row.length === board.cols && row.every((sq, c) => object(sq)
@@ -200,9 +200,9 @@ export function replayBattle(value: unknown): GameState[] {
   return frames;
 }
 
-/** Open Field, while enemy musketeers stand to: the one move or deploy that leads from `before` to `after`, if any. */
+/** While enemy musketeers stand to: the one move or deploy that leads from `before` to `after`, if any. */
 function arrivalCommand(before: GameState, after: GameState): BattleCommand | null {
-  if (!before.openField || !before.grid.flat().some(sq => sq.units.some(u => u.alert && u.owner !== before.currentPlayer))) return null;
+  if (!before.grid.flat().some(sq => sq.units.some(u => u.alert && u.owner !== before.currentPlayer))) return null;
   const goal = stateFingerprint(after);
   const player = before.currentPlayer;
   // As applyBattleCommand does: a volley may end the battle, and the live board then shows it decided.
@@ -255,7 +255,7 @@ export class BattleRecording {
       this.fingerprints = [stateFingerprint(before)];
     }
     let command: BattleCommand;
-    // Open Field: a move or deploy may set off a Stand to volley, which can kill or drive back the regiments that
+    // A move or deploy may set off a Stand to volley, which can kill or drive back the regiments that
     // moved, so their order is found by trying each one rather than read from where they ended up.
     const volley = !attack && before.phase === 'playing' && before.currentPlayer === after.currentPlayer && arrivalCommand(before, after);
     if (volley) command = volley;

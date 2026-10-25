@@ -197,7 +197,7 @@ export function setupMenus() {
   const openFieldButton = document.getElementById('open-field') as HTMLButtonElement;
   const syncOpenField = () => {
     openFieldButton.setAttribute('aria-pressed', String(settings.openField));
-    document.getElementById('open-field-note')!.textContent = settings.openField ? 'On · 5×5, Stand to, charges shove' : 'Off · classic 3×4 board';
+    document.getElementById('open-field-note')!.textContent = settings.openField ? 'On · 5×5, charges shove, long guns' : 'Off · classic 3×4 board';
   };
   const openFieldIntro = document.getElementById('open-field-intro') as HTMLDialogElement;
   document.getElementById('close-open-field-intro')!.onclick = () => openFieldIntro.close();
