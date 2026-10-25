@@ -64,7 +64,7 @@ var ARTILLERY_POWER = {
   1: 12,
   2: 20,
   3: 6,
-  4: 6
+  4: 3
 };
 var BONUS_VALUES = {
   "combined-arms-2": 6,
