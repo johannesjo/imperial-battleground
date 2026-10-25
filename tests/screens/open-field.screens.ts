@@ -1,6 +1,8 @@
 // The Open Field variant on phone sizes: the 5×5 board, Stand to, its volley and a charge shove.
 import { test, expect, openGame, settle, tapMap, tapBoardButton, tapTile, battle, expectUnobstructed, expectBoardTargetClear, expectScreen } from './fixtures';
 import type { Page } from '@playwright/test';
+import { startHorde } from '../../src/horde';
+import { seeded } from '../../src/random';
 
 /** Solo with the Open Field on, Battle Lines, quick formation, Ready: Blue's first turn. */
 async function startOpenField(page: Page) {
@@ -84,4 +86,48 @@ test('open field charge shove', async ({ page }) => {
   await expect(page.getByText(/^Assault on C4 · 1 attack order$/)).toBeVisible();
   await expectScreen(page, 'open-field-shove');
   await expectBoardTargetClear(page, { type: 'primary' });
+});
+
+test('open field horde', async ({ page }) => {
+  await openGame(page);
+  // The free run's commander screen: the Open Field switch sits beside Command Cards.
+  await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  await page.locator('[data-horde-mode="free"]').tap();
+  await settle(page, 1000);
+  const toggle = page.locator('#horde-open-field');
+  await toggle.scrollIntoViewIfNeeded();
+  await expectUnobstructed(toggle);
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#open-field-intro')).toBeVisible();
+  await page.locator('#close-open-field-intro').scrollIntoViewIfNeeded();
+  await page.locator('#close-open-field-intro').tap();
+  await expect(page.locator('#horde-open-field-note')).toHaveText('On · 5×5, Stand to');
+  await page.locator('#horde-title').scrollIntoViewIfNeeded();
+  await expectScreen(page, 'open-field-horde-commander');
+  // A run at its wave 3 camp: both routes show a 5×5 field sketch, and the held line names the Open Field flag.
+  const run = { ...startHorde(seeded(4), { commander: 'drillmaster', seed: 4, openField: true }), wave: 3 };
+  await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'route',
+    dailyDay: null, boardRun: false, difficulty: 'veteran', report: [], summary: 'Army healed' }));
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
+  await page.locator('#start-horde').tap();
+  await settle(page, 1000);
+  await page.locator('[data-horde-mode="free"]').tap();
+  await settle(page, 1000);
+  await expect(page.locator('#horde-camp')).toHaveAttribute('data-screen', 'route');
+  await expect(page.locator('#horde-cards .route-map').first().locator('i')).toHaveCount(25);
+  await expect(page.locator('#horde-cards').first()).toContainText('Hold C1');
+  await expectScreen(page, 'open-field-horde-route');
+  for (const control of [page.locator('#horde-cards > button').first(), page.locator('#horde-cards > button').last()]) {
+    await control.scrollIntoViewIfNeeded();
+    await expectUnobstructed(control);
+  }
+  // Marching in fights on the 5×5 board.
+  await page.locator('#horde-cards > button').first().tap();
+  await settle(page, 3000);
+  expect(await battle(page, s => `${s.grid.length}x${s.grid[0].length}:${s.openField}`)).toBe('5x5:true');
+  await expectScreen(page, 'open-field-horde-battle');
 });

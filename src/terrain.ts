@@ -69,15 +69,17 @@ export function openFieldTerrain(random: () => number = Math.random): TerrainMap
   return map;
 }
 
-/** Midfield flank squares wooded on frontier ground, in order of preference. */
+/** Midfield flank squares wooded on frontier ground, in order of preference: classic 3×4, then the Open Field's 5×5. */
 const FRONTIER_WOODS = [[1, 0], [2, 2], [1, 2], [2, 0]] as const;
+const OPEN_FIELD_FRONTIER_WOODS = [[1, 0], [3, 4], [2, 0], [2, 4], [1, 4], [3, 0]] as const;
 
 /** Frontier ground for the Native War Party: farmhouses give way to forest, and two more midfield
- *  flank squares are wooded. Derived from the drawn ground without further random draws, so seeded
+ *  flank squares are wooded (three on the Open Field). Derived from the drawn ground without further random draws, so seeded
  *  daily runs draw everything after it exactly as for any other army. */
 export function frontierTerrain(terrain: TerrainMap): TerrainMap {
   const map = terrain.map(row => row.map(t => t === 'farmhouse' ? 'woods' : t));
-  for (const [row, col] of FRONTIER_WOODS.filter(([row, col]) => map[row]![col] === 'plain').slice(0, 2)) map[row]![col] = 'woods';
+  const open = terrain.length === OPEN_FIELD_ROWS;
+  for (const [row, col] of (open ? OPEN_FIELD_FRONTIER_WOODS : FRONTIER_WOODS).filter(([row, col]) => map[row]![col] === 'plain').slice(0, open ? 3 : 2)) map[row]![col] = 'woods';
   return map;
 }
 

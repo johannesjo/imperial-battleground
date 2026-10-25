@@ -9,7 +9,7 @@ import { coordinate, armyName, poolName, selectionFeedback, unitName } from '../
 import type { Feedback } from '../feedback';
 import { replayBattle } from '../commands';
 import { LOSING_TRADE, losingTrade } from '../forecast';
-import { getSquare, ordersLeft } from '../game-state';
+import { flagSquare, getSquare, ordersLeft } from '../game-state';
 import { isFast } from '../rules';
 import { defenceOrder, isGuard, remainingHealth } from '../combat';
 import { armyTotals, flagExposed } from '../battle-summary';
@@ -73,7 +73,7 @@ export function setFeedback(feedback: Feedback, note: 'pin' | 'brief' | null = n
     ...horde ? [hordeWaveName(horde.wave), ...marshal ? [marshal.name] : [], ...horde.plan ? [HORDE_ARMIES[horde.plan.army].title] : []] : []];
   commandTitle.textContent = [feedback.title, ...context].join(' · ');
   let summary = feedback.summary;
-  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') summary = `Hold B1: ${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} enemy turns. ${summary}`;
+  if ((horde || campaign) && state.holdTurns && state.phase !== 'game-over') summary = `Hold ${coordinate(flagSquare(state, 1))}: ${Math.min(state.turnNumber - 1, state.holdTurns)}/${state.holdTurns} enemy turns. ${summary}`;
   if ((horde && !hordeSaved) || (campaign && !campaignSaved)) summary += ' Autosave unavailable on this device; keep the game open.';
   // A live region: writing the same words again would make screen readers repeat them.
   if (status.textContent !== summary) status.textContent = summary;

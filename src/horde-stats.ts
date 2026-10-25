@@ -1,6 +1,6 @@
 // src/horde-stats.ts
 // Run-wide Horde tallies for the final screen, added up battle by battle.
-import { getHomeRow, getSquare } from './game-state';
+import { flagSquare, getSquare } from './game-state';
 import { armyTotals, type AssaultHighlight } from './battle-summary';
 import { hordeMarshal, type HordeRun } from './horde';
 import type { GameState } from './types';
@@ -41,7 +41,7 @@ export function tallyBattle(run: HordeRun, opening: GameState, final: GameState,
     return { regiments: Math.max(0, before.regiments - after.regiments), figures: Math.max(0, before.strength - after.strength) };
   };
   const red = diff(2), blue = diff(1);
-  const flag = won && !!getSquare(final, { col: 1, row: getHomeRow(2) })?.units.some(u => u.owner === 1);
+  const flag = won && !!getSquare(final, flagSquare(final, 2))?.units.some(u => u.owner === 1);
   const hit = best?.player === 1 ? best.damage : 0;
   // A held line is won as the turn counter passes the last enemy turn: that turn was never fought.
   return { battles: stats.battles + 1, turns: stats.turns + Math.min(final.turnNumber, final.holdTurns ?? Infinity),

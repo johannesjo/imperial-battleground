@@ -115,6 +115,24 @@ no enemy is already next to the musketeers, which is rare on the small board). B
 The tutorial gained a Form square drill before Seize the flag. Drill 1 points out return fire on the target label,
 drill 3 says why the defenders broke, and the closing recap explains breaking and lists Form square and Stand to.
 
+## Done: Open Field Horde (no rules bump)
+
+The first mode to try the Open Field beyond single battles, before deciding whether more modes move to 5×5. Free
+Horde runs get an Open Field switch beside Command Cards on the commander screen (`HordeRun.openField`, the same
+`settings.openField` as the battle menu); the Daily March stays classic, so the board compares like with like.
+
+- Every battle of the run, the opening one included, is fought on `openFieldTerrain` (always symmetric). The Woods
+  Screen digs in across all five home tiles (`dugInTerrain` reads the board's size), and frontier ground adds three
+  flank woods instead of two. Route cards draw a 5×5 sketch; a held line names C1, the Open Field flag.
+- Saves record the switch and check the ground's size against it; daily saves with it are rejected.
+- Records and glory are shared with classic runs for now.
+
+`bun scripts/horde-sim.ts veteran 8 [open]` (computer against computer, Blue takes the first upgrade and route,
+no retries) clears about as many waves on both fields: 1.9 on average on the Open Field, 2.4 on the classic one,
+within the noise of 8 runs per commander. Battles run about one turn longer (4.7 against 3.7). Watch: the Emperor
+thinks much longer with Horde-sized armies on the 5×5 field (a wave 10 battle: worst move about 2 s against 0.4 s
+on the classic board, on a desktop), so it may need a time budget on phones.
+
 ## Overwatch (the original plan; now in every battle, see above)
 
 *Spend an attack order to put musketeers on alert; they fire at the first enemy that moves next to them during the enemy's turn.*

@@ -243,14 +243,15 @@
     .horde-option { flex-wrap: wrap; gap: 4px 8px; }
     .horde-option .difficulty-options { flex: 1 1 100%; }
     #horde-camp #horde-glory-note { margin: 0; font-size: 12px; color: #f0c2a8; }
-    #horde-command-cards { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; justify-self: start; }
-    #horde-command-cards .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
-    #horde-command-cards .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
-    #horde-command-cards[aria-pressed="true"] { border-color: #c9b17a; }
-    #horde-command-cards[aria-pressed="true"] .toggle-mark { background: #8a7440; }
-    #horde-command-cards[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
-    #horde-command-cards-note { color: #aeb7a6; font-size: 12px; }
-    #horde-command-cards-note::before { content: '· '; }
+    .horde-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+    :is(#horde-command-cards, #horde-open-field) { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; justify-self: start; }
+    :is(#horde-command-cards, #horde-open-field) .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
+    :is(#horde-command-cards, #horde-open-field) .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
+    :is(#horde-command-cards, #horde-open-field)[aria-pressed="true"] { border-color: #c9b17a; }
+    :is(#horde-command-cards, #horde-open-field)[aria-pressed="true"] .toggle-mark { background: #8a7440; }
+    :is(#horde-command-cards, #horde-open-field)[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
+    :is(#horde-command-cards-note, #horde-open-field-note) { color: #aeb7a6; font-size: 12px; }
+    :is(#horde-command-cards-note, #horde-open-field-note)::before { content: '· '; }
     #horde-cards .record { display: block; grid-column: -2 / -1; margin-top: 4px; font-size: 12px; color: #c9b98e; }
     #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
     #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
@@ -1205,7 +1206,7 @@
       </div></div>
       <div class="horde-option" id="horde-glory-row" hidden><span id="horde-glory-title">Glory</span><div id="horde-glory" class="difficulty-options" role="radiogroup" aria-labelledby="horde-glory-title"></div></div>
       <p id="horde-glory-note" hidden></p>
-      <button id="horde-command-cards" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="horde-command-cards-note">Off</span></button>
+      <div class="horde-toggles"><button id="horde-command-cards" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="horde-command-cards-note">Off</span></button><button id="horde-open-field" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Open Field<span id="horde-open-field-note">Off · 3×4</span></button></div>
     </div>
     <p id="horde-marshal" role="note" hidden></p>
     <div id="horde-cards" aria-label="Choose one"></div>
