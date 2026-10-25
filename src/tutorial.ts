@@ -128,7 +128,7 @@ function marchSteps(view: TutorialView, mover: Entry, to: Position, verb = 'marc
   return { text: `Tap MOVE HERE below, or tap ${name(to)} again, to ${verb}.`, tiles: [to], control: 'move' };
 }
 
-const A3 = tile('A3'), B2 = tile('B2'), B3 = tile('B3'), B4 = tile('B4');
+const A3 = tile('A3'), B3 = tile('B3'), B4 = tile('B4');
 
 export const TUTORIAL: readonly TutorialLesson[] = [
   {
@@ -167,10 +167,13 @@ export const TUTORIAL: readonly TutorialLesson[] = [
     done: view => blue(view.state, 'infantry').some(e => e.unit.square),
     guide: view => {
       const [foot] = blue(view.state, 'infantry');
-      if (!foot || !same(foot.at, B2)) return { text: 'Your musketeers marched off and can\'t form square this turn. Press Undo to take that back.', control: 'undo' };
-      if (foot.unit.hasMoved || foot.unit.hasAttacked || view.state.actionPoints === 0) return RESTART;
-      if (!view.selected.includes(foot.unit.id)) return { text: 'Tap your musketeers on B2.', units: [foot.unit.id] };
-      return { text: 'Now tap the FORM SQUARE button.', tiles: [B2], control: 'square',
+      if (!foot) return RESTART;
+      // Musketeers that marched this turn can't form square; once the turn passes they can, wherever they stand.
+      if (foot.unit.hasMoved) return { text: 'Musketeers that march can\'t form square this turn. Press Undo to take that back.', control: 'undo' };
+      if (foot.unit.hasAttacked || view.state.actionPoints === 0) return { text: `They fired this turn. ${END_TURN}`, control: 'end' };
+      if (view.target) return { text: `No attack this time: tap Cancel, then your musketeers on ${name(foot.at)}.` };
+      if (!view.selected.includes(foot.unit.id)) return { text: `Tap your musketeers on ${name(foot.at)}.`, units: [foot.unit.id] };
+      return { text: 'Now tap the FORM SQUARE button.', tiles: [foot.at], control: 'square',
         hold: 'Form square first: this drill braces for the charge.' };
     },
   },

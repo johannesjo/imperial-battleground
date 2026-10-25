@@ -613,6 +613,12 @@ function standTo(state, pos, ids) {
 }
 var volleys = new WeakMap;
 var overwatchVolley = (state) => volleys.get(state);
+function keepVolley(from, to) {
+  const volley = volleys.get(from);
+  if (volley)
+    volleys.set(to, volley);
+  return to;
+}
 var ORTHOGONAL2 = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }];
 function overwatch(state, ids, at) {
   const shooters = ORTHOGONAL2.flatMap((d) => {
@@ -1572,7 +1578,7 @@ function applyBattleCommand(state, value, expectedSequence) {
     throw new Error("Illegal order");
   const winner = next.winner ?? checkWinCondition(next);
   if (winner)
-    next = { ...next, phase: "game-over", winner };
+    next = keepVolley(next, { ...next, phase: "game-over", winner });
   return { state: next, attackResult };
 }
 function arrivalCommand(before, after) {

@@ -56,7 +56,12 @@ describe('tutorial drills', () => {
     expect(guide('Form square', view(state)).units).toEqual([id]);
     expect(guide('Form square', view(state, { selected: [id] }))).toMatchObject({ control: 'square', tiles: [tile('B2')] });
     expect(guide('Form square', view(formSquare(state, tile('B2'))))).toMatchObject({ done: true });
-    expect(guide('Form square', view(moveUnit(state, id, tile('B2'), tile('A2'))))).toMatchObject({ control: 'undo' });
+    const marched = moveUnit(state, id, tile('B2'), tile('A2'));
+    expect(guide('Form square', view(marched))).toMatchObject({ control: 'undo' });
+    // Once the turn has passed they can form square where they stand.
+    expect(guide('Form square', view(passEnemyTurn(marched), { selected: [id] }))).toMatchObject({ control: 'square', tiles: [tile('A2')] });
+    // Aiming at the riders first hides Form square: the coach says to cancel.
+    expect(guide('Form square', view(state, { target: tile('B4'), selected: [id] })).text).toMatch(/Cancel/);
   });
 
   test('the musket drill offers undo when the musketeers march away', () => {

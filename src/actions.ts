@@ -144,6 +144,12 @@ export function standTo(state: GameState, pos: Position, ids?: readonly string[]
 /** The Stand to volley that a move or deploy set off, with the board just before it was fired. */
 const volleys = new WeakMap<GameState, { moved: GameState; attack: AttackResult }>();
 export const overwatchVolley = (state: GameState) => volleys.get(state);
+/** `to` is `from` with the battle marked decided: it keeps the volley that `from` set off. */
+export function keepVolley(from: GameState, to: GameState): GameState {
+  const volley = volleys.get(from);
+  if (volley) volleys.set(to, volley);
+  return to;
+}
 
 const ORTHOGONAL = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }] as const;
 

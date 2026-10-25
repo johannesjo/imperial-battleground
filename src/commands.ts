@@ -1,4 +1,4 @@
-import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, moveUnit, moveUnits, previewAttack, standTo, standToRegiments } from './actions';
+import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, formSquare, keepVolley, moveUnit, moveUnits, previewAttack, standTo, standToRegiments } from './actions';
 import { boardCols, boardRows, getHomeRow, getReserve, getSquare } from './game-state';
 import { getValidGroupMoves, getValidMoves } from './rules';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
@@ -127,7 +127,7 @@ export function applyBattleCommand(state: GameState, value: unknown, expectedSeq
   }
   if (next === state) throw new Error('Illegal order');
   const winner = next.winner ?? checkWinCondition(next);
-  if (winner) next = { ...next, phase: 'game-over', winner };
+  if (winner) next = keepVolley(next, { ...next, phase: 'game-over', winner });
   return { state: next, attackResult };
 }
 

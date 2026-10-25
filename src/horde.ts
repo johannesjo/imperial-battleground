@@ -296,7 +296,7 @@ function recruit(run: HordeRun, type: UnitType, level = 2): Unit {
 }
 
 /** Healed back to full strength and ready for the next battle. */
-export function rested({ shaken: _, advance: __, square: ___, ...unit }: Unit): Unit {
+export function rested({ shaken: _, advance: __, square: ___, alert: _a, volleyed: _v, shakenNext: _n, ...unit }: Unit): Unit {
   return { ...unit, level: unit.maxLevel ?? unit.level, wounds: 0,
     hasMoved: false, hasAttacked: false, movedSquares: 0 };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { attackSquare, checkWinCondition, confirmHandoff, endTurn, moveSelection, moveUnit, overwatchVolley, standTo, standToRegiments } from '../actions';
 import { computerStep } from '../ai';
-import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
+import { applyBattleCommand, BattleRecording, replayBattle, stateFingerprint } from '../commands';
+import { rested } from '../horde';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
 import { forecastMove } from '../forecast';
 import { boardCols, boardRows, createInitialState, createUnit, flagSquare, getHomeRow } from '../game-state';
@@ -259,5 +260,29 @@ describe('Open Field fixes', () => {
     expect(at(nextBlueTurn, 2, 0)[0]!.shakenNext).toBeUndefined();
     const after = confirmHandoff(endTurn(confirmHandoff(endTurn(nextBlueTurn))));
     expect(at(after, 2, 0)[0]!.shaken).toBeUndefined();
+  });
+});
+
+describe('Stand to between battles', () => {
+  test('Horde and Campaign survivors drop Stand to flags before the next battle', () => {
+    const unit = { ...createUnit('infantry', 1, 2), alert: true as const, volleyed: true as const, shaken: true, shakenNext: true };
+    const fresh = rested(unit);
+    expect(fresh.alert).toBeUndefined();
+    expect(fresh.volleyed).toBeUndefined();
+    expect(fresh.shakenNext).toBeUndefined();
+  });
+
+  test('a volley that decides a battle is still found on the decided board', () => {
+    const state = createInitialState();
+    const riders = createUnit('cavalry', 2, 1);
+    // Red's last line regiment rides into a Stand to volley and falls: Red is left with guns only.
+    const start: GameState = { ...state, phase: 'playing', currentPlayer: 2, actionPoints: 2, maxActionPoints: 2, p1Reserve: [], p2Reserve: [],
+      grid: state.grid.map((row, r) => row.map((sq, c) => r === 1 && c === 0 ? { ...sq, units: [alert(createUnit('infantry', 1, 3))] }
+        : r === 3 && c === 0 ? { ...sq, units: [riders] } : r === 3 && c === 2 ? { ...sq, units: [createUnit('artillery', 2, 1)] } : sq)) };
+    const command = { sequence: 0, player: 2, turn: start.turnNumber, before: stateFingerprint(start),
+      command: { type: 'move', ids: [riders.id], from: { col: 0, row: 3 }, to: { col: 0, row: 2 } } };
+    const { state: decided } = applyBattleCommand(start, command, 0);
+    expect(decided).toMatchObject({ phase: 'game-over', winner: 1 });
+    expect(overwatchVolley(decided)?.attack.overwatch).toBe(true);
   });
 });
