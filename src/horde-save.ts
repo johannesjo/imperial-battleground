@@ -45,7 +45,7 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
       || !DIFFICULTIES.includes(value.difficulty as AIDifficulty) || typeof value.boardRun !== 'boolean'
       || (daily ? typeof value.dailyDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.dailyDay) : value.dailyDay !== null || value.boardRun)
       || (value.begun !== undefined && value.begun !== true)
-      || (value.battle !== undefined && (value.stage !== 'battle' || !validBattle(value.battle)))
+      || (value.battle !== undefined && value.stage !== 'battle')
       || !Array.isArray(value.report) || !value.report.every(line => typeof line === 'string') || typeof value.summary !== 'string') return false;
   const run = value.run;
   if (!object(run) || !number(run.wave, 1, HORDE_FINAL_WAVE) || !member(run.commander, HORDE_COMMANDERS)
@@ -95,6 +95,8 @@ export function loadHordeSave(daily: boolean, storage?: StorageAccess): HordeSav
     if (object(value) && object(value.run) && value.run.stats !== undefined && !validStats(value.run.stats)) delete value.run.stats;
     // Command Cards were removed: runs saved with them carry on without.
     if (object(value) && object(value.run)) delete value.run.cards;
+    // A battle that can't be resumed (saved under other rules, or damaged) is fought from the wave's start; the run stays.
+    if (object(value) && value.battle !== undefined && (value.stage !== 'battle' || !validBattle(value.battle))) delete value.battle;
     if (!valid(value, daily)) return null;
     reserveUnitIds(value.run.army);
     return value;

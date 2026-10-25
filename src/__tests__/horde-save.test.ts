@@ -123,11 +123,13 @@ test('a Horde battle in progress, with a wounded army, is saved as a replay that
   const frames = replayBattle(loaded.battle!.replay);
   expect(frames.at(-1)!.currentPlayer).toBe(after.currentPlayer);
   expect([...frames[0]!.grid.flat().flatMap(sq => sq.units), ...frames[0]!.p1Reserve].some(unit => unit.owner === 1 && unit.level < unit.maxLevel!)).toBe(true);
-  // Only a battle stage holds a battle, and a replay from other rules is refused whole.
-  storage.setItem('ib-horde-save', JSON.stringify({ ...save, stage: 'route' }));
-  expect(loadHordeSave(false, storage)).toBeNull();
-  storage.setItem('ib-horde-save', JSON.stringify({ ...save, battle: { ...save.battle, replay: { ...save.battle!.replay, rules: 1 } } }));
-  expect(loadHordeSave(false, storage)).toBeNull();
+  // A battle that can't be resumed is dropped, never the run: it is fought again from the wave's start.
+  for (const broken of [{ ...save, stage: 'route' }, { ...save, battle: { ...save.battle, replay: { ...save.battle!.replay, rules: 1 } } }]) {
+    storage.setItem('ib-horde-save', JSON.stringify(broken));
+    const kept = loadHordeSave(false, storage);
+    expect(kept?.battle).toBeUndefined();
+    expect(kept?.run).toEqual(save.run);
+  }
 });
 
 test('route rewards and carried wounds are validated', () => {

@@ -85,6 +85,11 @@ function openHorde(daily: boolean) {
     hordeCamp.close();
     const opening = createHordeBattle(horde);
     if (!save.battle || !resumeHordeBattle(save.battle, opening)) {
+      // Saves from before battles resumed in place restart a battle that had begun: counted as the retry it was.
+      if (save.begun) {
+        horde = { ...horde, retries: Math.min(1000, (horde.retries ?? 0) + 1) };
+        if (boardRun && dailyDay) updateDailyRecord(dailyDay, horde.wave - 1, horde.lost ?? 0, horde.retries);
+      }
       checkpointHorde('battle');
       startBattle(opening);
     }

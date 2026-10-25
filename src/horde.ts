@@ -369,7 +369,10 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
 export function hordeRewardText(run: HordeRun, plan: HordePlan): string {
   const cards = glory(run, 2) ? 2 : 3, reward = hordeReward(plan);
   if (reward === 'camp') return `Camp: every regiment heals to full, +${CAMP_EXPERIENCE} XP`;
-  if (reward === 'reinforcements' && run.army.length < 24) return `Reinforcements: choose 1 of ${cards} sets of new regiments`;
+  // Spoils join before the reward, so an army that may fill up warns that it would get upgrades instead.
+  const joining = replacementCount({ ...run, plan }) + (HORDE_ARMIES[plan.army].captured ? 1 : 0) + conscriptCount(run);
+  if (reward === 'reinforcements' && run.army.length < 24)
+    return `Reinforcements: choose 1 of ${cards} sets of new regiments${run.army.length + joining >= 24 ? ' (upgrades if your army fills up)' : ''}`;
   return `Upgrade: choose 1 of ${cards} upgrades`;
 }
 
