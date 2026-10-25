@@ -121,7 +121,7 @@ export function draw(syncControls = true) {
     return;
   }
   if (state.phase === 'handoff' || state.phase === 'deployment-handoff') {
-    renderHandoff(rc, state.currentPlayer, state.phase === 'deployment-handoff' ? 'Tap to arrange your army privately' : 'Tap to begin your turn');
+    renderHandoff(rc, state.currentPlayer, state.phase === 'deployment-handoff' ? state.openField && state.currentPlayer === 2 ? "Tap to deploy against Blue's line" : 'Tap to arrange your army privately' : 'Tap to begin your turn');
     return;
   }
   if (state.phase === 'game-over' && state.winner && !activeAnimation) {
