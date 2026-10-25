@@ -167,6 +167,68 @@ on the classic board, on a desktop), so it may need a time budget on phones.
 - **Open questions:** let guns stand to as well (canister at range 1 only)? Allow only one alert
   regiment per army, to keep it readable on a phone?
 
+## Next: Horde as a roguelike (no rules bump)
+
+Feedback: Horde has become too easy and its choices are obvious. Why, from the code:
+
+- **Nothing carries over.** `rested()` heals every survivor to full after each wave, and replacements match the first
+  regiments lost, so a costly win costs nothing next wave.
+- **A defeat isn't final.** A lost wave is fought again from its checkpoint (`horde-camp.ts`, `begun` saves); retries
+  are only counted. Leaving a battle mid-way and resuming also restarts it, so even a ban on retries would leak.
+- **Every option is "more".** All twelve upgrade cards are strictly good, one is taken every wave, and the two routes
+  differ mostly in which army you face. A forced march is nearly always worth it when you heal to full anyway.
+
+Test for any choice: if the same option is right whatever your army looks like, the choice is broken.
+`horde-sim.ts` can't measure "too easy" (computer against computer clears about 2 waves); people beat the computer,
+so difficulty has to come from the run's structure. Judge this package by playing it.
+
+### Package 1
+
+1. **No retries.** A defeat ends the run, like a roguelike. The difficulty setting stays, so Recruit remains gentle.
+   - Remove the defeat screen's "Retry wave" and the `begun` checkpoint; a lost battle goes straight to the final screen.
+   - So leaving can't be a retry, a Horde battle in progress is saved and resumed where it was, like Solo battles:
+     the Horde save gains the battle's replay (`BattleReplay`, rebuilt with `replayBattle` as in `battle-save.ts`).
+     A save whose replay no longer replays (other rules, damage) falls back to the wave's start, as today.
+   - Old saves with `begun: true` resume from the wave's start once. `retries` stays in saves and on the Daily board
+     (old entries keep theirs; new runs report 0), so the leaderboard schema doesn't change.
+2. **Wounds carry over; resting heals.** After a won wave, survivors keep their figures: `level` stays, partial
+   `wounds` clear. A regiment that spent the whole battle in reserve (never deployed) heals to full. Regiments that
+   fought heal nothing. Resting trades XP (only deployed survivors gain it) for health, and every reserve order
+   becomes a choice: send in the wounded veteran now, or keep it back for the next wave.
+   - Horde only: the campaign keeps healing to full (`carryOverSurvivors` takes a heal option).
+   - Expanded Regiments still raises `maxLevel` by one and adds one figure, as now.
+   - Camp summary: "3 rested to full · 4 wounded" instead of "Army healed". The army line counts figures as
+     present/full ("31/38 figures") so wounds are visible when choosing.
+3. **Each route carries its reward.** The upgrade screen after every win goes; instead each route card shows what
+   winning that battle earns, and the two routes always offer different kinds:
+   - **Upgrade:** choose one of three upgrade cards (power, figures, orders, doctrines, Guard), as today.
+   - **Reinforcements:** choose one of the reinforcement cards (Fresh Musketeers, Specialist Reinforcements,
+     Grand Battery, Conscription).
+   - **Camp:** every regiment heals to full after the battle.
+   The usual spoils (replacements, captures, XP) stay on every route. Flow after a win: apply the route's reward
+   (a choice of cards, or the camp heal shown in the summary), then choose the next route. The final wave has no
+   reward. Rewards are drawn from the run's seed (`hordeRandom(run, 'routes')`), so the Daily March stays identical
+   for everyone; a forced march doesn't change which reward a route offers.
+   Now the trade-offs move: a wounded army weighs a camp against an upgrade, and a forced march costs health that
+   only rest or a camp gives back.
+
+Save: `HordePlan.reward` (`'upgrade' | 'reinforcements' | 'camp'`, optional for old saves: treated as an upgrade),
+`HordeSave.battle` (the replay) and validation for both. Horde is local and never online or ranked, so
+RULES_VERSION and the referee are unchanged.
+
+### Later, once Package 1 has been played
+
+- **Merge regiments** in camp: two wounded regiments of one type become one, at their combined figures (up to the
+  maximum) and the higher XP. Fewer regiments, but healthy ones.
+- **An army cap** (around 12–14) so recruits beyond it mean dismissing someone, and big armies can't rest half
+  their troops every battle. Needs care with the Levée en Masse and its conscripts.
+- **Promotion** as a fourth route reward: one chosen regiment rises a rank. Needs a regiment picker on the phone.
+- **Events** every two or three waves, each a cost now for a gain later (plunder: a free card, but the next enemy
+  deals +2 damage; ford the river: skip a wave, −1 order on the first turn).
+- **Cards with a cost and rule-breaking cards** ("cavalry that break a tile may charge again"), so late runs grow
+  powerful through combinations rather than stacked numbers.
+- **A doctrine at wave 5:** one permanent choice between two rule changes for the rest of the run.
+
 ## Next: Branching Horde route map
 
 Horde already offers two battles each wave (`chooseHordeRoutes`: two armies, sometimes a forced
