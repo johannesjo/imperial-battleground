@@ -190,7 +190,7 @@ function renderCommanders(seed: number | undefined) {
     return button;
   }));
 }
-/** The commander screen's run options: opponent, glory and Command Cards, for ordinary runs only. */
+/** The commander screen's run options: opponent, glory and the Open Field, for ordinary runs only. */
 function syncHordeOptions() {
   const options = document.getElementById('horde-options')!;
   options.hidden = !!dailyDay;
@@ -218,10 +218,6 @@ function syncHordeOptions() {
   }));
   note.textContent = glory ? `${HORDE_GLORY[glory - 1]!.description}${glory > 1 ? ` Plus Glory ${glory === 2 ? '1' : `1–${glory - 1}`}.` : ''}`
     : `You have unlocked harder runs: Glory 1 to ${unlocked}.`;
-  const toggle = document.getElementById('horde-command-cards')!;
-  toggle.setAttribute('aria-pressed', String(settings.commandCards));
-  document.getElementById('horde-command-cards-note')!.textContent = settings.commandCards ? 'On · 3 a turn, play 1' : 'Off';
-  toggle.onclick = () => { if (hordeCamp.dataset.screen !== 'commander') return; settings.commandCards = !settings.commandCards; saveSettings(settings); syncHordeOptions(); };
   const field = document.getElementById('horde-open-field')!;
   field.setAttribute('aria-pressed', String(settings.openField));
   document.getElementById('horde-open-field-note')!.textContent = settings.openField ? 'On · 5×5, shoves' : 'Off · 3×4';
@@ -238,7 +234,7 @@ function beginHordeRun(commander: HordeCommanderId, seed?: number) {
   setOpponent(dailyDay ? 'veteran' : settings.difficulty);
   const glory = dailyDay ? 0 : Math.min(records.glory, unlockedGlory(records, settings.difficulty));
   horde = startHorde(undefined, { commander, seed: seed ?? Math.floor(Math.random() * 0x100000000),
-    ...!dailyDay ? { glory, cards: settings.commandCards, openField: settings.openField } : {} });
+    ...!dailyDay ? { glory, openField: settings.openField } : {} });
   campReport = []; campSummary = '';
   boardRun = !!dailyDay && dailyCounts(dailyDay);
   if (boardRun) beginDailyRecord(dailyDay!, commander);

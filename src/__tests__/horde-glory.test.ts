@@ -57,25 +57,25 @@ describe('horde glory', () => {
     expect(base.glory).toBeUndefined();
   });
 
-  test('Command Cards deal the same deck when a wave is fought again', () => {
-    const run = startHorde(undefined, { commander: 'levy', seed: 4, cards: true });
-    expect(run.cards).toBe(true);
-    const first = createHordeBattle(run), again = createHordeBattle(run);
-    expect(first.cards).toEqual(again.cards);
-    expect(createHordeBattle({ ...run, wave: 2 }).cards!.seed).not.toBe(first.cards!.seed);
-    expect(createHordeBattle(base).cards).toBeUndefined();
-  });
-
-  test('saves keep glory, cards and retries, and daily saves refuse glory or cards', () => {
-    const run = { ...startHorde(undefined, { commander: 'gunner', seed: 2, glory: 3, cards: true }), retries: 2 };
+  test('saves keep glory and retries, and daily saves refuse glory', () => {
+    const run = { ...startHorde(undefined, { commander: 'gunner', seed: 2, glory: 3 }), retries: 2 };
     const save = { version: 1 as const, run, stage: 'battle' as const, dailyDay: null, boardRun: false, difficulty: 'marshal' as const, begun: true, report: [], summary: '' };
     const storage = memory();
     writeHordeSave(false, save, storage);
-    expect(loadHordeSave(false, storage)).toMatchObject({ begun: true, run: { glory: 3, cards: true, retries: 2 } });
+    expect(loadHordeSave(false, storage)).toMatchObject({ begun: true, run: { glory: 3, retries: 2 } });
     writeHordeSave(true, { ...save, dailyDay: '2026-10-14' }, storage);
     expect(loadHordeSave(true, storage)).toBeNull();
     writeHordeSave(false, { ...save, run: { ...run, glory: 9 } }, storage);
     expect(loadHordeSave(false, storage)).toBeNull();
+  });
+
+  test('a run saved with Command Cards, since removed, carries on without them', () => {
+    const run = { ...startHorde(undefined, { commander: 'levy', seed: 4 }), cards: true };
+    const storage = memory();
+    writeHordeSave(false, { version: 1, run, stage: 'battle', dailyDay: null, boardRun: false, difficulty: 'veteran', report: [], summary: '' }, storage);
+    const loaded = loadHordeSave(false, storage);
+    expect(loaded?.run.wave).toBe(1);
+    expect(loaded?.run).not.toHaveProperty('cards');
   });
 });
 
@@ -83,10 +83,10 @@ describe('horde camp summaries', () => {
   test('the army line counts regiments by type and rank, and lists upgrades', () => {
     const guard = startHorde(undefined, { commander: 'guard', seed: 1 });
     expect(hordeArmySummary(guard)).toEqual({ army: '3 regiments, 7 figures: 1 musketeer · 1 cavalry · 1 gun · 1 Guard · 1 Veteran', upgrades: '' });
-    let run = startHorde(undefined, { commander: 'drillmaster', seed: 1, glory: 1, cards: true });
+    let run = startHorde(undefined, { commander: 'drillmaster', seed: 1, glory: 1 });
     run = applyHordeCard(applyHordeCard(run, 'artillery-reinforcements'), 'orders');
     expect(hordeArmySummary(run)).toEqual({ army: '5 regiments, 10 figures: 1 musketeer · 1 cavalry · 3 guns',
-      upgrades: 'Musketeers +5 · +1 order · Glory 1 · Command Cards' });
+      upgrades: 'Musketeers +5 · +1 order · Glory 1' });
   });
 });
 

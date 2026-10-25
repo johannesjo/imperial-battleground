@@ -41,40 +41,6 @@
     .variant-toggle[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
     .variant-note { color: #aeb7a6; font-size: 12px; }
     .variant-note::before { content: '· '; }
-    /* Narrow phones: both toggles share one row; the switch shows each one's state. */
-    @media (max-width: 480px) { .variant-note { display: none; } .variant-toggle { padding: 4px 10px; } }
-    #card-strip { display: flex; gap: 6px; flex-shrink: 0; }
-    #card-strip.waiting { visibility: hidden; }
-    /* Each card is a parchment face with its own colour and emblem, so a hand reads at a glance and never looks like a button. */
-    #card-strip .command-card { --card: #6e5330; position: relative; overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; flex-direction: column;
-      align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 8px 4px 9px; text-align: left; color: #2a2116;
-      border: 1px solid #7d6a43; border-left: 5px solid var(--card); border-radius: 6px;
-      background: linear-gradient(170deg, #f1e5c3, #d6c393);
-      box-shadow: inset 0 1px #fff8, 0 2px 0 #0008; transition: transform .15s, box-shadow .15s, filter .15s; }
-    @media (hover: hover) { #card-strip .command-card:hover:not(:disabled):not([aria-pressed="true"]):not(.played) { border-color: #b39350; border-left-color: var(--card); } }
-    #card-strip .command-card[data-card="march"] { --card: #3f6b2f; }
-    #card-strip .command-card[data-card="rally"] { --card: #2f5590; }
-    #card-strip .command-card[data-card="volley"] { --card: #a2352a; }
-    #card-strip .command-card[data-card="dig-in"] { --card: #6e5330; }
-    #card-strip .command-card[data-card="feint"] { --card: #6a3f87; }
-    #card-strip .command-card[data-card="orders"] { --card: #9a7420; }
-    .command-card strong, .command-card span { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-    .command-card strong { font-family: Cinzel, serif; font-size: 12px; line-height: 15px; font-weight: 700; color: #241b10; }
-    .command-card span { font-size: 11px; line-height: 13px; color: #4b3d26; }
-    .command-card .card-icon { position: absolute; right: -7px; bottom: -9px; width: 38px; height: 38px; color: var(--card); opacity: .24;
-      fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-    .command-card .card-expiring { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: #8a2a1f;
-      fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-    #card-strip .command-card[aria-disabled="true"] { filter: grayscale(.75) brightness(.62); box-shadow: inset 0 1px #fff3; }
-    #card-strip .command-card[aria-pressed="true"] { transform: translateY(-3px); border-color: #ffe1a0; border-left-color: var(--card);
-      box-shadow: 0 0 0 2px #ffd36e, 0 6px 10px #000a; }
-    #card-strip .command-card.played { filter: none; border-color: #6f9a55; border-left-color: var(--card); background: linear-gradient(170deg, #dcebc6, #aec48f); }
-    #card-strip .command-card.played span { color: #2f5a22; font-weight: bold; }
-    /* In the side column (landscape phones, desktop) the hand stacks as rows, with room for each card's words. */
-    #command-panel > #card-strip { flex-direction: column; gap: 4px; }
-    #command-panel > #card-strip .command-card { flex: 0 0 auto; min-height: 40px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding-right: 40px; }
-    #command-panel > #card-strip .command-card strong { flex-shrink: 0; }
-    #command-panel > #card-strip .command-card .card-icon { right: 4px; bottom: auto; top: 50%; width: 26px; height: 26px; margin-top: -13px; opacity: .55; }
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
@@ -189,8 +155,6 @@
       body.commands-open #regiment-list { flex-direction: column; overflow-y: auto; min-height: 44px; flex-shrink: 1 !important; }
       body.commands-open #regiment-list button { min-height: 40px; text-align: left; }
       body.commands-open #command-actions { flex-wrap: wrap; flex-shrink: 0; }
-      /* Portrait phones: the hand sits below the battlefield, under the thumb, never over the board's tiles. */
-      body > #card-strip { width: 100%; max-width: 560px; margin: 0 auto; padding: 4px 8px 6px; background: #101a17; }
     }
     #confirm-move { background: #a9c68e; color: #18221b; font-weight: bold; }
     #launch-attack { background: #c9b17a; color: #18221b; font-weight: bold; }
@@ -247,14 +211,14 @@
     .horde-option .difficulty-options { flex: 1 1 100%; }
     #horde-camp #horde-glory-note { margin: 0; font-size: 12px; color: #f0c2a8; }
     .horde-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
-    :is(#horde-command-cards, #horde-open-field) { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; justify-self: start; }
-    :is(#horde-command-cards, #horde-open-field) .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
-    :is(#horde-command-cards, #horde-open-field) .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
-    :is(#horde-command-cards, #horde-open-field)[aria-pressed="true"] { border-color: #c9b17a; }
-    :is(#horde-command-cards, #horde-open-field)[aria-pressed="true"] .toggle-mark { background: #8a7440; }
-    :is(#horde-command-cards, #horde-open-field)[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
-    :is(#horde-command-cards-note, #horde-open-field-note) { color: #aeb7a6; font-size: 12px; }
-    :is(#horde-command-cards-note, #horde-open-field-note)::before { content: '· '; }
+    #horde-open-field { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 44px; padding: 4px 14px; font-size: 13px; border-radius: 4px; justify-self: start; }
+    #horde-open-field .toggle-mark { width: 30px; height: 16px; border-radius: 8px; background: #2a3a30; border: 1px solid #827c51; position: relative; flex: none; }
+    #horde-open-field .toggle-mark::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #aeb7a6; transition: left .15s; }
+    #horde-open-field[aria-pressed="true"] { border-color: #c9b17a; }
+    #horde-open-field[aria-pressed="true"] .toggle-mark { background: #8a7440; }
+    #horde-open-field[aria-pressed="true"] .toggle-mark::after { left: 16px; background: #ffe1a0; }
+    #horde-open-field-note { color: #aeb7a6; font-size: 12px; }
+    #horde-open-field-note::before { content: '· '; }
     #horde-cards .record { display: block; grid-column: -2 / -1; margin-top: 4px; font-size: 12px; color: #c9b98e; }
     #online-link-row { display: flex; gap: 6px; margin-bottom: 12px; }
     #online-link { flex: 1; min-width: 0; padding: 7px; color: #f3dab0; background: #101a17; border: 1px solid #827c514f; font: 12px ui-monospace, monospace; }
@@ -436,7 +400,6 @@
       body:not(.choosing) #command-panel { align-items: stretch; }
       #command-actions { flex: 0 0 auto; }
       html body:not(.commands-open) #command-panel > #tutorial-coach:not([hidden]) { display: flex !important; }
-      html body #command-panel > #card-strip:not([hidden]) { display: flex !important; flex-shrink: 0; }
       html body:not(.commands-open):not(.choosing) #battle-note { display: flex; flex-direction: column; gap: 4px; position: static; flex-shrink: 0;
         margin: 0; padding: 0; max-width: none; background: none; border: 0; box-shadow: none; animation: none; cursor: default; }
       html body.in-tutorial:not(.commands-open):not(.choosing) #battle-note { display: none; }
@@ -936,7 +899,6 @@
     </div><span id="difficulty-note" aria-live="polite">Normal · weighs your replies and flanks</span></div>
     <div id="battle-variants">
       <button id="open-field" class="variant-toggle" aria-pressed="false" aria-describedby="open-field-note"><span class="toggle-mark" aria-hidden="true"></span>Open Field<span id="open-field-note" class="variant-note">Off · classic 3×4 board</span></button>
-      <button id="command-cards" class="variant-toggle" aria-pressed="false" aria-describedby="command-cards-note"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="command-cards-note" class="variant-note">Off · classic battle</span></button>
     </div>
   </section>
   <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
@@ -948,20 +910,6 @@
       <p id="battle-hint" role="status">Muskets, sabres and field guns. Capture the enemy flag.</p>
     </div>
     <div id="tactical-tags"></div>
-    <div id="card-strip" role="group" aria-label="Command cards: play one per turn" hidden>
-      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-        <symbol id="card-icon-march" viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 20l7-7 7 7"/></symbol>
-        <symbol id="card-icon-rally" viewBox="0 0 24 24"><path d="M6 21V3M6 4h12l-3 4 3 4H6"/></symbol>
-        <symbol id="card-icon-volley" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></symbol>
-        <symbol id="card-icon-dig-in" viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></symbol>
-        <symbol id="card-icon-feint" viewBox="0 0 24 24"><path d="M7 21V10a5 5 0 0 1 10 0v7M13 13l4 4 4-4"/></symbol>
-        <symbol id="card-icon-orders" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-        <symbol id="card-icon-expiring" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 6 10 5 10 9s-10 3-10 9M17 3c0 6-10 5-10 9s10 3 10 9"/></symbol>
-      </svg>
-      <button class="command-card" data-slot="0"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
-      <button class="command-card" data-slot="1"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
-      <button class="command-card" data-slot="2"><svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><use href=""/></svg><svg class="card-expiring" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#card-icon-expiring"/></svg><strong></strong><span></span></button>
-    </div>
     <p id="attack-breakdown" hidden></p>
     <div id="regiment-list" aria-label="Your regiments"></div>
     <div id="command-actions">
@@ -1030,13 +978,8 @@
     </details>
     <details class="rules-section">
       <summary>Open Field</summary>
-      <p><strong>Open Field</strong> (Solo and Pass &amp; Play, never online or ranked): switch it on above the battle choices. Battles are fought on a 5×5 board, with the flags in the middle of each home row. Field guns reach the whole board: four tiles out they deal 6 per figure, as at three, so no home row is safe from them.</p>
+      <p><strong>Open Field</strong> (Solo and Pass &amp; Play, never online or ranked): switch it on above the battle choices. Battles are fought on a 5×5 board, with the flags in the middle of each home row. Field guns reach the whole board: four tiles out they deal only 3 per figure (6 at three), but no home row is safe from them.</p>
       <p><strong>Shoves:</strong> broken regiments are driven straight away from the attacking tile with the most figures, so flank attacks push them sideways, into the board edge or other troops. A cavalry charge with the charge bonus also drives the front regiment that holds back one tile, after it fires back, or shakes it if there is no room. Squares, farmhouse garrisons, Elites and guns stand firm. No regiment is ever pushed onto the enemy flag: with nowhere else to go it is cornered (or, shoved, shaken) instead.</p>
-    </details>
-    <details class="rules-section">
-      <summary>Command Cards</summary>
-      <p><strong>Command Cards</strong> (Solo, Pass &amp; Play and ordinary Horde runs, never online, ranked or the Daily March): switch them on above the battle choices, or on the Horde commander screen. You hold up to three cards from a shared shuffled deck and may play one a turn, beside your two attack orders. Cards stay in your hand, so you can save one for the right moment; but you draw a card every turn, and a full hand drops its oldest (marked with an hourglass) unless you play a card. Tap a card to play it, then tap a marked regiment or tile if it asks for one; tap it again to cancel. Combat stays exact: forecasts include the card. Auto end turn waits while a card can still be played.</p>
-      <p><strong>Forced March:</strong> one musketeer regiment may move two tiles (still without firing). <strong>Rally:</strong> your shaken regiments recover and may attack. <strong>Volley:</strong> your next attack deals +8 damage per figure. <strong>Dig In:</strong> one tile you hold gets woods cover (−6 per shot, no charge bonus against it) until your next turn. <strong>Feint:</strong> one regiment may still move after attacking. <strong>Extra Orders:</strong> +1 attack order this turn. The computer plays cards too.</p>
     </details>
     <details class="rules-section">
       <summary>Horde</summary>
@@ -1047,12 +990,12 @@
       <p><strong>Hold the line:</strong> waves 3, 6 and 9 offer a defensive route against one more enemy regiment. Keep your flag at B1 safe through five complete enemy turns to win. Capturing the enemy flag or eliminating their army also wins; losing your flag or army loses the wave, which you may retry.</p>
       <p><strong>Enemy marshals:</strong> a named marshal leads the 5th and the final wave, each with their own advantage: Marshal Valcourt's guns fire canister and hit harder, General Adler gets two extra attack orders on each of his first two turns, Marshal Brandt gets an extra attack order every turn, Count Orsini's cavalry are larger and hit harder, and the Grey Colonel brings two Elite regiments. The route cards name the marshal before you choose.</p>
       <p><strong>Native War Party:</strong> native warriors and mounted braves, no guns, on wooded frontier ground (farmhouses become woods, and two more midfield flanks are wooded). Warriors move up to two tiles and can still attack after moving one. They are never pinned: they slip out of and along an enemy line. Attacking from woods is an ambush (+8 damage per figure); from open ground they deal 4 less per figure. They cannot form square or enter a farmhouse. Mounted braves fight as cavalry but are never pinned either. Beat the war party and a warband joins your army as allies.</p>
-      <p><strong>Run options:</strong> the commander screen sets the opponent for the run and whether Command Cards are dealt. Bests are kept per opponent level, with each commander's best and wins. <strong>Glory:</strong> winning a run unlocks Glory 1, and winning at a Glory level unlocks the next, up to 5. Each level adds to those below: enemies deal +2 damage per figure; two upgrade offers instead of three; from wave 3 every battle is a forced march; enemy regiments bring +1 figure; every enemy regiment is a Veteran.</p>
+      <p><strong>Run options:</strong> the commander screen sets the opponent for the run and whether it is fought on the Open Field. Bests are kept per opponent level, with each commander's best and wins. <strong>Glory:</strong> winning a run unlocks Glory 1, and winning at a Glory level unlocks the next, up to 5. Each level adds to those below: enemies deal +2 damage per figure; two upgrade offers instead of three; from wave 3 every battle is a forced march; enemy regiments bring +1 figure; every enemy regiment is a Veteran.</p>
       <p><strong>Final wave:</strong> the tenth battle is the enemy's strongest army, always a forced march plus two more regiments, every one a Veteran or better. Break it to win the run.</p>
     </details>
     <details class="rules-section">
       <summary>Daily March, Campaign &amp; Puzzles</summary>
-      <p><strong>Daily March:</strong> Play Horde opens on it each day until your board run is in; switch to Free run at the top of the commander screen for your own opponent level, Glory and Command Cards. One Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Glory and Command Cards are off. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared, then by fewest retries (waves fought again after a defeat or after leaving a battle under way), then by fewest regiments lost over the whole run; runs from older app versions report no retries and rank after those that do; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
+      <p><strong>Daily March:</strong> Play Horde opens on it each day until your board run is in; switch to Free run at the top of the commander screen for your own opponent level, Glory and the Open Field. One Horde run per day (UTC), always against the Veteran opponent, whatever level you chose. Glory and the Open Field are off. Everyone gets the same commanders and battles, and the same upgrade offers wherever their armies allow the same cards. Your first run of the day goes on the daily leaderboard when the run ends, ranked by waves cleared, then by fewest retries (waves fought again after a defeat or after leaving a battle under way), then by fewest regiments lost over the whole run; runs from older app versions report no retries and rank after those that do; later runs that day are practice. An unfinished Daily March resumes from its saved wave, even after the date changes. Results can be submitted for today or yesterday; older resumed runs remain playable but cannot enter the board. A run finished offline is sent the next time you open Daily March. Leaderboard names are generated, such as Captain Iron Hawk, and need no sign-in.</p>
       <p><strong>Campaign:</strong> five linked battles along the Valmont Road, each with its own fixed armies, ground and goal. Your army carries over: after a victory survivors heal and gain experience, the fallen stay lost, and new regiments join. A lost or conceded battle can be retried with the army you marched in with. Progress autosaves; Save &amp; exit continues later from the start of the battle.</p>
       <p><strong>Puzzles:</strong> fixed positions where you must win in this one turn, by taking the red flag on B4 or destroying every red regiment that isn’t a gun. Red never moves. Combat has no dice, so every puzzle has an exact answer. Hint shows the next step of an answer from where your regiments stand, or tells you there is no win left; Retry starts over, and so does ending your turn. Solved puzzles are remembered on this device.</p>
     </details>
@@ -1108,7 +1051,7 @@
     <ul class="intro-list">
       <li><strong>5×5 field:</strong> more room to flank. Both armies deploy along their home row, flags in the middle.</li>
       <li><strong>Charges shove:</strong> a cavalry charge drives the front regiment back a tile, and broken troops are pushed away from the main attack. Hit from the flank.</li>
-      <li><strong>Long guns:</strong> guns reach across the whole field (weakly from three or four tiles), so no home row is safe.</li>
+      <li><strong>Long guns:</strong> guns reach across the whole field (weakly from three tiles, barely from four), so no home row is safe.</li>
     </ul>
     <button id="close-open-field-intro">Got it</button>
   </dialog>
@@ -1209,7 +1152,7 @@
       </div></div>
       <div class="horde-option" id="horde-glory-row" hidden><span id="horde-glory-title">Glory</span><div id="horde-glory" class="difficulty-options" role="radiogroup" aria-labelledby="horde-glory-title"></div></div>
       <p id="horde-glory-note" hidden></p>
-      <div class="horde-toggles"><button id="horde-command-cards" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Command Cards<span id="horde-command-cards-note">Off</span></button><button id="horde-open-field" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Open Field<span id="horde-open-field-note">Off · 3×4</span></button></div>
+      <div class="horde-toggles"><button id="horde-open-field" aria-pressed="false"><span class="toggle-mark" aria-hidden="true"></span>Open Field<span id="horde-open-field-note">Off · 3×4</span></button></div>
     </div>
     <p id="horde-marshal" role="note" hidden></p>
     <div id="horde-cards" aria-label="Choose one"></div>

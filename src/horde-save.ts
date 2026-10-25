@@ -36,11 +36,11 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
   if (!object(run) || !number(run.wave, 1, HORDE_FINAL_WAVE) || !member(run.commander, HORDE_COMMANDERS)
       || !number(run.seed, 0, 0xffffffff) || (run.lost !== undefined && !number(run.lost, 0, 500))
       || !Array.isArray(run.marshals) || run.marshals.length !== 2 || !run.marshals.every(id => member(id, HORDE_MARSHALS))
-      || (run.glory !== undefined && !number(run.glory, 0, MAX_GLORY)) || (run.cards !== undefined && typeof run.cards !== 'boolean')
+      || (run.glory !== undefined && !number(run.glory, 0, MAX_GLORY))
       || (run.openField !== undefined && typeof run.openField !== 'boolean')
       || (run.retries !== undefined && !number(run.retries, 0, 1000))
-      // Daily runs are the same for everyone: no glory modifiers, no Command Cards and the classic field.
-      || (daily && (!!run.glory || !!run.cards || !!run.openField))) return false;
+      // Daily runs are the same for everyone: no glory modifiers and the classic field.
+      || (daily && (!!run.glory || !!run.openField))) return false;
   const [rows, cols] = run.openField ? [OPEN_FIELD_ROWS, OPEN_FIELD_COLS] : [GRID_ROWS, GRID_COLS];
   const buffs = run.buffs, plan = run.plan;
   if (!object(buffs) || !object(buffs.power) || !['infantry', 'cavalry', 'artillery'].every(t => number((buffs.power as Record<string, unknown>)[t], 0, 100))
@@ -70,6 +70,8 @@ export function loadHordeSave(daily: boolean, storage?: StorageAccess): HordeSav
     const value: unknown = JSON.parse((storage ?? localStorage).getItem(key(daily)) ?? 'null');
     // Damaged tallies are dropped rather than costing the run.
     if (object(value) && object(value.run) && value.run.stats !== undefined && !validStats(value.run.stats)) delete value.run.stats;
+    // Command Cards were removed: runs saved with them carry on without.
+    if (object(value) && object(value.run)) delete value.run.cards;
     if (!valid(value, daily)) return null;
     reserveUnitIds(value.run.army);
     return value;
