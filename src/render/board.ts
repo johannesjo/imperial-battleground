@@ -8,6 +8,7 @@ import { drawTerrain, artRevision } from '../art';
 import { COLORS, monoFont, roundRect } from '../theme';
 import { animTime, type RenderContext } from './context';
 import { gridCellScreen } from './layout';
+import { flagColOf } from '../game-state';
 
 
 function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number, angle = 0, halt = false): void {
@@ -391,7 +392,7 @@ export function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean
   const { ctx, cellSize } = rc;
   ctx.save();
   for (const owner of [1, 2] as const) {
-    const pos = gridCellScreen(rc, { col: Math.floor(rc.cols / 2), row: owner === 1 ? 0 : rc.rows - 1 }, gridTop, flipped);
+    const pos = gridCellScreen(rc, { col: flagColOf(rc.cols, owner), row: owner === 1 ? 0 : rc.rows - 1 }, gridTop, flipped);
     ctx.save();
     ctx.translate(Math.round(pos.x + cellSize * 0.43), Math.round(pos.y + 4));
     const scale = Math.min(1.3, Math.max(0.85, cellSize / 95));

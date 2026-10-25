@@ -1,4 +1,4 @@
-// The Open Field variant on phone sizes: the 5×5 board, Stand to, its volley and a charge shove.
+// The Open Field variant on phone sizes: the 4×5 board, Stand to, its volley and a charge shove.
 import { test, expect, openGame, settle, tapMap, tapBoardButton, tapTile, battle, expectUnobstructed, expectBoardTargetClear, expectScreen } from './fixtures';
 import type { Page } from '@playwright/test';
 import { startHorde } from '../../src/horde';
@@ -26,7 +26,7 @@ async function startOpenField(page: Page) {
   await tapBoardButton(page, 'quickFormation');
   await tapBoardButton(page, 'endTurn'); // Ready
   await settle(page, 8000);
-  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.grid.length}x${s.grid[0].length}:${s.openField}`)).toBe('playing:1:5x5:true');
+  expect(await battle(page, s => `${s.phase}:${s.currentPlayer}:${s.grid.length}x${s.grid[0].length}:${s.openField}`)).toBe('playing:1:5x4:true');
 }
 
 /** Replaces the board with a fixed position, by [owner, type, level, col, row, extra fields]. */
@@ -103,10 +103,10 @@ test('open field horde', async ({ page }) => {
   await expect(page.locator('#open-field-intro')).toBeVisible();
   await page.locator('#close-open-field-intro').scrollIntoViewIfNeeded();
   await page.locator('#close-open-field-intro').tap();
-  await expect(page.locator('#horde-open-field-note')).toHaveText('On · 5×5, shoves');
+  await expect(page.locator('#horde-open-field-note')).toHaveText('On · 4×5, shoves');
   await page.locator('#horde-title').scrollIntoViewIfNeeded();
   await expectScreen(page, 'open-field-horde-commander');
-  // A run at its wave 3 camp: both routes show a 5×5 field sketch, and the held line names the Open Field flag.
+  // A run at its wave 3 camp: both routes show a 4×5 field sketch, and the held line names the Open Field flag.
   const run = { ...startHorde(seeded(4), { commander: 'drillmaster', seed: 4, openField: true }), wave: 3 };
   await page.evaluate(save => localStorage.setItem('ib-horde-save', save), JSON.stringify({ version: 1, run, stage: 'route',
     dailyDay: null, boardRun: false, difficulty: 'veteran', report: [], summary: 'Army healed' }));
@@ -118,16 +118,16 @@ test('open field horde', async ({ page }) => {
   await page.locator('[data-horde-mode="free"]').tap();
   await settle(page, 1000);
   await expect(page.locator('#horde-camp')).toHaveAttribute('data-screen', 'route');
-  await expect(page.locator('#horde-cards .route-map').first().locator('i')).toHaveCount(25);
+  await expect(page.locator('#horde-cards .route-map').first().locator('i')).toHaveCount(20);
   await expect(page.locator('#horde-cards').first()).toContainText('Hold C1');
   await expectScreen(page, 'open-field-horde-route');
   for (const control of [page.locator('#horde-cards > button').first(), page.locator('#horde-cards > button').last()]) {
     await control.scrollIntoViewIfNeeded();
     await expectUnobstructed(control);
   }
-  // Marching in fights on the 5×5 board.
+  // Marching in fights on the 4×5 board.
   await page.locator('#horde-cards > button').first().tap();
   await settle(page, 3000);
-  expect(await battle(page, s => `${s.grid.length}x${s.grid[0].length}:${s.openField}`)).toBe('5x5:true');
+  expect(await battle(page, s => `${s.grid.length}x${s.grid[0].length}:${s.openField}`)).toBe('5x4:true');
   await expectScreen(page, 'open-field-horde-battle');
 });

@@ -197,7 +197,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, l
         if (checkWinCondition(moved) === state.currentPlayer) return { state: moved };
         const distance = (pos: Position) => artillery
           ? Math.min(3, ...enemy.map(sq => Math.abs(sq.position.col - pos.col)))
-          : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - flagCol(state));
+          : Math.abs(pos.row - enemyHome) + Math.abs(pos.col - flagCol(state, state.currentPlayer === 1 ? 2 : 1));
         const progress = distance(square.position) - distance(to);
         const enemiesNearby = enemy.filter(sq => Math.abs(sq.position.row - to.row) + Math.abs(sq.position.col - to.col) === 1);
         const support = getSquare(moved, to)!.units.reduce((sum, u) => sum + u.level, 0);
@@ -205,8 +205,8 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, l
         const attackGain = state.actionPoints ? bestAttack(moved) - previousAttack : 0;
         const terrainValue = (pos: Position) => getSquare(state, pos)?.terrain === 'hill' && unit.type === 'artillery' ? 1.8
           : getSquare(state, pos)?.terrain === 'woods' ? (unit.type === 'warriors' ? 1.5 : 0.4) : getSquare(state, pos)?.terrain === 'farmhouse' ? 0.7 : 0;
-        const abandonsFlag = square.position.col === flagCol(state) && square.position.row === getHomeRow(state.currentPlayer, state) &&
-          square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - flagCol(state)) <= 2);
+        const abandonsFlag = square.position.col === flagCol(state, state.currentPlayer) && square.position.row === getHomeRow(state.currentPlayer, state) &&
+          square.units.length === 1 && enemy.some(sq => Math.abs(sq.position.row - square.position.row) + Math.abs(sq.position.col - square.position.col) <= 2);
         const futureGain = artillery ? artilleryPotential(moved, unit.id, to) - previousPotential : 0;
         offer((artillery ? progress * 2 : 0.3 + progress * 1.4) + attackGain * 3 + futureGain * 2.5 + (profile.coordination ? coordinationValue(moved) - previousCoordination : 0) + terrainValue(to) - terrainValue(square.position)
           - Math.max(0, danger - support) * 0.15 - (abandonsFlag ? 5 : 0) - (unit.square ? Math.max(0, squareValue(square.position)) : 0), () => ({ state: moved }));
@@ -236,7 +236,7 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, l
     for (let col = 0; col < boardCols(state); col++) {
       const to = { col, row: getHomeRow(state.currentPlayer, state) };
       if (canDeploy(state, state.currentPlayer, to)) {
-        const guardingFlag = col === flagCol(state) && !getSquare(state, to)!.units.length;
+        const guardingFlag = col === flagCol(state, state.currentPlayer) && !getSquare(state, to)!.units.length;
         offer(guardingFlag ? 5 : 0.5, () => ({ state: deployUnit(state, unit.id, to) }));
       }
     }
