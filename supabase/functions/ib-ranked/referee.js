@@ -63,9 +63,15 @@ var ELITE_FIGURE_HP = 20;
 var ARTILLERY_POWER = {
   1: 12,
   2: 20,
-  3: 6,
+  3: 6
+};
+var OPEN_FIELD_ARTILLERY_POWER = {
+  1: 2,
+  2: 20,
+  3: 12,
   4: 3
 };
+var LONG_GUN_RANGE = 4;
 var BONUS_VALUES = {
   "combined-arms-2": 6,
   "combined-arms-3": 10,
@@ -115,8 +121,8 @@ function calculatePower(bonuses) {
   const raw = BASE_POWER + bonusTotal;
   return Math.max(MIN_POWER, Math.min(MAX_POWER, raw));
 }
-function getArtilleryPower(distance) {
-  return ARTILLERY_POWER[distance] ?? 0;
+function getArtilleryPower(distance, openField = false) {
+  return (openField ? OPEN_FIELD_ARTILLERY_POWER : ARTILLERY_POWER)[distance] ?? 0;
 }
 function defenceOrder(units) {
   const rank = { infantry: 0, warriors: 1, cavalry: 2, artillery: 3 };
@@ -678,15 +684,19 @@ function previewAttack(state, fromSquares, target, unitIds) {
   for (const [key, units] of attackersBySquare) {
     const [col, row] = key.split(",").map(Number);
     const hill = getSquare(state, { col, row })?.terrain === "hill";
-    if (hill && units.some((u) => u.type === "artillery"))
+    if (hill && units.some((u) => u.type === "artillery") && Math.abs(target.row - row) < LONG_GUN_RANGE)
       terrainNotes.push(`Hill at ${String.fromCharCode(65 + col)}${row + 1}: field guns gain +${HILL_GUN_POWER} damage per shot.`);
     for (const unit of units) {
       const distance = Math.abs(target.row - row);
       const modifiers = [];
       let unitPower = power;
-      if (unit.type === "artillery") {
+      const longShot = unit.type === "artillery" && !!state.openField && distance >= LONG_GUN_RANGE;
+      if (longShot) {
+        unitPower = Math.max(MIN_POWER, getArtilleryPower(distance, !!state.openField) - cover);
+        modifiers.push("long range: no bonuses");
+      } else if (unit.type === "artillery") {
         const canister = distance === 1 && !!state.canister?.includes(state.currentPlayer);
-        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance)) + (hill ? HILL_GUN_POWER : 0) - cover));
+        unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, (canister ? CANISTER_POWER : getArtilleryPower(distance, !!state.openField)) + (hill ? HILL_GUN_POWER : 0) - cover));
         if (square)
           unitPower = Math.min(MAX_POWER, unitPower + SQUARE_GUN_POWER);
         if (canister)
@@ -718,7 +728,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
         modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== "artillery")
         modifiers.push("exposed guns +4");
-      const training = troopPowerBonus(unit);
+      const training = longShot ? 0 : troopPowerBonus(unit);
       if (training) {
         unitPower += training;
         modifiers.push(`rank & upgrades +${training}`);
@@ -728,7 +738,7 @@ function previewAttack(state, fromSquares, target, unitIds) {
   }
   if (square && allAttackers.some((u) => u.type === "cavalry"))
     roleNotes.push(`Square formation: cavalry deal ${SQUARE_CAVALRY_COVER} less damage per rider.`);
-  if (square && allAttackers.some((u) => u.type === "artillery"))
+  if (square && pools.some((p) => p.modifiers.includes(`square +${SQUARE_GUN_POWER}`)))
     roleNotes.push(`Square formation: packed ranks take +${SQUARE_GUN_POWER} damage per gun.`);
   if (pools.some((p) => p.modifiers.includes(`canister ${CANISTER_POWER}`)))
     roleNotes.push(`Canister shot: field guns deal ${CANISTER_POWER} damage per figure at range 1.`);
@@ -1485,6 +1495,9 @@ function placeDeployment(state, id, to) {
     return pos.col === to.col && pos.row === to.row ? [...remaining, { ...unit, hasMoved: false, hasAttacked: false, movedSquares: 0 }] : remaining;
   });
 }
+function seesEnemyFormation(state) {
+  return !!state.openField && state.phase === "deployment" && state.currentPlayer === 2 && !!state.deploymentReady?.includes(1);
+}
 function quickDeployment(state) {
   if (!editable(state))
     return state;
@@ -1494,6 +1507,8 @@ function quickDeployment(state) {
   const hill = (col) => getSquare(state, { col, row })?.terrain === "hill";
   const woods = (col) => getSquare(state, { col, row })?.terrain === "woods";
   const cols = boardCols(state);
+  const seen = seesEnemyFormation(state);
+  const enemies = (col, type) => seen ? state.grid.flat().filter((sq) => sq.position.col === col).flatMap((sq) => sq.units).filter((u) => u.owner !== state.currentPlayer && (type ? u.type === type : u.type !== "artillery")).length : 0;
   const columns = cols === 3 ? [[1, 0, 2], [0, 2, 1], [2, 1, 0]] : [[2, 1, 3, 0], [0, 3, 1, 2], [1, 3, 2, 0]];
   for (let rank = 0;rank < 3; rank++)
     for (const [type, queue] of queues.entries()) {
@@ -1502,7 +1517,11 @@ function quickDeployment(state) {
         continue;
       const preferred = columns[type === 3 ? 0 : type].map((col) => state.currentPlayer === 1 ? col : cols - 1 - col);
       if (type === 2)
-        preferred.sort((a, b) => Number(hill(b)) - Number(hill(a)));
+        preferred.sort((a, b) => enemies(b) - enemies(a) || Number(hill(b)) - Number(hill(a)));
+      if (type === 1)
+        preferred.sort((a, b) => enemies(a, "infantry") - enemies(b, "infantry"));
+      if (type === 0)
+        preferred.sort((a, b) => enemies(a, "artillery") - enemies(b, "artillery"));
       if (type === 3)
         preferred.sort((a, b) => Number(woods(b)) - Number(woods(a)));
       for (let offset = 0;offset < cols; offset++) {

@@ -13,7 +13,7 @@ import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, sel
 import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording, replayBattle, stateFingerprint, type BattleReplay } from './commands';
-import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView } from './deployment';
+import { createDeploymentState, placeDeployment, placeDeployments, returnToReserve, quickDeployment, resetDeployment, readyDeployment, canReadyDeployment, deploymentView, deployComputerSecond, seesEnemyFormation } from './deployment';
 import { planComputerStep } from './ai-client';
 import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
@@ -246,8 +246,8 @@ export function computeSquarePreviews(): void {
         : marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
         : 'Place troops on your home row or use Quick formation, then press Ready. Extras can stay in reserve.',
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
-        'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
-      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, 'Private setup']  }, selected || placing ? null : 'brief');
+        'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', state.openField ? seesEnemyFormation(state) ? 'Blue moves first, so you see its placed troops; its reserve stays hidden. Initially deployed troops can act on turn one.' : 'Blue moves first, so Red sees your placed troops before deploying. Initially deployed troops can act on turn one.' : 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
+      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, seesEnemyFormation(state) ? 'Blue revealed' : state.openField ? 'Red will see this' : 'Private setup']  }, selected || placing ? null : 'brief');
     return;
   }
   if (state.phase === 'game-over' && state.winner && openingState) {
@@ -406,7 +406,8 @@ export function startBattle(next: GameState, save = false) {
   setChoosingMap(false); dropTutorial();
   openBattle(next, true);
   if (save) savedMode = solo ? 'solo' : 'local';
-  if (solo) {
+  // On the Open Field the computer deploys after you, seeing your formation (seesEnemyFormation).
+  if (solo && !state.openField) {
     state = readyDeployment(quickDeployment({ ...state, currentPlayer: 2 }));
     state = { ...state, phase: 'deployment' };
   }
@@ -600,6 +601,8 @@ export function handleAction(action: GameAction) {
       if (online) { void sealFormation(); draw(); return; }
       battleSound.cue('ready');
       state = readyDeployment(state);
+      // Recruit ignores your replies, so it does not counter your formation either.
+      if (solo && state.phase === 'deployment-handoff') state = deployComputerSecond(state, (horde && dailyDay ? 'veteran' : opponent) !== 'recruit');
       closeCommands();
       if (solo && state.phase === 'handoff') state = recordedHandoff(state);
       clearSelection(); lastEvent = null;
