@@ -32,13 +32,15 @@ function createGrid(cols = GRID_COLS, rows = GRID_ROWS): readonly GridRow[] {
   return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => createSquare(c, r)));
 }
 
-/** The board's size: 3 columns by 4 rows, or 5 by 5 on the Open Field. */
+/** The board's size: 3 columns by 4 rows, or 4 by 5 on the Open Field. */
 type Board = Pick<GameState, 'grid'>;
 export const boardCols = (state: Board): number => state.grid[0]?.length ?? GRID_COLS;
 export const boardRows = (state: Board): number => state.grid.length || GRID_ROWS;
-/** The standard stands in the middle of each home row. */
-export const flagCol = (state: Board): number => Math.floor(boardCols(state) / 2);
-export const flagSquare = (state: Board, player: Player): Position => ({ col: flagCol(state), row: getHomeRow(player, state) });
+/** The standard stands in the middle of each home row. With an even number of columns Red's sits one to the other side,
+ *  so the flags mirror each other through the board's centre like the Open Field's terrain. */
+export const flagColOf = (cols: number, player: Player): number => player === 1 ? Math.floor(cols / 2) : cols - 1 - Math.floor(cols / 2);
+export const flagCol = (state: Board, player: Player): number => flagColOf(boardCols(state), player);
+export const flagSquare = (state: Board, player: Player): Position => ({ col: flagCol(state, player), row: getHomeRow(player, state) });
 export const inBounds = (state: Board, pos: Position): boolean =>
   pos.col >= 0 && pos.row >= 0 && pos.col < boardCols(state) && pos.row < boardRows(state);
 

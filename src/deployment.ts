@@ -65,8 +65,8 @@ export function quickDeployment(state: GameState): GameState {
   const seen = seesEnemyFormation(state);
   const enemies = (col: number, type?: Unit['type']) => seen ? state.grid.flat().filter(sq => sq.position.col === col)
     .flatMap(sq => sq.units).filter(u => u.owner !== state.currentPlayer && (type ? u.type === type : u.type !== 'artillery')).length : 0;
-  // Musketeers hold the centre, riders the flanks, guns beside the centre. The Open Field's wider rows spread them out.
-  const columns = cols === 3 ? [[1, 0, 2], [0, 2, 1], [2, 1, 0]] : [[2, 1, 3, 0, 4], [0, 4, 1, 3, 2], [1, 3, 2, 0, 4]];
+  // Musketeers hold the flag's column, riders the flanks, guns beside the flag. The Open Field's wider rows spread them out.
+  const columns = cols === 3 ? [[1, 0, 2], [0, 2, 1], [2, 1, 0]] : [[2, 1, 3, 0], [0, 3, 1, 2], [1, 3, 2, 0]];
   for (let rank = 0; rank < 3; rank++) for (const [type, queue] of queues.entries()) {
     const unit = queue[rank];
     if (!unit) continue;
@@ -82,8 +82,10 @@ export function quickDeployment(state: GameState): GameState {
       if (placed !== next) { next = placed; break; }
     }
   }
-  // Fill spare capacity if one troop type makes up most of the army.
-  for (const unit of getReserve(next, next.currentPlayer)) for (const col of columns[0]!) {
+  // Fill spare capacity if one troop type makes up most of the army. Only the Open Field mirrors this order for Red:
+  // classic formations, daily runs included, stay as they always were.
+  const spare = cols === 3 || next.currentPlayer === 1 ? columns[0]! : columns[0]!.map(col => cols - 1 - col);
+  for (const unit of getReserve(next, next.currentPlayer)) for (const col of spare) {
     const placed = placeDeployment(next, unit.id, { col, row: getHomeRow(next.currentPlayer, next) });
     if (placed !== next) { next = placed; break; }
   }

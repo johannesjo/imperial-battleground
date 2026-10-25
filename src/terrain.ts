@@ -47,11 +47,12 @@ export function randomTerrain(options: { symmetric: boolean }, random: () => num
   return map;
 }
 
-/** Open Field: features per half of the 5×5 board, from none to five; two to four are most common. */
+/** Open Field: features per half of the 4×5 board, from none to five; two to four are most common. */
 const OPEN_FIELD_WEIGHTS = [0.5, 1, 3, 3, 2, 0.5];
 
 /** Open Field ground: always rotationally symmetric, so each army faces the same field. Home rows get hills or
- *  woods, the three midfield rows woods and farmhouses; the centre tile, its own mirror image, is sometimes a farmhouse. */
+ *  woods, the three midfield rows woods and farmhouses. On a board with a centre tile, its own mirror image, that tile
+ *  is sometimes a farmhouse. */
 export function openFieldTerrain(random: () => number = Math.random): TerrainMap {
   const rows = OPEN_FIELD_ROWS, cols = OPEN_FIELD_COLS;
   const map: Terrain[][] = Array.from({ length: rows }, () => Array<Terrain>(cols).fill('plain'));
@@ -65,13 +66,13 @@ export function openFieldTerrain(random: () => number = Math.random): TerrainMap
     map[row]![col] = terrain;
     map[rows - 1 - row]![cols - 1 - col] = terrain;
   }
-  if (random() < 0.25) map[Math.floor(rows / 2)]![Math.floor(cols / 2)] = 'farmhouse';
+  if (random() < 0.25 && rows % 2 && cols % 2) map[Math.floor(rows / 2)]![Math.floor(cols / 2)] = 'farmhouse';
   return map;
 }
 
-/** Midfield flank squares wooded on frontier ground, in order of preference: classic 3×4, then the Open Field's 5×5. */
+/** Midfield flank squares wooded on frontier ground, in order of preference: classic 3×4, then the Open Field's 4×5. */
 const FRONTIER_WOODS = [[1, 0], [2, 2], [1, 2], [2, 0]] as const;
-const OPEN_FIELD_FRONTIER_WOODS = [[1, 0], [3, 4], [2, 0], [2, 4], [1, 4], [3, 0]] as const;
+const OPEN_FIELD_FRONTIER_WOODS = [[1, 0], [3, 3], [2, 0], [2, 3], [1, 3], [3, 0]] as const;
 
 /** Frontier ground for the Native War Party: farmhouses give way to forest, and two more midfield
  *  flank squares are wooded (three on the Open Field). Derived from the drawn ground without further random draws, so seeded

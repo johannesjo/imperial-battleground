@@ -72,7 +72,7 @@ export function createRenderContext(canvas: HTMLCanvasElement, deployment = fals
   const availableHeight = h - statusBarHeight * 2 - buttonBarHeight - reserveHeight * 2;
   const availableWidth = w - (mobile ? 8 : 28);
   // Use extra height on tall phones without shrinking troops on shorter screens. A board held back by the screen's
-  // width (the Open Field's five columns on a portrait phone) may stand up to square tiles, so troops get the room.
+  // width (the Open Field's four columns on a portrait phone) may stand up to square tiles, so troops get the room.
   const groundScale = mobile ? Math.max(0.56, Math.min(MAX_PHONE_GROUND_SCALE,
     availableHeight / (rows * Math.max(1, Math.floor(availableWidth / cols))))) : GROUND_SCALE;
 

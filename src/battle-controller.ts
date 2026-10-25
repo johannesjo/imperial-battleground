@@ -254,7 +254,7 @@ export function computeSquarePreviews(): void {
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
-    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s regular orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', `Green means move; orange means attack. Labels A1–${state.openField ? 'E5' : 'C4'} identify tiles in reports.`], tags: [`${ordersText(state)} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s regular orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', `Green means move; orange means attack. Labels A1–${state.openField ? 'D5' : 'C4'} identify tiles in reports.`], tags: [`${ordersText(state)} left`, 'Green: move', 'Orange: attack'] });
   }
 }
 
