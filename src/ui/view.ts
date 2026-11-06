@@ -3,6 +3,7 @@
 // the animation loop.
 import type { RenderContext } from '../renderer';
 import { createRenderContext, render, renderHandoff, renderGameOver, renderScenarioSelect, setAnimTime, pixelRatio } from '../renderer';
+import { syncWeatherAir } from '../render/weather';
 import { victoryReason } from '../battle-summary';
 import { deploymentView } from '../deployment';
 import { boardCols, boardRows } from '../game-state';
@@ -116,6 +117,10 @@ export function draw(syncControls = true) {
   }
   narrateAnimation();
   setAnimTime(performance.now() / 1000);
+  // The weather's air layer shows only over a battlefield, not over the handoff, result or menu screens.
+  const battlefield = state.phase !== 'scenario-select' && state.phase !== 'handoff' && state.phase !== 'deployment-handoff'
+    && !(state.phase === 'game-over' && state.winner && !activeAnimation);
+  syncWeatherAir(rc, battlefield ? state.weather : null);
   if (state.phase === 'scenario-select') {
     if (choosingMap) renderScenarioSelect(rc, SCENARIOS, hoveredScenario);
     return;

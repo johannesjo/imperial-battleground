@@ -44,6 +44,10 @@
     button:focus-visible { outline: 2px solid #eed08b; outline-offset: 2px; }
     #stage { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; }
     canvas { display: block; margin: 0 auto; touch-action: none; }
+    /* Falling rain and drifting fog, animated on their own layer so the board itself is not redrawn for them. */
+    #stage { position: relative; }
+    #weather-air { position: absolute; top: 0; left: 0; pointer-events: none; }
+    #weather-air[hidden] { display: none; }
     #command-panel { display: grid; grid-template-rows: 18px 42px 19px 28px; gap: 3px; height: 132px; flex-shrink: 0; padding: 8px 14px; background: #101a17; border-top: 1px solid #c9b17a45; width: 100%; max-width: 1000px; margin: 0 auto; }
     #battle-note { display: contents; }
     #command-title { color: #f3dab0; font-size: 13px; line-height: 18px; }
@@ -286,6 +290,16 @@
     #horde-cards .hold { color: #a9cdef; }
     #horde-cards .weather { color: #b9d6cf; }
     #horde-cards dd.weather { font-weight: bold; }
+    #horde-cards .weather-icon { display: inline-block; width: 18px; height: 18px; margin: -3px 6px -3px 0; vertical-align: middle; }
+    #horde-cards .weather-icon svg { display: block; width: 100%; height: 100%; }
+    /* Weather over a route's sketch of the field. */
+    .route-map[data-weather] { position: relative; }
+    .route-map[data-weather]::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
+    .route-map[data-weather="fog"]::after { background: linear-gradient(#eef2f0d9, #e6ece980 55%, #e6ece933); }
+    .route-map[data-weather="rain"]::after { background: repeating-linear-gradient(105deg, transparent 0 4px, #dbe7f088 4px 5px), linear-gradient(#1d2a3a66, #2a3a4a40); }
+    .route-map[data-weather="mud"]::after { background: radial-gradient(ellipse 22% 14% at 28% 62%, #3a2612d0 60%, transparent 100%),
+      radial-gradient(ellipse 18% 11% at 72% 30%, #3a2612c0 60%, transparent 100%), radial-gradient(ellipse 16% 10% at 60% 82%, #4c5d6cb0 55%, transparent 100%),
+      linear-gradient(#5a3c1e66, #5a3c1e55); }
     #horde-cards dt.reward, #horde-cards dd.reward { color: #f3d98b; font-weight: bold; }
     #horde-cards dd.marshal { font-weight: bold; }
     #horde-marshal { display: grid; gap: 2px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid #c25a4e80; border-left: 4px solid #d0645a; border-radius: 6px;
@@ -904,7 +918,7 @@
       <button id="open-field" class="variant-toggle" aria-pressed="false" aria-describedby="open-field-note"><span class="toggle-mark" aria-hidden="true"></span>Open Field<span id="open-field-note" class="variant-note">Off · classic 3×4 board</span></button>
     </div>
   </section>
-  <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas></main>
+  <main id="stage"><canvas id="game" aria-label="Tactical battlefield. Use touch or mouse to select regiments and targets."></canvas><canvas id="weather-air" aria-hidden="true" hidden></canvas></main>
   <section id="command-panel" aria-label="Battle command panel">
     <p id="ranked-match-note" hidden><img id="opponent-avatar" alt="" referrerpolicy="no-referrer" decoding="async" hidden><span id="match-note-text">Ranked · Wins and losses affect Elo</span></p>
     <p id="army-overview"></p>

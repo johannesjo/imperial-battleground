@@ -287,9 +287,15 @@ Dawn (Red's first turn has 1 order) was left out: armies rarely meet on turn one
 - `GameState.weather` is set from `HordePlan.weather`. From wave 2 each route draws its own weather from a new
   `hordeRandom(run, 'weather')` stream (`WEATHER_CHANCE` 0.5, the three kinds equally likely), so Daily March players share it
   and the routes' other draws don't shift. The opening battle is always clear.
-- Shown on the route card (a Weather row after the reward), on the army's status bar while it is on turn ("2 ATTACK
-  ORDERS LEFT · FOG"), as a static overlay on the ground (haze, rain streaks, a mud wash), and first in the
-  selection text for the troops it hampers. Forecasts list `rain −6` and say why fogbound guns sit out.
+- Shown on the route card (a Weather row with an icon after the reward, and the weather painted over the field
+  sketch), on the army's status bar while it is on turn ("2 ATTACK ORDERS LEFT · FOG"), on the battlefield, and first
+  in the selection text for the troops it hampers. Forecasts list `rain −6` and say why fogbound guns sit out.
+- On the battlefield (`render/weather.ts`), in two layers. The ground layer is painted once per board into a cached
+  image under the highlights: haze thickening into the distance, puddles for rain, mud patches, puddles and wagon
+  ruts for mud. The air layer is its own transparent canvas (`#weather-air`) over the board: falling rain with
+  splashes (24 fps) and fog banks drifting over the far ranks (12 fps). It repaints only itself, never the board; at
+  6× CPU throttling idle rain costs about 4% of the main thread and fog 1.5%. With reduced motion it is painted once
+  and stands still. It shows only over a battlefield, not the handoff, result or menu screens.
 - The fingerprint, replay snapshots and Horde saves carry it; online starts reject it (`isFairInitialState`).
   Absent, every outcome is unchanged, so RULES_VERSION stays at 9. The referee bundle was rebuilt only because the shared code changed.
 
