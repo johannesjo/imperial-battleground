@@ -193,6 +193,8 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
   rc.ctx.shadowBlur = 0; rc.ctx.shadowOffsetY = 0;
   rc.ctx.clip(); rc.ctx.drawImage(projectedGround, 0, 0, rc.width, rc.height);
   rc.ctx.strokeStyle = '#d0b783b0'; rc.ctx.lineWidth = 3; rc.ctx.stroke(); rc.ctx.restore();
+  // Under the highlights and arrows, so the weather never hides where troops can go.
+  renderWeather(rc, state);
   if (enemyLine) renderEnemyLine(rc, state, enemyLine.control, flipped);
   // Each arrow points the way the move goes, from the selected tile; from a pinned tile that is away from the enemy line.
   const origin = moveFrom && displayCell(rc, moveFrom, flipped);
@@ -432,6 +434,42 @@ export function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean
     ctx.fillStyle = '#d9bd77'; ctx.beginPath(); ctx.moveTo(0.2, -2);
     ctx.lineTo(2.2, 2); ctx.lineTo(0.2, 5); ctx.lineTo(-1.8, 2); ctx.closePath(); ctx.fill();
     ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** The battle's weather laid over the ground, under the highlights and troops: a haze thickening into the distance for fog, grey
+ *  streaks for rain, a brown wash for mud. Static, so it costs one fill per frame on a phone. */
+function renderWeather(rc: RenderContext, state: GameState): void {
+  const weather = state.weather;
+  if (!weather) return;
+  const { ctx } = rc;
+  const corners = [boardToScreen(rc, 0, 0), boardToScreen(rc, rc.cols, 0), boardToScreen(rc, rc.cols, rc.rows), boardToScreen(rc, 0, rc.rows)];
+  const top = corners[0]!.y, bottom = corners[2]!.y;
+  ctx.save();
+  ctx.beginPath();
+  corners.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  ctx.closePath();
+  ctx.clip();
+  const wash = ctx.createLinearGradient(0, top, 0, bottom);
+  if (weather === 'fog') { wash.addColorStop(0, '#dfe6e4a0'); wash.addColorStop(0.55, '#dfe6e450'); wash.addColorStop(1, '#dfe6e426'); }
+  else if (weather === 'rain') { wash.addColorStop(0, '#5d6f8040'); wash.addColorStop(1, '#5d6f8026'); }
+  else { wash.addColorStop(0, '#5a3f2246'); wash.addColorStop(1, '#5a3f2238'); }
+  ctx.fillStyle = wash;
+  ctx.fill();
+  if (weather === 'rain') {
+    // Fixed streaks from a small seeded sequence, so the rain does not flicker between frames.
+    const left = Math.min(...corners.map(p => p.x)), span = Math.max(...corners.map(p => p.x)) - left;
+    const length = rc.cellSize * 0.22;
+    let seed = 7;
+    const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    ctx.strokeStyle = '#d7e3ee38'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < rc.cols * rc.rows * 7; i++) {
+      const x = left + next() * span, y = top + next() * (bottom - top);
+      ctx.moveTo(x, y); ctx.lineTo(x - length * 0.35, y + length);
+    }
+    ctx.stroke();
   }
   ctx.restore();
 }

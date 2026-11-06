@@ -1,5 +1,6 @@
 // Horde runs fought AI against AI, to compare the classic field with the Open Field:
-// `bun scripts/horde-sim.ts [recruit|veteran|marshal|emperor] [runs] [open]`. Blue takes the first route and the first card its reward offers.
+// `bun scripts/horde-sim.ts [recruit|veteran|marshal|emperor] [runs] [open]`. Blue takes the first route and the first card its reward offers;
+// routes bring weather as in play, from their own seeded stream.
 import { computerStep, type AIDifficulty } from '../src/ai';
 import { checkWinCondition, confirmHandoff, endTurn } from '../src/actions';
 import { applyHordeCard, breakCamp, chooseHordeCards, hordeReward, chooseHordeRoute, chooseHordeRoutes, completeHordeWave, createHordeBattle, HORDE_COMMANDERS, HORDE_FINAL_WAVE, startHorde, type HordeCommanderId } from '../src/horde';
@@ -26,7 +27,7 @@ function fight(start: GameState, random: () => number): GameState {
 for (const commander of Object.keys(HORDE_COMMANDERS) as HordeCommanderId[]) {
   let waves = 0, wins = 0, battles = 0, turns = 0, ms = 0;
   for (let r = 0; r < runs; r++) {
-    const random = seeded(r * 7919 + 13);
+    const random = seeded(r * 7919 + 13), skies = seeded(r * 31 + 7);
     let run = startHorde(random, { commander, openField });
     for (;;) {
       const t = Date.now();
@@ -38,7 +39,7 @@ for (const commander of Object.keys(HORDE_COMMANDERS) as HordeCommanderId[]) {
       run = completeHordeWave(run, final);
       const card = hordeReward(run.plan) === 'camp' ? undefined : chooseHordeCards(run, random)[0];
       run = card ? applyHordeCard(run, card.id) : breakCamp(run);
-      run = chooseHordeRoute(run, chooseHordeRoutes(run, random, random)[0]!);
+      run = chooseHordeRoute(run, chooseHordeRoutes(run, random, random, skies)[0]!);
     }
   }
   console.log(`${commander.padEnd(12)} ${openField ? 'open' : 'classic'} · waves cleared ${(waves / runs).toFixed(1)} · runs won ${wins}/${runs} · avg turns ${(turns / battles).toFixed(1)} · ${(ms / battles).toFixed(0)}ms/battle`);

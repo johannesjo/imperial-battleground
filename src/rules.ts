@@ -1,6 +1,6 @@
 // src/rules.ts
 import type { GameState, Position, Unit, Player } from './types';
-import { MAX_UNITS_PER_SQUARE } from './types';
+import { FOG_GUN_RANGE, MAX_UNITS_PER_SQUARE } from './types';
 import { boardRows, getSquare, getHomeRow, inBounds } from './game-state';
 import { isNative } from './combat';
 
@@ -65,6 +65,8 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
       const step1: Position = { col: from.col + dir.col, row: from.row + dir.row };
       if (!inBounds(state, step1) || !allowed(step1)) continue;
       if (canFitInSquare(state, step1, unit)) moves.push(step1);
+      // Mud bogs them down to a single tile.
+      if (state.weather === 'mud') continue;
       // They may pass through friendly tiles, even full ones, but stop when entering enemy control.
       if (hasEnemyUnits(state, step1, unit.owner) || !canEnterTerrain(state, step1, unit) || isEngaged(state, step1, unit.owner)) continue;
       for (const dir2 of ORTHOGONAL) {
@@ -82,7 +84,7 @@ export function getValidMoves(state: GameState, unit: Unit, from: Position): Pos
   return moves;
 }
 
-/** Cavalry and Native warriors move two squares, and may still attack after moving one. */
+/** Cavalry and Native warriors move two squares (one in mud), and may still attack after moving one. */
 export const isFast = (unit: Unit) => unit.type === 'cavalry' || unit.type === 'warriors';
 
 /** Returns positions where all units can move together: squares every unit could reach on its own.
@@ -134,10 +136,13 @@ function hasEnemyUnits(state: GameState, pos: Position, attackerOwner: Player): 
 /** Field guns reach four tiles along their column: the whole board, classic or Open Field, so no home row is out of reach. */
 export const ARTILLERY_RANGE = 4;
 
+/** How far guns reach in this battle: only the next tile in fog. */
+export const gunRange = (state: GameState) => state.weather === 'fog' ? FOG_GUN_RANGE : ARTILLERY_RANGE;
+
 /** Whether one unit at `from` can attack `target`: getValidAttacks for that unit alone, without listing every target. */
 export function canAttack(state: GameState, unit: Unit, from: Position, target: Position): boolean {
   if (!canUnitAttack(unit) || !inBounds(state, target) || !hasEnemyUnits(state, target, unit.owner)) return false;
-  return unit.type === 'artillery' ? target.col === from.col && target.row !== from.row && Math.abs(target.row - from.row) <= ARTILLERY_RANGE
+  return unit.type === 'artillery' ? target.col === from.col && target.row !== from.row && Math.abs(target.row - from.row) <= gunRange(state)
     : Math.abs(target.col - from.col) + Math.abs(target.row - from.row) === 1;
 }
 
@@ -170,7 +175,7 @@ export function getValidAttacks(state: GameState, from: Position, unitId?: strin
 
   if (hasArtillery) {
     for (let r = 0; r < boardRows(state); r++) {
-      if (r === from.row || Math.abs(r - from.row) > ARTILLERY_RANGE) continue;
+      if (r === from.row || Math.abs(r - from.row) > gunRange(state)) continue;
       const target: Position = { col: from.col, row: r };
       if (hasEnemyUnits(state, target, owner) && !targets.some(t => t.col === target.col && t.row === target.row)) {
         targets.push(target);

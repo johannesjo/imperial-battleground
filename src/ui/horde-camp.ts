@@ -9,6 +9,7 @@ import type { AIDifficulty } from '../ai';
 import { saveSettings } from '../settings';
 import { statTiles, tallyBattle, type HordeStats } from '../horde-stats';
 import type { TerrainMap } from '../terrain';
+import { WEATHER_TEXT } from '../types';
 import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from '../daily';
 import { battleReport, battleHighlights } from '../battle-summary';
 import { enemyArt, upgradeArt } from '../card-art';
@@ -430,6 +431,8 @@ function showHordeRoutes() {
     // What differs between the routes comes first, so they compare without scrolling back on a phone.
     // Each row states its numbers outright; the orange edge alone marks the forced march.
     if (plan.reward) fact('Reward', hordeRewardText(run, plan), `reward ${plan.reward}`);
+    // Weather hampers one arm, so it is weighed against the army: it comes right after the reward.
+    if (plan.weather) fact('Weather', `${WEATHER_TEXT[plan.weather].name}: ${WEATHER_TEXT[plan.weather].rule}`, 'weather');
     const enemies = hordeEnemyRegiments(run, plan), extra = forcedMarchRegiments(run.wave);
     fact('Enemy', isFinalWave(run) ? `${enemies} regiments, all Veterans`
       : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);

@@ -5,11 +5,11 @@
 import type { AttackResult, GameState, Player, Position, SquarePreview } from './types';
 import { boardCols, createInitialState, flagSquare, reserveUnitIds, getSquare, getReserve, getHomeRow, ordersLeft, ordersText, sortedReserve } from './game-state';
 import { getValidMoves, getValidAttacks, canDeploy } from './rules';
-import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, overwatchVolley, squareFormers, standTo, standToRegiments } from './actions';
+import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn, confirmHandoff, checkWinCondition, formSquare, overwatchVolley, squareFormers, standTo, standToPower, standToRegiments } from './actions';
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, RETURN_IMPACT, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
-import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent } from './feedback';
+import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent, weatherNote } from './feedback';
 import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording, replayBattle, stateFingerprint, type BattleReplay } from './commands';
@@ -19,7 +19,7 @@ import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
 import { screenToScenario } from './renderer';
 import type { GameAction } from './input';
-import { OVERWATCH_POWER, SCENARIOS } from './types';
+import { SCENARIOS, WEATHER_TEXT } from './types';
 import { hordeMarshal } from './horde';
 import { openFieldTerrain, randomTerrain, withTerrain } from './terrain';
 import { passEnemyTurn } from './tutorial';
@@ -239,15 +239,15 @@ export function computeSquarePreviews(): void {
       .filter(pos => getSquare(state, pos)!.units.length < 3 && !getSquare(state, pos)!.units.some(u => u.id === selected.unit.id)) : [];
     for (const pos of validMoves) squarePreviews.set(`${pos.col},${pos.row}`, { type: 'move', apCost: 0 });
     const deployed = regimentEntries().filter(e => !e.reserve).length;
-    const placing = deployMode && selectedUnitIds.length > 1, marshal = horde && hordeMarshal(horde);
+    const placing = deployMode && selectedUnitIds.length > 1, marshal = horde && hordeMarshal(horde), weather = weatherNote(state);
     setFeedback({ title: placing ? `Place ${selectedUnitIds.length} regiments` : selected ? `Place ${unitName(selected.unit)} · ${selected.unit.level} figures` : `${armyName(state.currentPlayer)} · deployment`,
       summary: placing ? 'Tap a highlighted home tile to place them together; any that do not fit stay in reserve. Tap more reserve troops to add them.'
         : selected ? `Tap a highlighted home tile to place this regiment.${deployMode ? ' Tap more reserve troops to place several at once.' : ''} Rearrange freely before Ready.`
-        : marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
-        : 'Place troops on your home row or use Quick formation, then press Ready. Extras can stay in reserve.',
+        : (weather ? `${weather} ` : '') + (marshal ? `${marshal.name} leads the enemy. ${marshal.description} Place troops on your home row, or use Quick formation, then press Ready.`
+        : 'Place troops on your home row or use Quick formation, then press Ready. Extras can stay in reserve.'),
       reasons: ['Place at least one regiment; each home tile holds three. Setup costs no attack orders.', 'Select a placed regiment to reposition it, or use To reserve to hold it back.',
         'Quick formation replaces your current setup with a balanced formation. Reset returns your troops to reserve.', state.openField ? seesEnemyFormation(state) ? 'Blue moves first, so you see its placed troops; its reserve stays hidden. Initially deployed troops can act on turn one.' : 'Blue moves first, so Red sees your placed troops before deploying. Initially deployed troops can act on turn one.' : 'Both formations stay hidden until both armies are ready. Initially deployed troops can act on turn one.', 'Later reinforcements still wait until their next turn to act.'],
-      tags: [...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, seesEnemyFormation(state) ? 'Blue revealed' : state.openField ? 'Red will see this' : 'Private setup']  }, selected || placing ? null : 'brief');
+      tags: [...state.weather ? [WEATHER_TEXT[state.weather].name] : [], ...marshal ? [`Marshal: ${marshal.name}`] : [], `${deployed} deployed`, `${getReserve(state, state.currentPlayer).length} in reserve`, seesEnemyFormation(state) ? 'Blue revealed' : state.openField ? 'Red will see this' : 'Private setup']  }, selected || placing ? null : 'brief');
     return;
   }
   if (state.phase === 'game-over' && state.winner && openingState) {
@@ -296,7 +296,7 @@ export function computeSquarePreviews(): void {
   } else if (lastEvent) {
     setFeedback(lastEvent, 'brief');
   } else {
-    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `Moving is free. ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s regular orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', `Green means move; orange means attack. Labels A1–${state.openField ? 'D5' : 'C4'} identify tiles in reports.`], tags: [`${ordersText(state)} left`, 'Green: move', 'Orange: attack'] });
+    setFeedback({ title: `${armyName(state.currentPlayer)} · your turn`, summary: `${weatherNote(state) ?? 'Moving is free.'} ${ordersText(state)} this turn. ${state.holdTurns ? 'Protect your flag.' : 'Capture the enemy flag.'}`, reasons: [...state.reserveOrders?.[state.currentPlayer] ? ['Reserve orders last the whole battle: they are used once this turn\'s regular orders run out, so end the turn early to save them.'] : [], 'Select a regiment to see what it can still do this turn and where it can go.', 'Tap an enemy to assemble an assault, then use Why / details for the full damage breakdown.', `Green means move; orange means attack. Labels A1–${state.openField ? 'D5' : 'C4'} identify tiles in reports.`], tags: [`${ordersText(state)} left`, ...state.weather ? [WEATHER_TEXT[state.weather].name] : [], 'Green: move', 'Orange: attack'] });
   }
 }
 
@@ -369,7 +369,7 @@ function standToTip(selection: Feedback): Feedback | null {
   }
   const enemy = state.currentPlayer === 1 ? 'Red' : 'Blue';
   return { title: 'Stand to · 1 attack order',
-    summary: `An ambush: these musketeers skip this turn. In ${enemy}'s turn they fire first at any enemy that steps next to them (${OVERWATCH_POWER} per figure), then sit out your next turn.`,
+    summary: `An ambush: these musketeers skip this turn. In ${enemy}'s turn they fire first at any enemy that steps next to them (${standToPower(state)} per figure), then sit out your next turn.`,
     reasons: ['Stand to uses the musketeers\' activation and 1 attack order. Each regiment fires once, together with any others standing to beside the same tile.',
       'Dashed tiles show where they fire. Arrivals that lose two figures are driven back and stay shaken through their next turn.',
       'Having fired early, the musketeers sit out your next turn. If nobody comes, the alert ends when your next turn begins.', selection.summary, ...selection.reasons],
@@ -698,7 +698,7 @@ export function handleAction(action: GameAction) {
         computeSquarePreviews();
         if (!assaultCandidates.length) {
           const enemyUnits = getSquare(state, pos)?.units ?? [];
-          const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${unitName(u)} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos) ?? 'Ready'}`));
+          const reasons = state.grid.flat().flatMap(sq => sq.units.filter(u => u.owner === state.currentPlayer).map(u => `${unitName(u)} at ${coordinate(sq.position)}: ${attackRestriction(u, sq.position, pos, state) ?? 'Ready'}`));
           feedbackOverride = { title: `No attackers in range · ${enemyUnits.length} enemy regiment${enemyUnits.length === 1 ? '' : 's'}`, summary: 'No ready regiment can reach this target. See details for each regiment’s restriction.', reasons, tags: [] };
         }
         break;

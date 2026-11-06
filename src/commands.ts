@@ -2,7 +2,7 @@ import { attackSquare, checkWinCondition, confirmHandoff, deployUnit, endTurn, f
 import { boardCols, boardRows, getHomeRow, getReserve, getSquare } from './game-state';
 import { getValidGroupMoves, getValidMoves } from './rules';
 import type { AttackResult, GameState, Player, Position, Unit } from './types';
-import { DEFAULT_AP, GRID_COLS, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION } from './types';
+import { DEFAULT_AP, GRID_COLS, GRID_ROWS, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, MAX_RESERVE_ORDERS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION, WEATHERS } from './types';
 import { figureHp } from './combat';
 
 export type BattleCommand =
@@ -70,7 +70,7 @@ export function stateFingerprint(state: GameState): string {
   const reserve = state.reserveOrders ? [['reserve', state.reserveOrders[1] ?? 0, state.reserveOrders[2] ?? 0]] : [];
   const data = JSON.stringify([state.currentPlayer, state.turnNumber, state.phase, state.actionPoints, state.maxActionPoints, state.winner, ...extra,
     ...opening, ...canister, ...reserve, ...(state.holdTurns !== undefined ? [['hold', state.holdTurns]] : []),
-    ...(state.openField ? ['open-field'] : []),
+    ...(state.openField ? ['open-field'] : []), ...(state.weather ? [['weather', state.weather]] : []),
     state.grid.map(row => row.map(sq => [sq.position.col, sq.position.row, sq.terrain ?? 'plain', sq.units.map(unit)])),
     state.p1Reserve.map(unit), state.p2Reserve.map(unit)]);
   let hash = 2166136261;
@@ -146,6 +146,7 @@ function validSnapshot(value: unknown): value is GameState {
   if (!object(value) || (value.currentPlayer !== 1 && value.currentPlayer !== 2) || !integer(value.turnNumber, 1, 100000)
       || (value.holdTurns !== undefined && !integer(value.holdTurns, 1, 100))
       || (value.openField !== undefined && value.openField !== true)
+      || (value.weather !== undefined && !(WEATHERS as readonly unknown[]).includes(value.weather))
       // Command Cards were removed: a saved battle that dealt them can no longer be replayed.
       || value.cards !== undefined
       || !validOrders(value) || value.phase !== 'playing' || value.winner !== null

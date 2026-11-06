@@ -1,8 +1,8 @@
-import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, overwatchVolley, previewAttack, endTurn, confirmHandoff, squareFormers, standTo, standToRegiments } from './actions';
+import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, overwatchVolley, previewAttack, endTurn, confirmHandoff, squareFormers, standTo, standToPower, standToRegiments } from './actions';
 import { remainingHealth } from './combat';
 import { boardCols, flagCol, getHomeRow, getReserve, getSquare } from './game-state';
 import { canAttack, canDeploy, getValidMoves, isFast } from './rules';
-import { FIGURE_HP, OVERWATCH_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
+import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import type { AttackResult, GameState, GridRow, Position } from './types';
 
 /** Searches revisit the same positions, so their costliest measures are kept per state. */
@@ -225,10 +225,10 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, l
     const ready = standToRegiments(state, square.position);
     if (!ready.length) continue;
     const gap = (sq: (typeof enemy)[number]) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
-    const approach = enemy.filter(sq => gap(sq) > 1 && sq.units.some(u => u.type !== 'artillery' && gap(sq) <= (isFast(u) ? 3 : 2)))
+    const approach = enemy.filter(sq => gap(sq) > 1 && sq.units.some(u => u.type !== 'artillery' && gap(sq) <= (isFast(u) && state.weather !== 'mud' ? 3 : 2)))
       .flatMap(sq => sq.units).filter(u => u.type !== 'artillery').length;
     if (!approach || enemy.some(sq => gap(sq) === 1)) continue;
-    const volley = ready.reduce((n, u) => n + u.level, 0) * OVERWATCH_POWER / FIGURE_HP;
+    const volley = ready.reduce((n, u) => n + u.level, 0) * standToPower(state) / FIGURE_HP;
     offer(volley * Math.min(1, approach / 3) * STAND_TO_WEIGHT - 1, () => ({ state: standTo(state, square.position) }));
   }
   const reserve = getReserve(state, state.currentPlayer);

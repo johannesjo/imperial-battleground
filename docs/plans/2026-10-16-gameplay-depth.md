@@ -271,6 +271,44 @@ is a decision too:
 - **Open question:** should camps and events count as waves for Glory and the Daily leaderboard? My
   suggestion: no. Only battles count; the map just gives you more columns than battles.
 
+## Done: Weather in Horde (no rules bump)
+
+Backlog idea 2 (battle conditions), tried in Horde first, so classic, online and ranked battles stay as they are. Feedback
+on Horde was that its route choice is obvious; weather makes it depend on your army, because each kind hampers one arm,
+for both sides:
+
+- **Fog:** field guns fire only at the next tile (`FOG_GUN_RANGE`, via `gunRange` in rules.ts).
+- **Rain:** musketeers deal `RAIN_MUSKET_PENALTY` (6) less per figure when they attack, fire back or stand to (`wetPowder`, `standToPower`).
+- **Mud:** cavalry and warriors move one tile (`getValidMoves`); they can still charge after it.
+
+Dawn (Red's first turn has 1 order) was left out: armies rarely meet on turn one, and a one-sided edge fails the
+"right whatever your army looks like" test.
+
+- `GameState.weather` is set from `HordePlan.weather`. From wave 2 each route draws its own weather from a new
+  `hordeRandom(run, 'weather')` stream (`WEATHER_CHANCE` 0.5, the three kinds equally likely), so Daily March players share it
+  and the routes' other draws don't shift. The opening battle is always clear.
+- Shown on the route card (a Weather row after the reward), on the army's status bar while it is on turn ("2 ATTACK
+  ORDERS LEFT · FOG"), as a static overlay on the ground (haze, rain streaks, a mud wash), and first in the
+  selection text for the troops it hampers. Forecasts list `rain −6` and say why fogbound guns sit out.
+- The fingerprint, replay snapshots and Horde saves carry it; online starts reject it (`isFairInitialState`).
+  Absent, every outcome is unchanged, so RULES_VERSION stays at 9. The referee bundle was rebuilt only because the shared code changed.
+
+AI vs AI, Veteran, 40 battles per scenario on the classic board (`bun scripts/ai-sim.ts veteran 40 [fog|rain|mud]`), Blue–Red
+(draws), average turns:
+
+| Scenario | Clear | Fog | Rain | Mud |
+|---|---|---|---|---|
+| Border Clash | 34–6, 3.1 | 12–28, 3.4 | 33–7, 3.2 | 20–20, 6.3 |
+| Battle Lines | 32–8, 4.6 | 20–19 (1), 6.9 | 25–15, 4.9 | 23–17, 4.6 |
+| Grand Assault | 7–33, 5.3 | 14–24 (2), 10.0 | 8–32, 5.5 | 7–33, 5.1 |
+
+Fog moves the most: without long gun fire, Stand to rises from 0.2 to 2–3 orders a game in the bigger scenarios, and
+battles run longer. Horde, Veteran, 8 runs per commander (`bun scripts/horde-sim.ts veteran 8`, which always takes
+the first route): 1.8 waves cleared on average before, 1.6 with weather, the Master Gunner losing most (2.3 → 1.6).
+
+Next, if it plays well: weather in Solo battles (a toggle like the Open Field), weather shown in the Daily March
+board's header, and maybe a fourth kind that hampers no arm but changes tempo (e.g. a short day with a turn limit).
+
 ## Maybe: Dynamic terrain
 
 Unsure how well this works on 12 tiles, where one changed tile changes a lot. Prototype it as a
@@ -291,9 +329,7 @@ Roughly in order of expected payoff:
 
 1. **Scoring objectives:** hills and farmhouses score 1 per turn held, with a turn limit; the flag
    still wins outright. Gives every turn a hold-or-extend choice.
-2. **Battle conditions:** one per battle from the seed: Fog (guns reach range 1 only), Rain
-   (musket fire −6, charges +6), Mud (fast units move 1), Dawn (Red's first turn has 1 order). Cheap to
-   build, and it shakes up solved openings; start with the Daily March.
+2. **Battle conditions:** done in Horde as weather (see above); Solo battles next.
 3. **Army draft:** pick regiments in turns from a shared pool, or make sealed point bids (the
    commit–reveal code in `online-core.ts` already exists).
 4. **The General:** +1 order while alive, adjacent regiments never fall back; killing him wins.

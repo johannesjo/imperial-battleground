@@ -78,7 +78,26 @@ export interface GameState {
   /** Open Field variant (Solo and Pass & Play only): a wider board (see OPEN_FIELD_COLS), shoves and long guns.
    *  Absent in ordinary, online and ranked battles. */
   readonly openField?: true;
+  /** The battle's weather (Horde only, drawn per route): see Weather. Absent in ordinary, online and ranked battles. */
+  readonly weather?: Weather;
 }
+
+/** Battle conditions. Each hampers one arm, so whether a route's weather helps depends on the armies:
+ *  fog blinds guns, rain soaks musket powder, mud slows cavalry and warriors. */
+export type Weather = 'fog' | 'rain' | 'mud';
+export const WEATHERS: readonly Weather[] = ['fog', 'rain', 'mud'];
+/** Fog: field guns fire only at the next tile in their column. */
+export const FOG_GUN_RANGE = 1;
+/** Rain: musketeers' damage per figure is lowered by this, whether they attack, fire back or stand to. */
+export const RAIN_MUSKET_PENALTY = 6;
+/** The troops each weather hampers. */
+export const WEATHER_HAMPERS: Record<Weather, readonly UnitType[]> = { fog: ['artillery'], rain: ['infantry'], mud: ['cavalry', 'warriors'] };
+/** A short name and the rule in a few words, for route cards, the status bar and battle notes. */
+export const WEATHER_TEXT: Record<Weather, { name: string; rule: string }> = {
+  fog: { name: 'Fog', rule: `guns fire only ${FOG_GUN_RANGE} tile` },
+  rain: { name: 'Rain', rule: `musketeers −${RAIN_MUSKET_PENALTY} damage` },
+  mud: { name: 'Mud', rule: 'cavalry & warriors move 1 tile' },
+};
 
 export type GamePhase = 'deployment' | 'deployment-handoff' | 'scenario-select' | 'playing' | 'handoff' | 'game-over' | 'retreat-confirm';
 

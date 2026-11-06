@@ -1,6 +1,6 @@
 // src/actions.ts
 import type { AttackResult, BonusType, GameState, GridRow, Player, Position, Unit } from './types';
-import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, OVERWATCH_POWER, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, LONG_GUN_RANGE } from './types';
+import { AMBUSH_POWER, ARTILLERY_VULNERABILITY_POWER, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, HILL_GUN_POWER, DEFAULT_AP, OPENING_TURNS, MIN_POWER, MAX_POWER, FIGURE_HP, OVERWATCH_POWER, TERRAIN_COVER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, LONG_GUN_RANGE, RAIN_MUSKET_PENALTY } from './types';
 import { calculateBonuses, calculatePower, getArtilleryPower, distributeDamage, defenceOrder, isElite, figureHp, isBrave, returnFireShooter } from './combat';
 import { flagSquare, getSquare, getHomeRow, getReserve, reserveLeft } from './game-state';
 import { canAttack, getValidMoves, getValidGroupMoves, canDeploy, canEnterTerrain, canFitInSquare, isFast } from './rules';
@@ -150,6 +150,12 @@ export function keepVolley(from: GameState, to: GameState): GameState {
   return to;
 }
 
+/** Rain soaks the powder: musketeers deal less, whether they attack, fire back or stand to. */
+export const wetPowder = (state: GameState, unit: Unit) => state.weather === 'rain' && unit.type === 'infantry' ? RAIN_MUSKET_PENALTY : 0;
+
+/** Damage per figure of a Stand to volley before cover and rank: less in rain. */
+export const standToPower = (state: GameState) => OVERWATCH_POWER - (state.weather === 'rain' ? RAIN_MUSKET_PENALTY : 0);
+
 const ORTHOGONAL = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }] as const;
 
 /** Regiments `ids` have just arrived at `at`. Enemy musketeers standing to on the tiles beside it fire
@@ -164,7 +170,7 @@ function overwatch(state: GameState, ids: readonly string[], at: Position): Game
   const arrivals = getSquare(state, at)?.units.filter(u => ids.includes(u.id)) ?? [];
   if (!shooters.length || !arrivals.length) return state;
   const cover = TERRAIN_COVER[getSquare(state, at)?.terrain ?? 'plain'] ?? 0;
-  const points = shooters.reduce((sum, { unit }) => sum + unit.level * Math.max(MIN_POWER, OVERWATCH_POWER + troopPowerBonus(unit) - cover), 0);
+  const points = shooters.reduce((sum, { unit }) => sum + unit.level * Math.max(MIN_POWER, OVERWATCH_POWER + troopPowerBonus(unit) - wetPowder(state, unit) - cover), 0);
   const unitDamage = distributeDamage(points, arrivals);
   const shooterIds = shooters.map(s => s.unit.id);
   const squares = shooters.map(s => s.from).filter((p, i, all) => all.findIndex(q => same(p, q)) === i);
@@ -184,7 +190,7 @@ function overwatch(state: GameState, ids: readonly string[], at: Position): Game
   next = shaken.length ? { ...broken.state, grid: mapGrid(broken.state, sq => sq.units.some(u => shaken.includes(u.id))
     ? { ...sq, units: sq.units.map(u => shaken.includes(u.id) ? { ...u, shakenNext: true } : u) } : sq) } : broken.state;
   const attack: AttackResult = { attackerIds: shooterIds, attackerSquares: squares, targetSquare: at,
-    totalShots: shooters.reduce((n, s) => n + s.unit.level, 0), power: Math.max(MIN_POWER, OVERWATCH_POWER - cover),
+    totalShots: shooters.reduce((n, s) => n + s.unit.level, 0), power: Math.max(MIN_POWER, standToPower(state) - cover),
     damagePoints: broken.unitDamage.reduce((sum, d) => sum + d.healthDamage, 0), bonuses: [], unitDamage: broken.unitDamage,
     retreats: broken.retreats, retreatMoves: broken.retreatMoves, cornered: broken.cornered, advanceIds: [],
     hasMelee: true, hasArtillery: false, overwatch: true };
@@ -441,6 +447,11 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, unitPower + (ambush ? AMBUSH_POWER : -OPEN_GROUND_PENALTY)));
         modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
+      const wet = wetPowder(state, unit);
+      if (wet) {
+        unitPower = Math.max(MIN_POWER, unitPower - wet);
+        modifiers.push(`rain −${wet}`);
+      }
       if (cover) modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== 'artillery') modifiers.push('exposed guns +4');
       const training = longShot ? 0 : troopPowerBonus(unit);
@@ -457,6 +468,7 @@ export function previewAttack(state: GameState, fromSquares: Position[], target:
   if (pools.some(p => p.modifiers.includes('woods prevent charge bonus'))) roleNotes.push('Woods at either end prevent the cavalry charge bonus.');
   if (pools.some(p => p.modifiers.includes('farmhouse prevents charge bonus'))) roleNotes.push('Cavalry cannot charge into a farmhouse.');
   if (pools.some(p => p.modifiers.includes(`ambush +${AMBUSH_POWER}`))) roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
+  if (pools.some(p => p.modifiers.includes(`rain −${RAIN_MUSKET_PENALTY}`))) roleNotes.push(`Rain: wet powder, musketeers deal ${RAIN_MUSKET_PENALTY} less damage per figure.`);
   if (pools.some(p => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`))) roleNotes.push(`Open ground: warriors attacking from outside woods deal ${OPEN_GROUND_PENALTY} less damage per figure.`);
   const bombardment = pools.filter(p => p.type === 'artillery').reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
   const holds = (u: Unit) => isElite(u) || (targetTerrain === 'farmhouse' && u.type === 'infantry');
@@ -586,7 +598,7 @@ function returnFire(state: GameState, target: Position, attackerIds: string[], a
       || (figures(exposed(p)) === figures(exposed(best)) && (p.row - best.row || p.col - best.col) < 0) ? p : best, null);
   if (!from) return null;
   const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? 'plain'] ?? 0;
-  const points = shooter.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(shooter) - cover);
+  const points = shooter.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(shooter) - wetPowder(state, shooter) - cover);
   return { from, damage: distributeDamage(points, exposed(from)) };
 }
 const figures = (units: Unit[]) => units.reduce((n, u) => n + u.level, 0);
