@@ -78,7 +78,18 @@ export interface GameState {
   /** Open Field variant (Solo and Pass & Play only): a wider board (see OPEN_FIELD_COLS), shoves and long guns.
    *  Absent in ordinary, online and ranked battles. */
   readonly openField?: true;
+  /** The battle's weather (Horde only, drawn per route): see Weather. Absent in ordinary, online and ranked battles. */
+  readonly weather?: Weather;
 }
+
+/** Battle conditions. Each hampers one arm, so whether a route's weather helps depends on the armies:
+ *  fog blinds guns, rain soaks musket powder, mud slows cavalry and warriors. */
+export type Weather = 'fog' | 'rain' | 'mud';
+export const WEATHERS: readonly Weather[] = ['fog', 'rain', 'mud'];
+/** Fog: field guns fire only at the next tile in their column. */
+export const FOG_GUN_RANGE = 1;
+/** Rain: musketeers' damage per figure is lowered by this, whether they attack, fire back or stand to. */
+export const RAIN_MUSKET_PENALTY = 6;
 
 export type GamePhase = 'deployment' | 'deployment-handoff' | 'scenario-select' | 'playing' | 'handoff' | 'game-over' | 'retreat-confirm';
 

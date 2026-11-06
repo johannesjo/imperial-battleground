@@ -2,6 +2,7 @@
 // The HUD around and over the board: status bars, the order buttons, and the forecast labels drawn on tiles.
 import type { GameState, Player, SquarePreview } from '../types';
 import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
+import { WEATHER_TEXT } from '../feedback';
 import { GROUND_SCALE } from '../battlefield-view';
 import { canReadyDeployment } from '../deployment';
 import { LOSING_TRADE, losingTrade } from '../forecast';
@@ -13,7 +14,8 @@ import { barSpan, battleButtons } from './layout';
 // --- Status Bar ---
 
 /** On turn: "2 ATTACK ORDERS LEFT", or "1 + 2 RESERVE ORDERS" while reserve orders are left.
- *  Waiting: "TURN 3", plus the reserve the army still holds, which its opponent plans around. */
+ *  Waiting: "TURN 3", plus the reserve the army still holds, which its opponent plans around.
+ *  The army on turn also names the weather ("· FOG"): its bar stays in view while a regiment is selected on a phone. */
 function ordersStatus(state: GameState, player: Player): string {
   const s = (n: number) => n === 1 ? '' : 'S';
   if (player !== state.currentPlayer) {
@@ -21,7 +23,8 @@ function ordersStatus(state: GameState, player: Player): string {
     return `TURN ${state.turnNumber}${held ? ` · ${held} RESERVE ORDER${s(held)}` : ''}`;
   }
   const { regular, reserve } = ordersLeft(state);
-  return reserve ? `${regular} + ${reserve} RESERVE ORDER${s(reserve)}` : `${regular} ATTACK ORDER${s(regular)} LEFT`;
+  const weather = state.weather ? ` · ${WEATHER_TEXT[state.weather].name.toUpperCase()}` : '';
+  return (reserve ? `${regular} + ${reserve} RESERVE ORDER${s(reserve)}` : `${regular} ATTACK ORDER${s(regular)} LEFT`) + weather;
 }
 
 /** An online opponent's name, and picture once it has loaded, shown on their army's status bar in place of "RED ARMY". */

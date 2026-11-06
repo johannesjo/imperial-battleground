@@ -1,7 +1,7 @@
 import { drawRegiment, type RegimentFlair } from './art';
 import { roundRect } from './theme';
 import { CARD_POWER, HORDE_ARMIES, HORDE_COMMANDERS, type HordeArmyId, type HordeCommanderId } from './horde';
-import { CANISTER_POWER, type Player, type UnitType } from './types';
+import { CANISTER_POWER, type Player, type UnitType, type Weather } from './types';
 
 export interface CardPicture {
   readonly regiments: ReadonlyArray<{ type: UnitType; strength?: number; flair?: RegimentFlair }>;
@@ -93,4 +93,19 @@ export function enemyArt(army: HordeArmyId): HTMLCanvasElement {
   const pattern = HORDE_ARMIES[army].pattern;
   const native = HORDE_ARMIES[army].braves;
   return paint({ owner: 2, regiments: pattern.slice(0, 3).map(type => ({ type, ...native && type === 'cavalry' ? { flair: 'native' as const } : {} })) });
+}
+
+/** Small line icons for the weather, drawn in the text's colour: drifting mist, a rain cloud, a puddle in churned mud. */
+const WEATHER_ICONS: Record<Weather, string> = {
+  fog: '<path d="M3 7c2-1.6 4-1.6 6 0s4 1.6 6 0 3-1.2 3-1.2M2 11.5c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 4-1.6M4 16c2-1.6 4-1.6 6 0s4 1.6 6 0"/>',
+  rain: '<path d="M6 11.5h8.5a3.5 3.5 0 0 0 .2-7 5 5 0 0 0-9.4 1.3A2.9 2.9 0 0 0 6 11.5z"/><path d="M7.5 14l-1.2 3M11 14l-1.2 3M14.5 14l-1.2 3"/>',
+  mud: '<ellipse cx="10" cy="13.5" rx="7.5" ry="3"/><path d="M6.5 13.2c1.5-.9 4-.9 6 .2"/><circle cx="4.5" cy="7.5" r="1.2"/><circle cx="14.5" cy="6" r="1.6"/><circle cx="10" cy="4" r=".9"/>',
+};
+
+export function weatherIcon(weather: Weather): HTMLElement {
+  const icon = document.createElement('i');
+  icon.className = 'weather-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${WEATHER_ICONS[weather]}</svg>`;
+  return icon;
 }

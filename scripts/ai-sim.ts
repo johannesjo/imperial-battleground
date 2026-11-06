@@ -1,17 +1,20 @@
 // AI vs AI battles on every scenario with seeded terrain, to compare rule changes:
-// `bun scripts/ai-sim.ts [recruit|veteran|marshal|emperor] [games] [open]`; `open` plays the Open Field variant. Results are repeatable for the same rules and AI.
+// `bun scripts/ai-sim.ts [recruit|veteran|marshal|emperor] [games] [open] [fog|rain|mud]`; `open` plays the Open Field variant, and a
+// weather fights every battle in it (as Horde routes do). Results are repeatable for the same rules and AI.
 import { computerStep, type AIDifficulty } from '../src/ai';
 import { checkWinCondition, confirmHandoff, endTurn, overwatchVolley } from '../src/actions';
 import { flagSquare } from '../src/game-state';
 import { createDeploymentState, quickDeployment, readyDeployment } from '../src/deployment';
 import { openFieldTerrain, randomTerrain, withTerrain } from '../src/terrain';
 import { seeded } from '../src/random';
-import { SCENARIOS } from '../src/types';
-import type { GameState } from '../src/types';
+import { SCENARIOS, WEATHERS } from '../src/types';
+import type { GameState, Weather } from '../src/types';
 
 const level = (process.argv[2] ?? 'veteran') as AIDifficulty;
 const games = Number(process.argv[3] ?? 40);
-const open = process.argv[4] === 'open';
+const options = process.argv.slice(4);
+const open = options.includes('open');
+const weather = options.find((o): o is Weather => (WEATHERS as readonly string[]).includes(o));
 for (const [index, scenario] of SCENARIOS.entries()) {
   let p1 = 0, p2 = 0, draws = 0, turns = 0, flags = 0, attacks = 0, returnLoss = 0, standTo = 0, volleys = 0, shoves = 0;
   const start = Date.now();
@@ -19,6 +22,7 @@ for (const [index, scenario] of SCENARIOS.entries()) {
     const random = seeded(g * 7919 + index);
     let state: GameState = open ? withTerrain(createDeploymentState(scenario, true), openFieldTerrain(random))
       : withTerrain(createDeploymentState(scenario), randomTerrain({ symmetric: true }, random));
+    if (weather) state = { ...state, weather };
     state = readyDeployment(quickDeployment(state));
     // Past the handoff screen, Red deploys in turn.
     state = readyDeployment(quickDeployment({ ...state, phase: 'deployment' }));

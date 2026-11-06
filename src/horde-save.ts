@@ -7,7 +7,7 @@ import { reserveUnitIds } from './game-state';
 import type { AIDifficulty } from './ai';
 import { DIFFICULTIES } from './settings';
 import { validStats } from './horde-stats';
-import { GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION, type Unit } from './types';
+import { GRID_COLS, GRID_ROWS, OPEN_FIELD_COLS, OPEN_FIELD_ROWS, RULES_VERSION, WEATHERS, type Unit } from './types';
 
 /** A Horde battle in progress, resumed where it was left so leaving it is never a retry. It lives in the Horde
  *  save, never in the Solo battle save. */
@@ -64,6 +64,7 @@ function valid(value: unknown, daily: boolean): value is HordeSave {
       || !object(plan) || !member(plan.army, HORDE_ARMIES) || (plan.forced !== undefined && typeof plan.forced !== 'boolean')
       || (plan.objective !== undefined && plan.objective !== 'hold')
       || (plan.reward !== undefined && !(HORDE_REWARDS as readonly unknown[]).includes(plan.reward))
+      || (plan.weather !== undefined && !(WEATHERS as readonly unknown[]).includes(plan.weather))
       || !Array.isArray(plan.terrain) || plan.terrain.length !== rows || !plan.terrain.every(row => Array.isArray(row) && row.length === cols
         && row.every(t => ['plain', 'woods', 'hill', 'farmhouse'].includes(t)))) return false;
   return validArmy(run.army);

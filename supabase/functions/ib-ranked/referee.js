@@ -1,4 +1,6 @@
 // src/types.ts
+var FOG_GUN_RANGE = 1;
+var RAIN_MUSKET_PENALTY = 6;
 var SCENARIOS = [
   {
     name: "Border Clash",
@@ -311,6 +313,8 @@ function getValidMoves(state, unit, from) {
         continue;
       if (canFitInSquare(state, step1, unit))
         moves.push(step1);
+      if (state.weather === "mud")
+        continue;
       if (hasEnemyUnits(state, step1, unit.owner) || !canEnterTerrain(state, step1, unit) || isEngaged(state, step1, unit.owner))
         continue;
       for (const dir2 of ORTHOGONAL) {
@@ -370,10 +374,11 @@ function hasEnemyUnits(state, pos, attackerOwner) {
   return sq.units.some((u) => u.owner !== attackerOwner);
 }
 var ARTILLERY_RANGE = 4;
+var gunRange = (state) => state.weather === "fog" ? FOG_GUN_RANGE : ARTILLERY_RANGE;
 function canAttack(state, unit, from, target) {
   if (!canUnitAttack(unit) || !inBounds(state, target) || !hasEnemyUnits(state, target, unit.owner))
     return false;
-  return unit.type === "artillery" ? target.col === from.col && target.row !== from.row && Math.abs(target.row - from.row) <= ARTILLERY_RANGE : Math.abs(target.col - from.col) + Math.abs(target.row - from.row) === 1;
+  return unit.type === "artillery" ? target.col === from.col && target.row !== from.row && Math.abs(target.row - from.row) <= gunRange(state) : Math.abs(target.col - from.col) + Math.abs(target.row - from.row) === 1;
 }
 function isEngaged(state, pos, owner) {
   return ORTHOGONAL.some((d) => getSquare(state, { col: pos.col + d.col, row: pos.row + d.row })?.units.some((u) => u.owner !== owner && u.type !== "artillery"));
@@ -480,6 +485,8 @@ function keepVolley(from, to) {
     volleys.set(to, volley);
   return to;
 }
+var wetPowder = (state, unit) => state.weather === "rain" && unit.type === "infantry" ? RAIN_MUSKET_PENALTY : 0;
+var standToPower = (state) => OVERWATCH_POWER - (state.weather === "rain" ? RAIN_MUSKET_PENALTY : 0);
 var ORTHOGONAL2 = [{ col: 0, row: -1 }, { col: 0, row: 1 }, { col: -1, row: 0 }, { col: 1, row: 0 }];
 function overwatch(state, ids, at) {
   const shooters = ORTHOGONAL2.flatMap((d) => {
@@ -490,7 +497,7 @@ function overwatch(state, ids, at) {
   if (!shooters.length || !arrivals.length)
     return state;
   const cover = TERRAIN_COVER[getSquare(state, at)?.terrain ?? "plain"] ?? 0;
-  const points = shooters.reduce((sum, { unit }) => sum + unit.level * Math.max(MIN_POWER, OVERWATCH_POWER + troopPowerBonus(unit) - cover), 0);
+  const points = shooters.reduce((sum, { unit }) => sum + unit.level * Math.max(MIN_POWER, OVERWATCH_POWER + troopPowerBonus(unit) - wetPowder(state, unit) - cover), 0);
   const unitDamage = distributeDamage(points, arrivals);
   const shooterIds = shooters.map((s) => s.unit.id);
   const squares = shooters.map((s) => s.from).filter((p, i, all) => all.findIndex((q) => same(p, q)) === i);
@@ -514,7 +521,7 @@ function overwatch(state, ids, at) {
     attackerSquares: squares,
     targetSquare: at,
     totalShots: shooters.reduce((n, s) => n + s.unit.level, 0),
-    power: Math.max(MIN_POWER, OVERWATCH_POWER - cover),
+    power: Math.max(MIN_POWER, standToPower(state) - cover),
     damagePoints: broken.unitDamage.reduce((sum, d) => sum + d.healthDamage, 0),
     bonuses: [],
     unitDamage: broken.unitDamage,
@@ -724,6 +731,11 @@ function previewAttack(state, fromSquares, target, unitIds) {
         unitPower = Math.max(MIN_POWER, Math.min(MAX_POWER, unitPower + (ambush ? AMBUSH_POWER : -OPEN_GROUND_PENALTY)));
         modifiers.push(ambush ? `ambush +${AMBUSH_POWER}` : `open ground −${OPEN_GROUND_PENALTY}`);
       }
+      const wet = wetPowder(state, unit);
+      if (wet) {
+        unitPower = Math.max(MIN_POWER, unitPower - wet);
+        modifiers.push(`rain −${wet}`);
+      }
       if (cover)
         modifiers.push(`${targetTerrain} −${cover}`);
       if (exposedGuns && unit.type !== "artillery")
@@ -748,6 +760,8 @@ function previewAttack(state, fromSquares, target, unitIds) {
     roleNotes.push("Cavalry cannot charge into a farmhouse.");
   if (pools.some((p) => p.modifiers.includes(`ambush +${AMBUSH_POWER}`)))
     roleNotes.push(`Ambush: warriors attacking from woods deal +${AMBUSH_POWER} damage per figure.`);
+  if (pools.some((p) => p.modifiers.includes(`rain −${RAIN_MUSKET_PENALTY}`)))
+    roleNotes.push(`Rain: wet powder, musketeers deal ${RAIN_MUSKET_PENALTY} less damage per figure.`);
   if (pools.some((p) => p.modifiers.includes(`open ground −${OPEN_GROUND_PENALTY}`)))
     roleNotes.push(`Open ground: warriors attacking from outside woods deal ${OPEN_GROUND_PENALTY} less damage per figure.`);
   const bombardment = pools.filter((p) => p.type === "artillery").reduce((sum, p) => sum + p.shots * p.power, 0) >= FIGURE_HP;
@@ -869,7 +883,7 @@ function returnFire(state, target, attackerIds, attackerSquares) {
   if (!from)
     return null;
   const cover = TERRAIN_COVER[getSquare(state, from)?.terrain ?? "plain"] ?? 0;
-  const points = shooter.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(shooter) - cover);
+  const points = shooter.level * Math.max(MIN_POWER, RETURN_FIRE_POWER + troopPowerBonus(shooter) - wetPowder(state, shooter) - cover);
   return { from, damage: distributeDamage(points, exposed(from)) };
 }
 var figures = (units) => units.reduce((n, u) => n + u.level, 0);
@@ -1014,7 +1028,7 @@ function planStep(state, profile, random, leading) {
   const bestAttack = strongestAttack;
   const squareValue = (pos) => {
     const riders = enemy.filter((sq) => Math.abs(sq.position.col - pos.col) + Math.abs(sq.position.row - pos.row) <= 2).flatMap((sq) => sq.units).filter((u) => u.type === "cavalry").reduce((n, u) => n + u.level, 0);
-    const guns = enemy.filter((sq) => sq.position.col === pos.col).flatMap((sq) => sq.units).filter((u) => u.type === "artillery").reduce((n, u) => n + u.level, 0);
+    const guns = enemy.filter((sq) => sq.position.col === pos.col && Math.abs(sq.position.row - pos.row) <= gunRange(state)).flatMap((sq) => sq.units).filter((u) => u.type === "artillery").reduce((n, u) => n + u.level, 0);
     return riders ? (riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 : 0;
   };
   const previousAttack = bestAttack(state);
@@ -1076,10 +1090,10 @@ function planStep(state, profile, random, leading) {
     if (!ready.length)
       continue;
     const gap = (sq) => Math.abs(sq.position.col - square.position.col) + Math.abs(sq.position.row - square.position.row);
-    const approach = enemy.filter((sq) => gap(sq) > 1 && sq.units.some((u) => u.type !== "artillery" && gap(sq) <= (isFast(u) ? 3 : 2))).flatMap((sq) => sq.units).filter((u) => u.type !== "artillery").length;
+    const approach = enemy.filter((sq) => gap(sq) > 1 && sq.units.some((u) => u.type !== "artillery" && gap(sq) <= (isFast(u) && state.weather !== "mud" ? 3 : 2))).flatMap((sq) => sq.units).filter((u) => u.type !== "artillery").length;
     if (!approach || enemy.some((sq) => gap(sq) === 1))
       continue;
-    const volley = ready.reduce((n, u) => n + u.level, 0) * OVERWATCH_POWER / FIGURE_HP;
+    const volley = ready.reduce((n, u) => n + u.level, 0) * standToPower(state) / FIGURE_HP;
     offer(volley * Math.min(1, approach / 3) * STAND_TO_WEIGHT - 1, () => ({ state: standTo(state, square.position) }));
   }
   const reserve = getReserve(state, state.currentPlayer);
@@ -1249,6 +1263,7 @@ function stateFingerprint(state) {
     ...reserve,
     ...state.holdTurns !== undefined ? [["hold", state.holdTurns]] : [],
     ...state.openField ? ["open-field"] : [],
+    ...state.weather ? [["weather", state.weather]] : [],
     state.grid.map((row) => row.map((sq) => [sq.position.col, sq.position.row, sq.terrain ?? "plain", sq.units.map(unit)])),
     state.p1Reserve.map(unit),
     state.p2Reserve.map(unit)

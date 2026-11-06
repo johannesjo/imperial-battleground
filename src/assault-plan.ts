@@ -102,7 +102,7 @@ export function excludedFromAssault(state: GameState, selectedUnitIds: string[],
     // A rider that could charge alone was left out either for a stronger ride or because the attack needs no ride.
     const reason = chargeApproach(state, [id], pos, target)
       ? plan?.rides.length ? 'its ride adds no damage, or its approach tile is taken' : 'riding in adds no damage to this attack'
-      : (attackRestriction(unit, pos, target) ?? 'cannot reach this target').replace(/\.$/, '');
+      : (attackRestriction(unit, pos, target, state) ?? 'cannot reach this target').replace(/\.$/, '');
     return [`Sits out: ${unitName(unit)} at ${coordinate(pos)} — ${reason}.`];
   });
 }

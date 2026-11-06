@@ -9,12 +9,13 @@ import type { AIDifficulty } from '../ai';
 import { saveSettings } from '../settings';
 import { statTiles, tallyBattle, type HordeStats } from '../horde-stats';
 import type { TerrainMap } from '../terrain';
+import type { Weather } from '../types';
 import { beginDailyRecord, dailyCounts, dailyKey, fetchDailyBoard, flushDailyRecord, updateDailyRecord } from '../daily';
 import { battleReport, battleHighlights } from '../battle-summary';
-import { enemyArt, upgradeArt } from '../card-art';
+import { enemyArt, upgradeArt, weatherIcon } from '../card-art';
 import { activeAnimation, bestBlueAssault, computerRunning, hordeBattle, hordeBattleProgress, openingState, resumeHordeBattle, returnToMenu, startBattle, state, strongestAssault } from '../battle-controller';
 import { introduceOpenField, opponent, setOpponent, setPlayMode, settings } from './menus';
-import { coordinate } from '../feedback';
+import { coordinate, WEATHER_TEXT } from '../feedback';
 import { flagColOf } from '../game-state';
 import { leaveOnline } from './online-play';
 import { campaign, dropCampaign, leaveCampaign } from './campaign-map';
@@ -373,9 +374,11 @@ function showHordeReward() {
   presentCamp(document.getElementById('horde-cards')!.firstElementChild as HTMLElement | null);
 }
 /** A miniature of the field, enemy home row on top, as blue sees it. */
-export function terrainSketch(plan: { terrain: TerrainMap }): HTMLElement {
+export function terrainSketch(plan: { terrain: TerrainMap; weather?: Weather }): HTMLElement {
   const sketch = document.createElement('div');
   sketch.className = 'route-map';
+  // The weather is painted over the field: mist, rain streaks or churned mud.
+  if (plan.weather) sketch.dataset.weather = plan.weather;
   sketch.setAttribute('aria-hidden', 'true');
   sketch.style.gridTemplateColumns = `repeat(${plan.terrain[0]?.length ?? 3}, 1fr)`;
   for (const row of [...plan.terrain].reverse()) for (const terrain of row) {
@@ -430,6 +433,11 @@ function showHordeRoutes() {
     // What differs between the routes comes first, so they compare without scrolling back on a phone.
     // Each row states its numbers outright; the orange edge alone marks the forced march.
     if (plan.reward) fact('Reward', hordeRewardText(run, plan), `reward ${plan.reward}`);
+    // Weather hampers one arm, so it is weighed against the army: it comes right after the reward.
+    if (plan.weather) {
+      fact('Weather', `${WEATHER_TEXT[plan.weather].name}: ${WEATHER_TEXT[plan.weather].rule}`, 'weather');
+      facts.lastElementChild!.prepend(weatherIcon(plan.weather));
+    }
     const enemies = hordeEnemyRegiments(run, plan), extra = forcedMarchRegiments(run.wave);
     fact('Enemy', isFinalWave(run) ? `${enemies} regiments, all Veterans`
       : `${enemies} regiments${plan.forced ? ` (${extra} extra)` : ''}`, plan.forced ? 'forced' : undefined);

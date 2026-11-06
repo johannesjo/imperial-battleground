@@ -2,7 +2,7 @@ import { createDeploymentState } from './deployment';
 import { CLASSIC_TERRAIN, frontierTerrain, openFieldTerrain, randomTerrain, withTerrain, type TerrainMap } from './terrain';
 import { createUnit } from './game-state';
 import { BRAVE_ID_PREFIX, GUARD_ID_PREFIX } from './combat';
-import { ARTILLERY_POWER, CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WOODS_COVER, type GameState, type Unit, type UnitType } from './types';
+import { ARTILLERY_POWER, CANISTER_POWER, DEFAULT_AP, ELITE_FIGURE_HP, ELITE_POWER, ELITE_XP, MAX_EXTRA_ORDERS, OPENING_BARRAGE_ORDERS, OPENING_TURNS, SCENARIOS, VETERAN_XP, WEATHERS, WOODS_COVER, type GameState, type Unit, type UnitType, type Weather } from './types';
 import { seeded } from './random';
 import type { HordeStats } from './horde-stats';
 
@@ -124,7 +124,7 @@ export const GLORY_POWER = 2;
 const glory = (run: Pick<HordeRun, 'glory'>, level: number) => (run.glory ?? 0) >= level;
 
 /** Each wave and purpose draws its own stream, so one player's choices never shift another's offers. */
-export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'rewards' | 'cards' | 'start'): () => number {
+export function hordeRandom(run: Pick<HordeRun, 'seed' | 'wave'>, purpose: 'routes' | 'rewards' | 'cards' | 'start' | 'weather'): () => number {
   if (run.seed === undefined) return Math.random;
   let hash = 2166136261;
   for (const char of `${run.seed}:${run.wave}:${purpose}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
@@ -212,7 +212,12 @@ export interface HordePlan {
   readonly objective?: 'hold';
   /** Missing on the opening battle and in saves from before route rewards: an upgrade. */
   readonly reward?: HordeReward;
+  /** The battle's weather; missing means clear skies (always on the opening battle). */
+  readonly weather?: Weather;
 }
+
+/** Chance that a route's battle is fought in fog, rain or mud rather than clear skies. */
+export const WEATHER_CHANCE = 0.5;
 
 export const hordeReward = (plan: HordePlan | undefined): HordeReward => plan?.reward ?? 'upgrade';
 /** Experience for every regiment after a camp. */
@@ -338,10 +343,11 @@ export function startHorde(random?: () => number, options: { commander?: HordeCo
   return { ...run, ...marshals, army };
 }
 
-/** Two different battles to march into next; often one of them is a forced march. Each earns a different reward,
- *  drawn from its own stream so the routes' own draws never shift.
+/** Two different battles to march into next; often one of them is a forced march. Each earns a different reward
+ *  and often brings weather, each drawn from its own stream so the routes' own draws never shift.
  *  The final wave is the strongest battle of the run: both enemies come by forced march, for no reward but victory. */
-export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random, rewards: () => number = hordeRandom(run, 'rewards')): HordePlan[] {
+export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.random, rewards: () => number = hordeRandom(run, 'rewards'),
+  skies: () => number = hordeRandom(run, 'weather')): HordePlan[] {
   const armies = Object.keys(HORDE_ARMIES) as HordeArmyId[];
   const first = armies.splice(Math.floor(random() * armies.length), 1)[0]!;
   const second = armies[Math.floor(random() * armies.length)]!;
@@ -353,10 +359,15 @@ export function chooseHordeRoutes(run: HordeRun, random: () => number = Math.ran
     const terrain = hordeGround(run, false, random);
     return HORDE_ARMIES[army].dugIn ? dugInTerrain(terrain) : HORDE_ARMIES[army].frontier ? frontierTerrain(terrain) : terrain;
   };
+  // One draw per route: below WEATHER_CHANCE it picks the weather, so every kind is equally likely.
+  const weather = () => {
+    const roll = skies();
+    return roll < WEATHER_CHANCE ? { weather: WEATHERS[Math.floor(roll / WEATHER_CHANCE * WEATHERS.length)]! } : {};
+  };
   const plans: HordePlan[] = [
     { army: first, terrain: ground(first), ...march(isFinalWave(run)),
-      ...([3, 6, 9].includes(run.wave) ? { objective: 'hold' as const } : {}) },
-    { army: second, terrain: ground(second), ...march(random() < 0.5 || isFinalWave(run)) },
+      ...([3, 6, 9].includes(run.wave) ? { objective: 'hold' as const } : {}), ...weather() },
+    { army: second, terrain: ground(second), ...march(random() < 0.5 || isFinalWave(run)), ...weather() },
   ];
   if (isFinalWave(run)) return plans;
   const kinds = [...HORDE_REWARDS];
@@ -402,6 +413,7 @@ export function createHordeBattle(run: HordeRun): GameState {
   // Wounds carry over between waves: only resting in reserve or a camp heals (completeHordeWave).
   return { ...state, p1Reserve: run.army.map(readied),
     ...(plan.objective === 'hold' ? { holdTurns: HORDE_HOLD_TURNS } : {}),
+    ...(plan.weather ? { weather: plan.weather } : {}),
     // Blue opens the battle, so its first turn already carries the extra orders.
     ...(Object.keys(extraOrders).length ? { extraOrders } : {}),
     ...(Object.keys(openingOrders).length ? { openingOrders } : {}),

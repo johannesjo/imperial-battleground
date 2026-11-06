@@ -9,6 +9,7 @@ import { COLORS, monoFont, roundRect } from '../theme';
 import { animTime, type RenderContext } from './context';
 import { gridCellScreen } from './layout';
 import { flagColOf } from '../game-state';
+import { paintWeatherGround } from './weather';
 
 
 function drawMovePreviewIcon(ctx: CanvasRenderingContext2D, x: number, y: number, cellSize: number, angle = 0, halt = false): void {
@@ -153,7 +154,7 @@ export interface EnemyLineView { control: Position[]; halts: Position[] }
 export function renderGround(rc: RenderContext, state: GameState, moves: Position[], attacks: Position[], flipped: boolean, enemyLine: EnemyLineView | null = null, moveFrom: Position | null = null): void {
   const dpr = rc.canvas.width / rc.width;
   const key = JSON.stringify([rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY,
-    rc.reserveHeight, rc.groundScale, flipped, artRevision, state.grid.map(row => row.map(sq => sq.terrain))]);
+    rc.reserveHeight, rc.groundScale, flipped, artRevision, state.weather, state.grid.map(row => row.map(sq => sq.terrain))]);
   groundBuffer ??= document.createElement('canvas');
   projectedGround ??= document.createElement('canvas');
   if (key !== groundCacheKey) {
@@ -177,6 +178,8 @@ export function renderGround(rc: RenderContext, state: GameState, moves: Positio
       projected.drawImage(groundBuffer, 0, line * dpr, width * dpr, strip * dpr,
         left.x, left.y - strip * rc.groundScale / 2, right.x - left.x, strip * rc.groundScale + 0.25 / dpr);
     }
+    // The weather's ground (haze, puddles, mud) is part of the cached image, under the highlights drawn below.
+    paintWeatherGround(projected, rc, state, flipped);
     groundCacheKey = key;
   }
   rc.ctx.save(); rc.ctx.beginPath();
@@ -435,3 +438,4 @@ export function renderFlags(rc: RenderContext, gridTop: number, flipped: boolean
   }
   ctx.restore();
 }
+
