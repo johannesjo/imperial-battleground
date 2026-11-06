@@ -152,6 +152,9 @@ let frame: number | null = null;
 let lastFrame = 0;
 let fogSprite: HTMLCanvasElement | null = null;
 
+/** The moment shown when the air stands still: rain mid-fall, fog banks spread across the field. */
+const STILL_TIME = 7.3;
+
 let motionQuery: MediaQueryList | null = null;
 const reducedMotion = () => (motionQuery ??= typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null)?.matches ?? false;
 
@@ -183,8 +186,10 @@ export function syncWeatherAir(rc: RenderContext, weather: Weather | null | unde
     air.style.width = `${rc.width}px`; air.style.height = `${rc.height}px`;
   }
   // A new size or board is painted at once, so the layer is never blank while waiting for its next frame.
-  if (changed) paintAir(performance.now() / 1000);
-  if (reducedMotion()) { stop(); return; }
+  // With reduced motion the air is one still frame, always the same one: it never depends on when the board was drawn.
+  const still = reducedMotion();
+  if (changed) paintAir(still ? STILL_TIME : performance.now() / 1000);
+  if (still) { stop(); return; }
   frame ??= requestAnimationFrame(tick);
 }
 
