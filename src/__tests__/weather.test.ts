@@ -1,22 +1,23 @@
 import { describe, expect, test } from 'bun:test';
-import { attackSquare, moveUnit, overwatchVolley } from '../actions';
-import { replayBattle, stateFingerprint } from '../commands';
+import { attackSquare, confirmHandoff, endTurn, moveUnit, overwatchVolley } from '../actions';
+import { BattleRecording, replayBattle, stateFingerprint } from '../commands';
 import { forecastAttack } from '../forecast';
-import { attackRestriction, selectionFeedback } from '../feedback';
+import { attackRestriction, blockedMoveFeedback, selectionFeedback } from '../feedback';
 import { createInitialState, createUnit } from '../game-state';
 import { chooseHordeRoutes, createHordeBattle, hordeRandom, startHorde, WEATHER_CHANCE } from '../horde';
 import { loadHordeSave, writeHordeSave, type HordeSave } from '../horde-save';
 import { isFairInitialState } from '../online-core';
-import { createDeploymentState } from '../deployment';
-import { getValidAttacks, getValidMoves } from '../rules';
-import { BASE_POWER, OVERWATCH_POWER, RAIN_MUSKET_PENALTY, RETURN_FIRE_POWER, RULES_VERSION, SCENARIOS, WEATHERS } from '../types';
-import type { GameState, GridRow, Unit, Weather } from '../types';
+import { createDeploymentState, quickDeployment, readyDeployment } from '../deployment';
+import { hash } from '../render/weather';
+import { getValidAttacks, getValidGroupMoves, getValidMoves } from '../rules';
+import { BASE_POWER, FARMHOUSE_COVER, MIN_POWER, OVERWATCH_POWER, RAIN_MUSKET_PENALTY, RETURN_FIRE_POWER, RULES_VERSION, SCENARIOS, WEATHERS } from '../types';
+import type { GameState, GridRow, Square, Unit, Weather } from '../types';
 
-function field(placements: Array<[number, number, Unit]>, weather?: Weather): GameState {
+function field(placements: Array<[number, number, Unit]>, weather?: Weather, terrain: Array<[number, number, Square['terrain']]> = []): GameState {
   const state = createInitialState();
   return { ...state, phase: 'playing', currentPlayer: 1, actionPoints: 2, maxActionPoints: 2, p1Reserve: [], p2Reserve: [],
     ...weather ? { weather } : {},
-    grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq,
+    grid: state.grid.map((row, r) => row.map((sq, c) => ({ ...sq, terrain: terrain.find(([col, rr]) => col === c && rr === r)?.[2],
       units: placements.filter(([col, rr]) => col === c && rr === r).map(([, , u]) => u) })) as unknown as GridRow) };
 }
 const far = (moves: { col: number; row: number }[], from: { col: number; row: number }) =>
@@ -50,6 +51,15 @@ describe('mud', () => {
     expect(getValidAttacks(moved, { col: 1, row: 1 }, riders.id)).toEqual([{ col: 1, row: 2 }]);
   });
 
+  test('a cavalry formation in mud also moves only one tile, and a tap two tiles off says why', () => {
+    const a = createUnit('cavalry', 1, 2), b = createUnit('cavalry', 1, 2), from = { col: 1, row: 0 };
+    expect(far(getValidGroupMoves(field([[1, 0, a], [1, 0, b]]), [a, b], from), from).length).toBeGreaterThan(0);
+    const muddy = field([[1, 0, a], [1, 0, b]], 'mud');
+    expect(getValidGroupMoves(muddy, [a, b], from)).toHaveLength(3);
+    expect(far(getValidGroupMoves(muddy, [a, b], from), from)).toEqual([]);
+    expect(blockedMoveFeedback(muddy, a, from, { col: 1, row: 2 }).summary).toBe('Mud: cavalry move only one tile.');
+  });
+
   test('a selected rider in mud leads with the rule', () => {
     const rider = createUnit('cavalry', 1, 2), foot = createUnit('infantry', 1, 2);
     const muddy = field([[1, 0, rider], [0, 0, foot]], 'mud');
@@ -79,6 +89,14 @@ describe('rain', () => {
     expect(cavalry('rain')).toBe(cavalry());
   });
 
+  test('rain never takes a volley below the minimum damage per figure', () => {
+    // Into a farmhouse: 16 − 8 cover − 6 rain would be 2; it stays at the floor, never less.
+    const muskets = createUnit('infantry', 1, 3), garrison = createUnit('infantry', 2, 3);
+    const wet = attackSquare(field([[1, 1, muskets], [1, 2, garrison]], 'rain', [[1, 2, 'farmhouse']]), [{ col: 1, row: 1 }], { col: 1, row: 2 }).attackResult;
+    expect(BASE_POWER - FARMHOUSE_COVER - RAIN_MUSKET_PENALTY).toBeLessThanOrEqual(MIN_POWER);
+    expect(wet.damagePoints).toBe(3 * MIN_POWER);
+  });
+
   test('a Stand to volley is weaker in the rain', () => {
     const riders = createUnit('cavalry', 1, 3), guard: Unit = { ...createUnit('infantry', 2, 3), alert: true };
     const volley = (weather?: Weather) => overwatchVolley(moveUnit(field([[2, 0, riders], [2, 2, guard]], weather), riders.id, { col: 2, row: 0 }, { col: 2, row: 1 }))!.attack;
@@ -97,10 +115,27 @@ describe('weather in battles', () => {
     expect(() => replayBattle(replay('snow'))).toThrow();
   });
 
-  test('an online host cannot start a match with weather', () => {
+  test('an online host cannot start a match with weather, not even an empty one', () => {
     const start = createDeploymentState(SCENARIOS[0]!);
     expect(isFairInitialState(start, 0)).toBe(true);
     expect(isFairInitialState({ ...start, weather: 'fog' }, 0)).toBe(false);
+    expect(isFairInitialState({ ...start, weather: null }, 0)).toBe(false);
+  });
+});
+
+describe('weather drawing', () => {
+  test('neighbouring drops, banks and tiles get unrelated places, not lanes', () => {
+    // The first value for consecutive seeds must spread across the whole range, or rain falls in fixed columns.
+    const first = Array.from({ length: 200 }, (_, i) => hash(i, 1));
+    expect(Math.min(...first)).toBeLessThan(0.05);
+    expect(Math.max(...first)).toBeGreaterThan(0.95);
+    const mean = first.reduce((a, b) => a + b, 0) / first.length;
+    expect(mean).toBeGreaterThan(0.4); expect(mean).toBeLessThan(0.6);
+    // A drop lands somewhere new on each fall.
+    const lands = Array.from({ length: 50 }, (_, cycle) => hash(7, 1000 + cycle * 2));
+    expect(Math.max(...lands) - Math.min(...lands)).toBeGreaterThan(0.8);
+    // Stable: the same inputs always give the same value.
+    expect(hash(3, 4)).toBe(hash(3, 4));
   });
 });
 
@@ -126,6 +161,25 @@ describe('Horde weather', () => {
     expect(strip(chooseHordeRoutes(at, () => 0.4, () => 0.2, () => 0.1))).toEqual(strip(chooseHordeRoutes(at, () => 0.4, () => 0.2, () => 0.9)));
     expect(chooseHordeRoutes(at, () => 0.4, () => 0.2, () => WEATHER_CHANCE).every(plan => !plan.weather)).toBe(true);
     expect(routes).toBeGreaterThan(0);
+  });
+
+  test('a Horde battle in weather is recorded, saved and replayed with its weather', () => {
+    const values = new Map<string, string>();
+    const storage = { getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
+    const start = startHorde(undefined, { commander: 'drillmaster', seed: 5 });
+    const run = { ...start, plan: { ...start.plan!, weather: 'fog' as const } };
+    let state = readyDeployment(quickDeployment({ ...createHordeBattle(run), currentPlayer: 2 }));
+    state = confirmHandoff(readyDeployment(quickDeployment({ ...state, phase: 'deployment' })));
+    expect(state.weather).toBe('fog');
+    const recording = new BattleRecording(), after = confirmHandoff(endTurn(state));
+    recording.capture(state, endTurn(state)); recording.capture(endTurn(state), after);
+    const save: HordeSave = { version: 1, run, stage: 'battle', dailyDay: null, boardRun: false, difficulty: 'recruit', report: [], summary: '',
+      battle: { replay: recording.export()!, strongest: null, bestBlue: null } };
+    expect(writeHordeSave(false, save, storage)).toBe(true);
+    const frames = replayBattle(loadHordeSave(false, storage)!.battle!.replay);
+    expect(frames.every(frame => frame.weather === 'fog')).toBe(true);
+    expect(stateFingerprint(frames.at(-1)!)).toBe(stateFingerprint(after));
   });
 
   test('saves keep a route\'s weather and reject unknown kinds', () => {

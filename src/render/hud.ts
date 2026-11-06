@@ -1,7 +1,8 @@
 // src/render/hud.ts
 // The HUD around and over the board: status bars, the order buttons, and the forecast labels drawn on tiles.
 import type { GameState, Player, SquarePreview } from '../types';
-import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WEATHER_TEXT, WOODS_COVER } from '../types';
+import { assaultVerb, FARMHOUSE_COVER, HILL_GUN_POWER, WOODS_COVER } from '../types';
+import { WEATHER_TEXT } from '../feedback';
 import { GROUND_SCALE } from '../battlefield-view';
 import { canReadyDeployment } from '../deployment';
 import { LOSING_TRADE, losingTrade } from '../forecast';

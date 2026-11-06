@@ -1,11 +1,6 @@
 // src/types.ts
 var FOG_GUN_RANGE = 1;
 var RAIN_MUSKET_PENALTY = 6;
-var WEATHER_TEXT = {
-  fog: { name: "Fog", rule: `guns fire only ${FOG_GUN_RANGE} tile` },
-  rain: { name: "Rain", rule: `musketeers −${RAIN_MUSKET_PENALTY} damage` },
-  mud: { name: "Mud", rule: "cavalry & warriors move 1 tile" }
-};
 var SCENARIOS = [
   {
     name: "Border Clash",
@@ -1033,7 +1028,7 @@ function planStep(state, profile, random, leading) {
   const bestAttack = strongestAttack;
   const squareValue = (pos) => {
     const riders = enemy.filter((sq) => Math.abs(sq.position.col - pos.col) + Math.abs(sq.position.row - pos.row) <= 2).flatMap((sq) => sq.units).filter((u) => u.type === "cavalry").reduce((n, u) => n + u.level, 0);
-    const guns = enemy.filter((sq) => sq.position.col === pos.col).flatMap((sq) => sq.units).filter((u) => u.type === "artillery").reduce((n, u) => n + u.level, 0);
+    const guns = enemy.filter((sq) => sq.position.col === pos.col && Math.abs(sq.position.row - pos.row) <= gunRange(state)).flatMap((sq) => sq.units).filter((u) => u.type === "artillery").reduce((n, u) => n + u.level, 0);
     return riders ? (riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 : 0;
   };
   const previousAttack = bestAttack(state);

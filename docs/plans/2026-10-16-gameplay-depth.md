@@ -290,12 +290,13 @@ Dawn (Red's first turn has 1 order) was left out: armies rarely meet on turn one
 - Shown on the route card (a Weather row with an icon after the reward, and the weather painted over the field
   sketch), on the army's status bar while it is on turn ("2 ATTACK ORDERS LEFT · FOG"), on the battlefield, and first
   in the selection text for the troops it hampers. Forecasts list `rain −6` and say why fogbound guns sit out.
-- On the battlefield (`render/weather.ts`), in two layers. The ground layer is painted once per board into a cached
-  image under the highlights: haze thickening into the distance, puddles for rain, mud patches, puddles and wagon
+- On the battlefield (`render/weather.ts`), in two layers. The ground layer is painted once per board into the
+  board's cached ground image (`projectedGround`), under the highlights: haze thickening into the distance, puddles for rain, mud patches, puddles and wagon
   ruts for mud. The air layer is its own transparent canvas (`#weather-air`) over the board: falling rain with
   splashes (24 fps) and fog banks drifting over the far ranks (12 fps). It repaints only itself, never the board; at
   6× CPU throttling idle rain costs about 4% of the main thread and fog 1.5%. With reduced motion it is painted once
-  and stands still. It shows only over a battlefield, not the handoff, result or menu screens.
+  and stands still. It shows only over a battlefield, not the handoff, result or menu screens, and pauses under modal dialogs. Fog is kept
+  light: the layer sits over the attack highlights and forecast labels.
 - The fingerprint, replay snapshots and Horde saves carry it; online starts reject it (`isFairInitialState`).
   Absent, every outcome is unchanged, so RULES_VERSION stays at 9. The referee bundle was rebuilt only because the shared code changed.
 
@@ -311,6 +312,10 @@ AI vs AI, Veteran, 40 battles per scenario on the classic board (`bun scripts/ai
 Fog moves the most: without long gun fire, Stand to rises from 0.2 to 2–3 orders a game in the bigger scenarios, and
 battles run longer. Horde, Veteran, 8 runs per commander (`bun scripts/horde-sim.ts veteran 8`, which always takes
 the first route): 1.8 waves cleared on average before, 1.6 with weather, the Master Gunner losing most (2.3 → 1.6).
+
+Known gap: Daily March records carry no app version, so during a rollout players still on an older app march the
+same day under clear skies while updated players get weather, on one board. Accepted for the pilot; a version in the
+board's key would separate them.
 
 Next, if it plays well: weather in Solo battles (a toggle like the Open Field), weather shown in the Daily March
 board's header, and maybe a fourth kind that hampers no arm but changes tempo (e.g. a short day with a turn limit).

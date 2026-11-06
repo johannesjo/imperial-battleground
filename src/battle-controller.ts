@@ -9,7 +9,7 @@ import { deployUnits, moveUnit, moveUnits, moveSelection, attackSquare, endTurn,
 import type { Ride } from './actions';
 import { BATTLE_DURATION, MOVE_DURATION, IMPACT_TIME, RETURN_IMPACT, battlePhase } from './battle-animation';
 import type { BattleAnimation } from './battle-animation';
-import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent, weatherNote } from './feedback';
+import { unitName, coordinate, armyName, attackRestriction, assaultFeedback, selectionFeedback, blockedMoveFeedback, battleEvent, weatherNote, WEATHER_TEXT } from './feedback';
 import type { Feedback } from './feedback';
 import { attackDuration, AUTO_END_DELAY } from './settings';
 import { BattleRecording, replayBattle, stateFingerprint, type BattleReplay } from './commands';
@@ -19,7 +19,7 @@ import { forecastAttack, forecastMove } from './forecast';
 import { victoryReason, battleReport, assaultHighlight, battleHighlights, type AssaultHighlight } from './battle-summary';
 import { screenToScenario } from './renderer';
 import type { GameAction } from './input';
-import { SCENARIOS, WEATHER_TEXT } from './types';
+import { SCENARIOS } from './types';
 import { hordeMarshal } from './horde';
 import { openFieldTerrain, randomTerrain, withTerrain } from './terrain';
 import { passEnemyTurn } from './tutorial';

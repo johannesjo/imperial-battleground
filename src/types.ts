@@ -90,14 +90,6 @@ export const WEATHERS: readonly Weather[] = ['fog', 'rain', 'mud'];
 export const FOG_GUN_RANGE = 1;
 /** Rain: musketeers' damage per figure is lowered by this, whether they attack, fire back or stand to. */
 export const RAIN_MUSKET_PENALTY = 6;
-/** The troops each weather hampers. */
-export const WEATHER_HAMPERS: Record<Weather, readonly UnitType[]> = { fog: ['artillery'], rain: ['infantry'], mud: ['cavalry', 'warriors'] };
-/** A short name and the rule in a few words, for route cards, the status bar and battle notes. */
-export const WEATHER_TEXT: Record<Weather, { name: string; rule: string }> = {
-  fog: { name: 'Fog', rule: `guns fire only ${FOG_GUN_RANGE} tile` },
-  rain: { name: 'Rain', rule: `musketeers −${RAIN_MUSKET_PENALTY} damage` },
-  mud: { name: 'Mud', rule: 'cavalry & warriors move 1 tile' },
-};
 
 export type GamePhase = 'deployment' | 'deployment-handoff' | 'scenario-select' | 'playing' | 'handoff' | 'game-over' | 'retreat-confirm';
 

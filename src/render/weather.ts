@@ -1,6 +1,6 @@
 // src/render/weather.ts
-// Weather on the battlefield, in two layers. The ground layer (puddles, mud, ruts, haze) is painted once per board
-// into a cached image and drawn under the highlights, so it never hides where troops can go. The air layer (falling
+// Weather on the battlefield, in two layers. The ground layer (puddles, mud, ruts, haze) is painted into the board's
+// cached ground image, under the highlights, so it costs nothing per frame and never hides where troops can go. The air layer (falling
 // rain with splashes, drifting fog) lives on its own transparent canvas over the board, animated at a low frame
 // rate: the board itself is not redrawn for it, which keeps phones cool. With reduced motion the air stands still.
 import type { GameState, Weather } from '../types';
@@ -9,10 +9,19 @@ import { pixelRatio, type RenderContext } from './context';
 
 type Point = { x: number; y: number };
 
-/** A small repeatable sequence (Park–Miller), so the ground looks the same on every frame and every device. */
+/** A well-mixed number in [0, 1) from two integers (a mulberry32 step), so neighbouring drops, banks and tiles get
+ *  unrelated values, the same on every frame and every device. Allocation-free, for the per-frame rain. */
+export function hash(a: number, b = 0): number {
+  let t = ((Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca77)) + 0x6d2b79f5) | 0;
+  t = Math.imul(t ^ (t >>> 15), 1 | t);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/** Successive hashes of one seed. */
 function sequence(seed: number): () => number {
-  let s = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  let n = 0;
+  return () => hash(seed, n++);
 }
 
 /** The ground's outline, reserve strips included, as renderGround clips it. */
@@ -36,29 +45,13 @@ function scaleAt(rc: RenderContext, y: number): number {
 
 // --- Ground layer ---
 
-let groundCanvas: HTMLCanvasElement | null = null;
-let groundKey = '';
-
-/** Draws the weather's ground: cached, so a redraw costs one image. Call inside the ground's clip. */
-export function renderWeatherGround(rc: RenderContext, state: GameState, flipped: boolean): void {
-  const weather = state.weather;
-  if (!weather) return;
-  const key = JSON.stringify([weather, rc.canvas.width, rc.canvas.height, rc.cellSize, rc.gridOffsetX, rc.gridOffsetY, rc.reserveHeight,
-    rc.groundScale, rc.cols, rc.rows, flipped, state.grid.map(row => row.map(sq => sq.terrain ?? 'plain'))]);
-  if (key !== groundKey || !groundCanvas) {
-    groundCanvas ??= document.createElement('canvas');
-    groundCanvas.width = rc.canvas.width; groundCanvas.height = rc.canvas.height;
-    const ctx = groundCanvas.getContext('2d')!;
-    const dpr = rc.canvas.width / rc.width;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rc.width, rc.height);
-    ctx.save();
-    clipTo(ctx, fieldOutline(rc));
-    paintGround(ctx, rc, state, weather, flipped);
-    ctx.restore();
-    groundKey = key;
-  }
-  rc.ctx.drawImage(groundCanvas, 0, 0, rc.width, rc.height);
+/** Paints the weather's ground onto `ctx`, the board's projected ground cache (screen coordinates), once per board. */
+export function paintWeatherGround(ctx: CanvasRenderingContext2D, rc: RenderContext, state: GameState, flipped: boolean): void {
+  if (!state.weather) return;
+  ctx.save();
+  clipTo(ctx, fieldOutline(rc));
+  paintGround(ctx, rc, state, state.weather, flipped);
+  ctx.restore();
 }
 
 function paintGround(ctx: CanvasRenderingContext2D, rc: RenderContext, state: GameState, weather: Weather, flipped: boolean): void {
@@ -66,8 +59,8 @@ function paintGround(ctx: CanvasRenderingContext2D, rc: RenderContext, state: Ga
   const top = outline[0]!.y, bottom = outline[2]!.y;
   const wash = ctx.createLinearGradient(0, top, 0, bottom);
   if (weather === 'fog') {
-    // Thickest in the distance, thinning towards the viewer.
-    wash.addColorStop(0, '#e4ebe8b8'); wash.addColorStop(0.35, '#dfe6e470'); wash.addColorStop(0.75, '#dfe6e430'); wash.addColorStop(1, '#dfe6e418');
+    // Thickest in the distance, thinning towards the viewer; light enough that the enemy's ground still reads.
+    wash.addColorStop(0, '#e4ebe878'); wash.addColorStop(0.35, '#dfe6e44a'); wash.addColorStop(0.75, '#dfe6e424'); wash.addColorStop(1, '#dfe6e414');
   } else if (weather === 'rain') {
     // Cool, dark and wet, with a faint sheen nearer the viewer.
     wash.addColorStop(0, '#1d2a3a66'); wash.addColorStop(0.6, '#2a3a4a40'); wash.addColorStop(1, '#3d50603a');
@@ -87,7 +80,7 @@ function paintGround(ctx: CanvasRenderingContext2D, rc: RenderContext, state: Ga
       for (const offset of [-0.06, 0.06]) {
         const along = (y: number) => boardToScreen(rc, x0 + offset + Math.sin(y * wave + shift) * bend, y);
         for (let step = 0; step < 30; step++) {
-          if (sequence(track * 97 + step * 13 + (offset > 0 ? 1 : 0))() < 0.3) continue; // worn away here
+          if (hash(track * 2 + (offset > 0 ? 1 : 0), step) < 0.3) continue; // worn away here
           const a = along(0.05 + step / 30 * (rc.rows - 0.1)), b = along(0.05 + (step + 0.9) / 30 * (rc.rows - 0.1));
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
           ctx.strokeStyle = '#2b1c0e4d'; ctx.lineWidth = Math.max(1.5, rc.cellSize * 0.022); ctx.stroke();
@@ -102,8 +95,10 @@ function paintGround(ctx: CanvasRenderingContext2D, rc: RenderContext, state: Ga
     if (terrain === 'farmhouse') continue;
     const cell = displayCell(rc, { col, row }, flipped);
     const spots = weather === 'mud' ? (terrain === 'woods' ? 2 : 4) : (terrain === 'woods' ? 1 : 2);
+    // In woods the trees stand along the tile's sides, so the ground shows only down the middle.
+    const [from, span] = terrain === 'woods' ? [0.3, 0.4] : [0.12, 0.76];
     for (let i = 0; i < spots; i++) {
-      const x = cell.x + 0.12 + random() * 0.76, y = cell.y + 0.12 + random() * 0.76;
+      const x = cell.x + from + random() * span, y = cell.y + 0.12 + random() * 0.76;
       const size = 0.06 + random() * 0.08;
       if (weather === 'mud' && random() < 0.7) mudPatch(ctx, rc, x, y, size * 1.6, random);
       else puddle(ctx, rc, x, y, size, weather === 'mud');
@@ -152,11 +147,23 @@ interface AirView { rc: RenderContext; weather: Weather }
 
 let air: HTMLCanvasElement | null = null;
 let view: AirView | null = null;
-let running = false;
+/** The pending animation frame, so hiding the layer cancels it and showing it again never starts a second loop. */
+let frame: number | null = null;
 let lastFrame = 0;
 let fogSprite: HTMLCanvasElement | null = null;
 
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motionQuery: MediaQueryList | null = null;
+const reducedMotion = () => (motionQuery ??= typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null)?.matches ?? false;
+
+/** A full-screen dialog (rules, options) covers the board: no point painting weather under it. */
+function covered(): boolean {
+  try { return !!document.querySelector('dialog:modal'); } catch { return false; }
+}
+
+function stop(): void {
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+}
 
 /** Shows the weather over the board drawn with `rc`, or hides it (null) on screens without a battlefield. */
 export function syncWeatherAir(rc: RenderContext, weather: Weather | null | undefined): void {
@@ -164,7 +171,7 @@ export function syncWeatherAir(rc: RenderContext, weather: Weather | null | unde
   if (!air) return;
   const show = weather === 'rain' || weather === 'fog';
   air.hidden = !show;
-  if (!show) { view = null; running = false; return; }
+  if (!show) { view = null; stop(); return; }
   const dpr = pixelRatio();
   const width = Math.round(rc.width * dpr), height = Math.round(rc.height * dpr);
   const changed = !view || view.weather !== weather || view.rc.cellSize !== rc.cellSize || view.rc.gridOffsetX !== rc.gridOffsetX
@@ -175,16 +182,22 @@ export function syncWeatherAir(rc: RenderContext, weather: Weather | null | unde
     air.width = width; air.height = height;
     air.style.width = `${rc.width}px`; air.style.height = `${rc.height}px`;
   }
-  // Over the board's canvas, wherever the layout has put it in the stage.
-  air.style.left = `${rc.canvas.offsetLeft}px`; air.style.top = `${rc.canvas.offsetTop}px`;
-  if (reducedMotion()) { if (changed) paintAir(performance.now() / 1000); running = false; return; }
-  if (!running) { running = true; requestAnimationFrame(tick); }
+  // A new size or board is painted at once, so the layer is never blank while waiting for its next frame.
+  if (changed) paintAir(performance.now() / 1000);
+  if (reducedMotion()) { stop(); return; }
+  frame ??= requestAnimationFrame(tick);
 }
 
 function tick(timestamp: number): void {
-  if (!running || !view) { running = false; return; }
-  if (timestamp - lastFrame >= 1000 / (AIR_FPS[view.weather] ?? 12) - 2) { lastFrame = timestamp; paintAir(timestamp / 1000); }
-  requestAnimationFrame(tick);
+  frame = null;
+  if (!view) return;
+  const interval = 1000 / (AIR_FPS[view.weather] ?? 12);
+  // Paced by elapsed time, so 24 fps averages 24 on a 60 Hz screen instead of rounding down to every third frame.
+  if (timestamp - lastFrame >= interval && !covered()) {
+    lastFrame = Math.max(lastFrame + interval, timestamp - interval);
+    paintAir(timestamp / 1000);
+  }
+  frame = requestAnimationFrame(tick);
 }
 
 function paintAir(t: number): void {
@@ -210,13 +223,13 @@ function paintRain(ctx: CanvasRenderingContext2D, rc: RenderContext, outline: Po
   const fall = bottom - top;
   const streaks = [new Path2D(), new Path2D(), new Path2D()];
   ctx.lineCap = 'round';
+  ctx.strokeStyle = '#d6e4f0'; ctx.lineWidth = 1;
   for (let i = 0; i < drops; i++) {
-    const seed = sequence(i * 7919 + 17);
-    const near = seed(); // 0 far, 1 near: nearer drops are longer, brighter and faster
-    const period = 0.75 - near * 0.3, phase = seed() * period;
+    const near = hash(i, 1); // 0 far, 1 near: nearer drops are longer, brighter and faster
+    const period = 0.75 - near * 0.3, phase = hash(i, 2) * period;
     const cycle = Math.floor((t + phase) / period), progress = (t + phase) / period - cycle;
-    const spot = sequence(i * 104729 + cycle * 31 + 5);
-    const landX = left + spot() * (right - left), landY = top + (0.15 + spot() * 0.85) * fall;
+    // Each fall lands somewhere new.
+    const landX = left + hash(i, 1000 + cycle * 2) * (right - left), landY = top + (0.15 + hash(i, 1001 + cycle * 2) * 0.85) * fall;
     const length = 7 + near * 13, slant = 0.28;
     const span = Math.max(fall * 0.35, landY - top + length);
     if (progress < 0.82) {
@@ -229,10 +242,11 @@ function paintRain(ctx: CanvasRenderingContext2D, rc: RenderContext, outline: Po
       // Landed: a ring spreads on the ground and fades.
       const p = (progress - 0.82) / 0.18;
       const radius = (2 + near * 4) * (0.4 + p);
-      ctx.beginPath(); ctx.ellipse(landX, landY, radius, radius * rc.groundScale * 0.45, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(214, 228, 240, ${(0.42 * (1 - p)).toFixed(3)})`; ctx.lineWidth = 1; ctx.stroke();
+      ctx.globalAlpha = 0.42 * (1 - p);
+      ctx.beginPath(); ctx.ellipse(landX, landY, radius, radius * rc.groundScale * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
     }
   }
+  ctx.globalAlpha = 1;
   const styles = [['#c6d4e030', 1], ['#d4e0ea48', 1.2], ['#e2ecf466', 1.5]] as const;
   streaks.forEach((path, i) => { ctx.strokeStyle = styles[i]![0]; ctx.lineWidth = styles[i]![1]; ctx.stroke(path); });
 }
@@ -250,20 +264,20 @@ function fogPuff(): HTMLCanvasElement {
   return fogSprite;
 }
 
-/** Banks of mist drifting slowly across the field, densest in the distance, each breathing in and out. */
+/** Banks of mist drifting slowly across the field, densest in the distance, each breathing in and out. Kept light:
+ *  the layer sits over the attack highlights and forecast labels, which must stay readable. */
 function paintFog(ctx: CanvasRenderingContext2D, rc: RenderContext, t: number): void {
   const sprite = fogPuff();
-  const banks = 5 + rc.rows * 3;
+  const banks = 4 + rc.rows * 2;
   for (let i = 0; i < banks; i++) {
-    const seed = sequence(i * 4241 + 11);
-    // Depth: most banks lie over the far half, a few roll across the near rows.
-    const depth = Math.pow(seed(), 1.6) * (rc.rows + 0.4) - 0.3;
-    const width = 1.8 + seed() * 1.8, speed = 0.03 + seed() * 0.04;
+    // Depth: most banks lie over the far half; now and then one rolls nearer.
+    const depth = Math.pow(hash(i, 11), 1.6) * (rc.rows + 0.4) - 0.3;
+    const width = 1.8 + hash(i, 12) * 1.8, speed = 0.03 + hash(i, 13) * 0.04;
     const travel = rc.cols + width * 2;
-    const x = ((seed() * travel + t * speed) % travel) - width;
-    const alpha = (0.32 + seed() * 0.3) * (1 - depth / (rc.rows + 1) * 0.6) * (0.75 + 0.25 * Math.sin(t * 0.35 + i * 1.7));
+    const x = ((hash(i, 14) * travel + t * speed) % travel) - width;
+    const alpha = (0.14 + hash(i, 15) * 0.14) * (1 - depth / (rc.rows + 1) * 0.6) * (0.75 + 0.25 * Math.sin(t * 0.35 + i * 1.7));
     const at = boardToScreen(rc, x + width / 2, depth), unit = scaleAt(rc, depth);
-    const w = width * unit, h = w * (0.38 + seed() * 0.16) * rc.groundScale;
+    const w = width * unit, h = w * (0.38 + hash(i, 16) * 0.16) * rc.groundScale;
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     ctx.drawImage(sprite, at.x - w / 2, at.y - h / 2, w, h);
   }

@@ -1,7 +1,7 @@
 import { attackSquare, checkWinCondition, deployUnit, formSquare, moveUnit, overwatchVolley, previewAttack, endTurn, confirmHandoff, squareFormers, standTo, standToPower, standToRegiments } from './actions';
 import { remainingHealth } from './combat';
 import { boardCols, flagCol, getHomeRow, getReserve, getSquare } from './game-state';
-import { canAttack, canDeploy, getValidMoves, isFast } from './rules';
+import { canAttack, canDeploy, getValidMoves, gunRange, isFast } from './rules';
 import { FIGURE_HP, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER } from './types';
 import type { AttackResult, GameState, GridRow, Position } from './types';
 
@@ -158,7 +158,8 @@ function planStep(state: GameState, profile: AIProfile, random?: () => number, l
   const squareValue = (pos: Position) => {
     const riders = enemy.filter(sq => Math.abs(sq.position.col - pos.col) + Math.abs(sq.position.row - pos.row) <= 2)
       .flatMap(sq => sq.units).filter(u => u.type === 'cavalry').reduce((n, u) => n + u.level, 0);
-    const guns = enemy.filter(sq => sq.position.col === pos.col).flatMap(sq => sq.units).filter(u => u.type === 'artillery').reduce((n, u) => n + u.level, 0);
+    // Only guns that can reach it: in fog, just the next tile.
+    const guns = enemy.filter(sq => sq.position.col === pos.col && Math.abs(sq.position.row - pos.row) <= gunRange(state)).flatMap(sq => sq.units).filter(u => u.type === 'artillery').reduce((n, u) => n + u.level, 0);
     return riders ? (riders * SQUARE_CAVALRY_COVER - guns * SQUARE_GUN_POWER) / FIGURE_HP * 1.5 : 0;
   };
   const previousAttack = bestAttack(state);

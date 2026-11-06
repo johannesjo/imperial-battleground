@@ -46,7 +46,8 @@ export function isFairInitialState(state: unknown, scenario: number): state is G
       s.grid?.map(row => row.map(sq => [sq.position, sq.terrain, sq.units.length])), s.p1Reserve?.map(unit), s.p2Reserve?.map(unit)]);
   };
   try {
-    const same = shape(candidate) === shape(reference);
+    // Weather is Horde-only; even an empty field is refused, as replays would reject it.
+    const same = shape(candidate) === shape(reference) && !('weather' in candidate);
     const count = candidate.p1Reserve.length + candidate.p2Reserve.length;
     ids.clear(); shape(candidate);
     // Mounted braves are marked by id and are Horde-only; a host must not smuggle them in.

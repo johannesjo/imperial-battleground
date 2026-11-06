@@ -3,8 +3,18 @@ import { defenceOrder, getArtilleryPower, isBrave, isNative, remainingHealth } f
 import { getReserve, getSquare, lineRegiments, ordersLeft } from './game-state';
 import { enemyControl, getValidAttacks, getValidMoves, getValidGroupMoves, gunRange, isEngaged, isFast } from './rules';
 import { standToPower } from './actions';
-import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER, RAIN_MUSKET_PENALTY, WEATHER_HAMPERS, WEATHER_TEXT } from './types';
-import type { AttackResult, CombatLogEntry, GameState, Player, Position, Unit, UnitType } from './types';
+import { AMBUSH_POWER, BASE_POWER, BONUS_VALUES, CANISTER_POWER, RETURN_FIRE_POWER, OPEN_GROUND_PENALTY, FARMHOUSE_COVER, HILL_GUN_POWER, SQUARE_CAVALRY_COVER, SQUARE_GUN_POWER, WOODS_COVER, FOG_GUN_RANGE, RAIN_MUSKET_PENALTY } from './types';
+import type { AttackResult, CombatLogEntry, GameState, Player, Position, Unit, UnitType, Weather } from './types';
+
+/** The troops each weather hampers. */
+export const WEATHER_HAMPERS: Record<Weather, readonly UnitType[]> = { fog: ['artillery'], rain: ['infantry'], mud: ['cavalry', 'warriors'] };
+/** A short name and the rule in a few words, for route cards, the status bar and battle notes. */
+export const WEATHER_TEXT: Record<Weather, { name: string; rule: string }> = {
+  fog: { name: 'Fog', rule: `guns fire only ${FOG_GUN_RANGE} tile` },
+  rain: { name: 'Rain', rule: `musketeers −${RAIN_MUSKET_PENALTY} damage` },
+  mud: { name: 'Mud', rule: 'cavalry & warriors move 1 tile' },
+};
+
 
 export const UNIT_NAMES: Record<UnitType, string> = { infantry: 'Musketeers', cavalry: 'Cavalry', artillery: 'Field guns', warriors: 'Native warriors' };
 const WARRIOR_ROLE = `Ambush: move up to two tiles (a move stops at the enemy line) and strike after moving one. +${AMBUSH_POWER} damage per figure attacking from woods, −${OPEN_GROUND_PENALTY} from open ground. Never pinned: they slip out of and along an enemy line. Cannot form square or enter a farmhouse.`;
@@ -49,7 +59,7 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     if (reserve) return `${unitName(u)}: deploy to a free home-row slot. Reinforcements act next turn.`;
     const restriction = attackRestriction(u, positions[i]!);
     const role = u.type === 'infantry' ? (u.square ? `In square: cavalry deal ${SQUARE_CAVALRY_COVER} less per rider, guns ${SQUARE_GUN_POWER} more per gun. Fire adjacent, or march off and break it.`
-      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn. Or Stand to (1 attack order): an ambush: during the enemy turn they fire at the first enemy to move or deploy next to them, ${standToPower(state)} per figure; two figures lost breaks the arrivals. Having fired, they sit out your next turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground), or move two without attacking. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : gun(1)}, 2 tiles = ${gun(2)}, 3 tiles = ${gun(3)} (+${HILL_GUN_POWER} from a hill)${state.openField ? `, 4 tiles = ${gun(4)} flat, no bonuses` : ''}. If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
+      : `Hold: musketeers screen guns. Move one tile OR fire at an adjacent tile, or Form square (1 attack order) against cavalry; musketeers on this tile not already in square must not have moved or attacked this turn. Or Stand to (1 attack order): an ambush: during the enemy turn they fire at the first enemy to move or deploy next to them, ${standToPower(state)} per figure; two figures lost breaks the arrivals. Having fired, they sit out your next turn.`) : u.type === 'warriors' ? WARRIOR_ROLE : u.type === 'cavalry' ? `Exploit: move one and charge (+6 per rider on open ground)${state.weather === 'mud' ? '; mud stops them after one tile' : ', or move two without attacking'}. A ride stops at the enemy line: tiles beside enemy troops other than guns. Square formations cut cavalry damage by ${SQUARE_CAVALRY_COVER}: leave them to the guns.${isBrave(u) ? ' Mounted braves are never pinned by an enemy line.' : ''}` : state.weather === 'fog' ? `Fire down your column, in fog only at the next tile: ${canister(u) ? CANISTER_POWER : gun(1)} damage per gun (+${HILL_GUN_POWER} from a hill).` : `Fire down your column. Damage per gun by distance: 1 tile = ${canister(u) ? CANISTER_POWER : gun(1)}, 2 tiles = ${gun(2)}, 3 tiles = ${gun(3)} (+${HILL_GUN_POWER} from a hill)${state.openField ? `, 4 tiles = ${gun(4)} flat, no bonuses` : ''}. If guns deal 40+ damage together in one assault, survivors fall back after losing one figure. Move only along your home row.`;
     return `${unitName(u)}: ${restriction ?? (u.hasMoved ? `Moved one tile: ready to ${u.type === 'warriors' ? 'strike' : 'charge'}. ` + role : role)} ${u.level} figure${u.level === 1 ? '' : 's'} = ${u.level} shot${u.level === 1 ? '' : 's'}; ${remainingHealth(u)} health left.`;
   });
   const warbands = state.grid.some(row => row.some(sq => sq.units.some(u => u.type === 'warriors')));
@@ -78,8 +88,9 @@ export function selectionFeedback(state: GameState, units: Unit[], positions: Po
     ? `${units.length} regiments · ${units.reduce((sum, u) => sum + u.level, 0)} figures in total. Move a formation or coordinate an assault.`
     : first ? attackRestriction(first, positions[0]!) ?? (first.type === 'infantry'
       ? `${first.square ? `In square: cavalry −${SQUARE_CAVALRY_COVER} per rider, guns +${SQUARE_GUN_POWER} per gun.` : first.hasMoved ? 'Moved this turn.' : 'Move 1 OR fire, or form square against cavalry.'} ${remainingHealth(first)} health.`
-      : first.type === 'warriors' ? first.hasMoved ? 'Moved one tile: may still strike. +' + AMBUSH_POWER + ' per figure from woods, −' + OPEN_GROUND_PENALTY + ' from open ground.' : 'Strike from the woods: move up to 2, attack after moving 1. Never pinned by an enemy line.'
-      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one tile: charge +6 per rider if both tiles are outside woods and the target is not in a farmhouse.' : 'Exploit openings: move 1 and charge, or move 2 without attacking. Avoid square formations.'
+      : first.type === 'warriors' ? first.hasMoved ? 'Moved one tile: may still strike. +' + AMBUSH_POWER + ' per figure from woods, −' + OPEN_GROUND_PENALTY + ' from open ground.' : `Strike from the woods: move ${state.weather === 'mud' ? '1' : 'up to 2'}, attack after moving 1. Never pinned by an enemy line.`
+      : first.type === 'cavalry' ? first.hasMoved ? 'Moved one tile: charge +6 per rider if both tiles are outside woods and the target is not in a farmhouse.' : state.weather === 'mud' ? 'Move 1 and charge. Avoid square formations.' : 'Exploit openings: move 1 and charge, or move 2 without attacking. Avoid square formations.'
+      : state.weather === 'fog' ? `${canister(first) ? CANISTER_POWER : gun(1)} damage per gun at the next tile. 40+ gun damage: survivors fall back after losing one figure.`
       : `Pressure the line: ${canister(first) ? CANISTER_POWER : gun(1)} / ${gun(2)} / ${gun(3)}${state.openField ? ` / ${gun(4)}` : ''} damage per gun at 1 / 2 / 3${state.openField ? ' / 4' : ''} tiles. 40+ gun damage: survivors fall back after losing one figure.`) : '';
   // Matches the Pinned tag on the board for one regiment: it can only move away from the enemy line.
   const pinned = !reserve && first && units.length === 1 && !isNative(first) && mayMove(first) && isEngaged(state, positions[0]!, first.owner) ? 'Pinned: can only move away. ' : '';
@@ -130,7 +141,7 @@ export function assaultFeedback(state: GameState, sources: Position[], target: P
     const hit = plan.returnFire.map(d => { const unit = getSquare(state, plan.returnFireSquare!)?.units.find(u => u.id === d.unitId);
       return unit ? `${unitName(unit)} ${remainingHealth(unit)} → ${d.remainingHealth} health${d.destroyed ? ' (destroyed)' : d.damage ? `, ${d.damage} figure${d.damage === 1 ? '' : 's'} lost` : ''}` : ''; }).filter(Boolean);
     reasons.push(`Return fire: the regiment at the front holds and fires back at ${coordinate(plan.returnFireSquare)}, ${RETURN_FIRE_POWER} damage per figure less cover${state.weather === 'rain' ? ` (musketeers −${RAIN_MUSKET_PENALTY} in rain)` : ''}: ${hit.join('; ')}.`);
-  } else if (plan.totalShots) reasons.push(`No return fire: only the front regiment fires back, if it holds its tile unshaken (${RETURN_FIRE_POWER} per figure), never guns, and only at attackers beside it.`);
+  } else if (plan.totalShots) reasons.push(`No return fire: only the front regiment fires back, if it holds its tile unshaken (${RETURN_FIRE_POWER} per figure${state.weather === 'rain' ? `, musketeers −${RAIN_MUSKET_PENALTY} in rain` : ''}), never guns, and only at attackers beside it.`);
   reasons.push('Each figure has 40 health (Veterans 45, Elites 60). Partial wounds carry into later attacks. Excess damage is discarded after every defender on the tile is eliminated.');
   if (losingTrade(plan)) reasons.unshift(`You lose more than you deal: return fire ${plan.returnDamage} damage, yours ${plan.healthDamage}. Attack from more tiles, bring more figures, or use guns two tiles away.`);
   if (!plan.totalShots) reasons.unshift('No selected regiment can attack this target.');
@@ -161,6 +172,7 @@ export function blockedMoveFeedback(state: GameState, unit: Unit, from: Position
   else if (unit.hasMoved || unit.hasAttacked) reason = 'This regiment has already acted. It cannot move again this turn.';
   else if ((getSquare(state, target)?.units.length ?? 0) >= 3) reason = 'That tile is full: at most three regiments fit on a tile.';
   else if (unit.type === 'artillery' && target.row !== from.row) reason = 'Field guns can move only along their home row.';
+  else if (isFast(unit) && state.weather === 'mud' && Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > 1) reason = `Mud: ${unitName(unit).toLowerCase()} move only one tile.`;
   else if (Math.abs(from.col - target.col) + Math.abs(from.row - target.row) > (isFast(unit) ? 2 : 1)) reason = `${unitName(unit)} cannot move that far in one turn.`;
   else if (getSquare(state, target)?.terrain === 'farmhouse' && unit.type !== 'infantry') reason = 'Only musketeers can enter a farmhouse.';
   else if (!isNative(unit) && isEngaged(state, from, unit.owner) && isEngaged(state, target, unit.owner)) reason = 'Pinned by the enemy line: you can only withdraw to ground the enemy does not hold, not slide along it.';
