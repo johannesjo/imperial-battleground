@@ -22,7 +22,15 @@ in `.github/workflows/deploy.yml` runs on pushes to `main`, or can be run manual
 from the Actions tab after the workflow is committed and pushed.
 
 It installs the frozen Bun lockfile, typechecks, tests, builds `dist`, and deploys
-that artifact to Pages. `vite.config.ts` retains the `/imperial-battleground/`
+that artifact to Pages, then `scripts/check-site.ts` confirms the live site serves
+the game. `.github/workflows/site-health.yml` runs the same check every six hours,
+so a site that stops serving (for example Pages unpublished because the repository
+became private on a plan without private Pages, which makes deploys fail with
+`422 Validation Failed`) fails a run and emails the owner.
+
+If the site can't load, the Android app shows `public/offline.html` from the APK
+(`server.errorPath`) with a retry button instead of a blank 404. That page must
+stay self-contained: Capacitor serves only that one file locally. `vite.config.ts` retains the `/imperial-battleground/`
 base path. No deployment secrets are required for Pages.
 
 Local verification:
