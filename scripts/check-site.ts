@@ -13,7 +13,11 @@ const ATTEMPTS = 6;
 const DELAY_MS = 15_000;
 
 async function get(url: string): Promise<{ status: number; body: string }> {
-  const response = await fetch(url, { redirect: 'follow', headers: { 'cache-control': 'no-cache' } });
+  const response = await fetch(url, {
+    redirect: 'follow',
+    headers: { 'cache-control': 'no-cache' },
+    signal: AbortSignal.timeout(20_000),
+  });
   return { status: response.status, body: await response.text() };
 }
 

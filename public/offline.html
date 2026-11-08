@@ -44,7 +44,12 @@
       window.location.replace(GAME_URL);
     }
     button.addEventListener('click', retry);
-    window.addEventListener('online', retry);
+    // Back would otherwise go to the failed page, fail again and land here: close the app instead.
+    // Uses Capacitor's injected bridge directly, since @capacitor/core isn't loaded on this page.
+    var cap = window.Capacitor;
+    if (cap && cap.addListener && cap.nativeCallback) {
+      cap.addListener('App', 'backButton', function () { cap.nativeCallback('App', 'exitApp', {}); });
+    }
   </script>
 </body>
 </html>
