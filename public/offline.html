@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Imperial Battleground</title>
+  <!--
+    Shown by the Android app (capacitor.config.ts server.errorPath) when the hosted game fails to load:
+    no connection, or the site answers with an error such as 404. Capacitor serves only this one file
+    from the APK, so it must stay self-contained: no external scripts, styles, fonts or images.
+  -->
+  <style>
+    :root {
+      --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+      --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; background: #111b18; }
+    body {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      padding: calc(var(--sat) + 24px) 24px calc(var(--sab) + 24px);
+      color: #f0e7d1; font-family: system-ui, sans-serif; text-align: center;
+    }
+    h1 { font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+    p { max-width: 320px; font-size: 15px; line-height: 1.45; color: #cfc6ad; }
+    button {
+      min-width: 160px; min-height: 48px; padding: 10px 20px; border-radius: 6px;
+      border: 1px solid #c9b17a; background: #8a7440; color: #fff8e6; font: inherit; font-size: 16px; font-weight: 600;
+    }
+    button:disabled { opacity: .6; }
+  </style>
+</head>
+<body>
+  <h1>Can't reach the battlefield</h1>
+  <p>The game loads from the internet. Check your connection and try again.</p>
+  <button id="retry" type="button">Try again</button>
+  <script>
+    // Must match server.url in capacitor.config.ts (checked by src/__tests__/capacitor-shell.test.ts).
+    var GAME_URL = 'https://johannesjo.github.io/imperial-battleground/';
+    var button = document.getElementById('retry');
+    function retry() {
+      button.disabled = true;
+      button.textContent = 'Loading…';
+      window.location.replace(GAME_URL);
+    }
+    button.addEventListener('click', retry);
+    window.addEventListener('online', retry);
+  </script>
+</body>
+</html>

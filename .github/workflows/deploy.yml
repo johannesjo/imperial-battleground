@@ -11,6 +11,8 @@ on:
       - 'bun.lock'
       - 'vite.config.ts'
       - 'tsconfig.json'
+      - 'capacitor.config.ts'
+      - 'scripts/check-site.ts'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
@@ -62,3 +64,16 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The Android app loads this site, so confirm it really serves the game after every deploy.
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/check-site.ts
