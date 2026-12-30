@@ -43,7 +43,7 @@ jobs:
 
   # Phone-sized screenshots of the key screens (bun run test:screens), apart from bun test.
   screens:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # the pinned Playwright has no Chromium for 26.04, which ubuntu-latest now is
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
