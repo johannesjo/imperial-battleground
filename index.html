@@ -516,11 +516,12 @@
     .mode-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; color: #f3dfae; background: #20271ecc; }
     .mode-badge.your-turn { color: #2b1d00; background: #f3c24a; box-shadow: 0 0 0 2px #f3c24a55; }
     .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-    .menu-footer { display: flex; justify-content: center; align-items: center; gap: 18px; margin-top: 22px; font-size: 12px; }
+    .menu-footer { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 18px; margin-top: 22px; font-size: 12px; }
     .menu-footer button { background: none; border: 0; box-shadow: none; padding: 6px 4px; color: #aeb7a6; text-decoration: underline; text-underline-offset: 3px; }
     .menu-footer button:hover:not(:disabled) { background: none; box-shadow: none; color: #eed6a1; }
     .menu-footer a { color: #aeb7a6; text-underline-offset: 3px; padding: 6px 4px; }
     .menu-footer a:hover { color: #eed6a1; }
+    #menu-more-games { padding: 12px 8px; }
     body.choosing-modes { background: radial-gradient(ellipse at 50% 30%, #2c4134, #0c1414 75%); }
     body.choosing-modes #rules, body.choosing #export-replay { display: none; }
     #map-menu { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; flex-shrink: 0; }
@@ -911,6 +912,7 @@
     <nav class="menu-footer" aria-label="More">
       <button id="menu-rules">How to play</button>
       <a href="./privacy-policy.html" id="menu-privacy" target="_blank" rel="noopener">Privacy</a>
+      <a href="https://johannesjo.github.io/lances-down/?from=imperial-battleground" id="menu-more-games" target="_blank" rel="noopener">More games: Lances Down</a>
     </nav>
   </section>
   <section id="map-menu" aria-label="Choose a battle" hidden>
