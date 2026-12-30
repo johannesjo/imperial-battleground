@@ -182,7 +182,7 @@ export function setupMenus() {
   if (Capacitor.getPlatform() === 'android') {
     // On the web address, which is this game's own host, the shell would swap this game for Lances Down in its only WebView.
     (document.getElementById('menu-more-games') as HTMLAnchorElement).href =
-      'https://play.google.com/store/apps/details?id=de.thefrontend.lancesdown&referrer=utm_source%3Dimperial-battleground%26utm_medium%3Dmore-games';
+      'https://play.google.com/store/apps/details?id=de.thefrontend.lancesdown';
   }
   const syncSound = () => {
     soundButton.textContent = sound ? 'Sound on' : 'Sound off';
